@@ -78,7 +78,7 @@ Because process managers are registered per scan on a shared singleton `CommandB
 
 - Write side: `ScanAggregate` ⇄ `Scan` Panache entity (`infrastructure/scanning/repositories`). This is a **state snapshot**, not an event store — events are only in-memory signals published on the `DomainEventBus`.
 - Read side: `CBOMReadModel` (`infrastructure/database/readmodels`) stores the serialized CBOM as a Postgres JSON column, keyed by `projectIdentifier` (a PURL, e.g. `pkg:github/keycloak/keycloak@<commit>`). This is what `/api/v1/cbom/**` serves.
-- Schema is managed by `quarkus.hibernate-orm.schema-management.strategy=update` — no migration tool.
+- Flyway applies versioned SQL migrations from `src/main/resources/db/migration/` at startup. Hibernate validates the resulting schema. See the README for the first upgrade of an existing database.
 
 ### Compliance
 
