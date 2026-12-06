@@ -34,14 +34,10 @@ import org.pqca.scanning.Language;
 @Cacheable
 class ScanResult extends PanacheEntity {
     /**
-     * Holds {@link Language#name()} and is deliberately <em>not</em> mapped as an enum: Hibernate
-     * emits a check constraint listing the known values for every enum typed attribute, whether it
-     * is stored as an ordinal, as {@code @Enumerated(STRING)} or through an {@code
-     * AttributeConverter} (see {@code EnumJavaType#getCheckCondition}). Since {@code
-     * quarkus.hibernate-orm.schema-management.strategy=update} never rewrites an existing check
-     * constraint, adding a language to cbomkit-lib would make every insert fail on databases that
-     * were created before that language existed. Storing plain text keeps the set of supported
-     * languages out of the schema.
+     * Holds {@link Language#name()} as plain text so cbomkit-lib can add languages without a schema
+     * change. Hibernate generates a check constraint for enum attributes mapped as ordinals, with
+     * {@code @Enumerated(STRING)}, or through an {@code AttributeConverter}. An older constraint
+     * would reject newly supported languages (see issue #345).
      */
     @Nonnull public String language;
 

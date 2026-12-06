@@ -7,6 +7,10 @@ ENGINE ?= docker
 build-backend:
 	./mvnw clean package
 
+.PHONY: check-db-migrations
+check-db-migrations:
+	./mvnw -Dtest=FlywayMigrationTest,ScanResultLanguagePersistenceTest test
+
 # build the container image for the backend
 build-backend-image: build-backend
 	$(ENGINE) build \
