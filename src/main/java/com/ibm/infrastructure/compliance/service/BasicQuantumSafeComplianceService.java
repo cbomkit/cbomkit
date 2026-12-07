@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.cyclonedx.model.Component;
 import org.cyclonedx.model.component.crypto.AlgorithmProperties;
 import org.cyclonedx.model.component.crypto.CryptoProperties;
 import org.cyclonedx.model.component.crypto.enums.Primitive;
@@ -145,26 +146,41 @@ public class BasicQuantumSafeComplianceService implements IComplianceService {
     @Override
     public @Nonnull ComplianceCheckResultDTO evaluate(
             @Nonnull PolicyIdentifier policyIdentifier, @Nonnull CBOM cbom) {
+        // Check that this service supports the requested policy.
         if (!policyIdentifier.id().equals("quantum_safe")) {
             return new ComplianceCheckResultDTO(List.of(), true);
         }
-        List<CryptographicAsset> cryptographicAssets =
+
+        // Evaluate only components declared as cryptographic assets.
+        List<ICryptographicAssetPolicyResult> policyResults =
                 Optional.ofNullable(cbom.cycloneDXbom().getComponents())
                         .orElseGet(List::of)
                         .stream()
+                        .filter(
+                                component ->
+                                        component.getType() == Component.Type.CRYPTOGRAPHIC_ASSET)
                         .map(component -> new CryptographicAsset(component.getBomRef(), component))
+                        .map(this::evaluate)
                         .toList();
 
-        return new ComplianceCheckResultDTO(
-                cryptographicAssets.stream().map(this::evaluate).toList(), false);
+        return new ComplianceCheckResultDTO(policyResults, false);
     }
 
     @SuppressWarnings("java:S3776")
     @Nonnull
     private ICryptographicAssetPolicyResult evaluate(
             @Nonnull CryptographicAsset cryptographicAsset) {
+        // Keep assets with missing crypto metadata visible in the findings.
         final CryptoProperties cryptoProperties =
                 cryptographicAsset.component().getCryptoProperties();
+        if (cryptoProperties == null) {
+            return new BasicCryptographicAssetPolicyResult(
+                    cryptographicAsset.identifier(),
+                    this.complianceLevels.get(2),
+                    "The field 'cryptoProperties' was not set, which does not allow further categorization");
+        }
+
+        // Check for algorithm details before classifying the asset.
         final AlgorithmProperties algorithmProperties = cryptoProperties.getAlgorithmProperties();
         if (algorithmProperties == null) {
             return new BasicCryptographicAssetPolicyResult(
