@@ -21,8 +21,8 @@ package com.ibm.usecases.database.queries;
 
 import app.bootstrap.core.cqrs.IQueryBus;
 import app.bootstrap.core.cqrs.QueryHandler;
-import com.ibm.infrastructure.database.readmodels.CBOMReadModel;
-import com.ibm.infrastructure.database.readmodels.ICBOMReadRepository;
+import com.ibm.usecases.database.CBOMView;
+import com.ibm.usecases.database.ICBOMReadRepository;
 import com.ibm.usecases.database.errors.NoCBOMForProjectIdentifierFound;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
@@ -31,7 +31,7 @@ import jakarta.inject.Singleton;
 
 @Singleton
 public class GetCBOMByProjectIdentifierQueryHandler
-        extends QueryHandler<GetCBOMByProjectIdentifierQuery, CBOMReadModel> {
+        extends QueryHandler<GetCBOMByProjectIdentifierQuery, CBOMView> {
 
     @Nonnull private final ICBOMReadRepository readRepository;
 
@@ -46,7 +46,7 @@ public class GetCBOMByProjectIdentifierQueryHandler
     }
 
     @Override
-    public @Nonnull CBOMReadModel handle(
+    public @Nonnull CBOMView handle(
             @Nonnull GetCBOMByProjectIdentifierQuery getCBOMByProjectIdentifierQuery)
             throws Exception {
         return this.readRepository

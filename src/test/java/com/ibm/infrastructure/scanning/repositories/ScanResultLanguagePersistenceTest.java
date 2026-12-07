@@ -21,15 +21,23 @@ package com.ibm.infrastructure.scanning.repositories;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import app.bootstrap.core.ddd.IDomainEventBus;
+import app.bootstrap.core.messaging.IEventListener;
 import com.ibm.domain.scanning.Commit;
 import com.ibm.domain.scanning.GitUrl;
 import com.ibm.domain.scanning.LanguageScan;
 import com.ibm.domain.scanning.ScanAggregate;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.ScanMetadata;
+import com.ibm.domain.scanning.events.ScanFinishedEvent;
+import com.ibm.usecases.database.CBOMView;
+import com.ibm.usecases.database.ICBOMProjectionStore;
+import com.ibm.usecases.database.ICBOMReadRepository;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.cyclonedx.model.Bom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,6 +48,9 @@ import org.pqca.scanning.Language;
 class ScanResultLanguagePersistenceTest {
 
     @Inject ScanRepository repository;
+    @Inject IDomainEventBus eventBus;
+    @Inject ICBOMReadRepository cbomReadRepository;
+    @Inject ICBOMProjectionStore projectionStore;
 
     /**
      * Deliberately iterates {@link Language#values()} instead of listing languages, so that a
@@ -80,6 +91,51 @@ class ScanResultLanguagePersistenceTest {
                     .containsExactlyInAnyOrder(Language.values());
         } finally {
             repository.delete(scanId);
+        }
+    }
+
+    @Test
+    void committedScanIsProjectedFromTypedFinishEvent() throws Exception {
+        // Create a finished scan snapshot without starting a network scan.
+        final ScanId id = new ScanId();
+        final GitUrl repositoryUrl = new GitUrl("https://github.com/pqca/projection-test");
+        final ScanAggregate scan =
+                ScanAggregate.reconstruct(
+                        id,
+                        repositoryUrl,
+                        null,
+                        ScanAggregate.REVISION_MAIN,
+                        null,
+                        new Commit("0000000000000000000000000000000000000001"),
+                        null);
+        scan.reportScanResults(
+                new LanguageScan(
+                        Language.JAVA, new ScanMetadata(0L, 1L, 2, 3), new CBOM(new Bom())));
+        scan.scanFinished();
+
+        // The bus calls this listener after the startup-registered projector handles the event.
+        final CountDownLatch dispatched = new CountDownLatch(1);
+        final IEventListener<ScanFinishedEvent> listener =
+                event -> {
+                    if (id.equals(event.getScanId())) {
+                        dispatched.countDown();
+                    }
+                };
+        eventBus.subscribe(ScanFinishedEvent.class, listener);
+        try {
+            repository.save(scan);
+            assertThat(dispatched.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(cbomReadRepository.read(id.getUuid(), CBOMView.class))
+                    .hasValueSatisfying(
+                            view -> {
+                                assertThat(view.repository()).isEqualTo(repositoryUrl.value());
+                                assertThat(view.bom().get("bomFormat").asText())
+                                        .isEqualTo("CycloneDX");
+                            });
+        } finally {
+            eventBus.unsubscribe(ScanFinishedEvent.class, listener);
+            projectionStore.delete(id.getUuid());
+            repository.delete(id);
         }
     }
 }

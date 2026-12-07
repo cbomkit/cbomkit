@@ -19,8 +19,9 @@
  */
 package com.ibm.usecases.database.commands;
 
-import app.bootstrap.core.cqrs.ICommand;
+import app.bootstrap.core.cqrs.IResultCommand;
 import jakarta.annotation.Nonnull;
 
 /** Command to delete a CBOM identified by its project identifier. */
-public record DeleteCBOMCommand(@Nonnull String projectIdentifier) implements ICommand {}
+public record DeleteCBOMCommand(@Nonnull String projectIdentifier)
+        implements IResultCommand<Boolean> {}

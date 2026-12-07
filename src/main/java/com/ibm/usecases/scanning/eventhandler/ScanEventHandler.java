@@ -37,7 +37,8 @@ import jakarta.inject.Singleton;
 public final class ScanEventHandler extends DomainEventHandler {
 
     void onStart(@Observes StartupEvent event) {
-        this.domainEventBus.subscribe(this);
+        this.domainEventBus.subscribe(ScanRequestedEvent.class, this);
+        this.domainEventBus.subscribe(PurlScanRequestedEvent.class, this);
     }
 
     public ScanEventHandler(

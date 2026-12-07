@@ -62,7 +62,7 @@ public final class ScanAggregate extends AggregateRoot<ScanId> {
     public static final Revision REVISION_MAIN = new Revision("main");
 
     private ScanAggregate(@Nonnull final ScanId id, @Nonnull final ScanRequest scanRequest) {
-        super(id, new ArrayList<>());
+        super(id);
         try {
             this.purl = new PackageURL(scanRequest.scanUrl().value());
             if (purl.getType().equals(PackageURL.StandardTypes.GITHUB)) {
@@ -90,7 +90,7 @@ public final class ScanAggregate extends AggregateRoot<ScanId> {
             @Nullable Path packageFolder,
             @Nullable Commit commit,
             @Nullable Map<Language, LanguageScan> languageScans) {
-        super(id, new ArrayList<>());
+        super(id);
         this.gitUrl = gitUrl;
         this.purl = purl;
         this.revision = revision;

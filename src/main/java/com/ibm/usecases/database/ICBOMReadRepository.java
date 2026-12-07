@@ -17,9 +17,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.infrastructure.database.readmodels;
+package com.ibm.usecases.database;
 
-import app.bootstrap.core.ddd.IReadRepository;
+import app.bootstrap.core.cqrs.IReadRepository;
 import com.github.packageurl.PackageURL;
 import com.ibm.domain.scanning.Commit;
 import com.ibm.domain.scanning.GitUrl;
@@ -30,7 +30,7 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface ICBOMReadRepository extends IReadRepository<UUID, CBOMReadModel> {
+public interface ICBOMReadRepository extends IReadRepository<UUID> {
 
     /**
      * Returns latest CBOM related to the git url, commit and packageFolder.
@@ -38,18 +38,18 @@ public interface ICBOMReadRepository extends IReadRepository<UUID, CBOMReadModel
      * @param gitUrl the git url that identifies the CBOM.
      * @param commit the commit id (optional)
      * @param packageFolder the packageFolder (optional)
-     * @return CBOM read model.
+     * @return CBOM view.
      */
     @Nonnull
-    Optional<CBOMReadModel> findBy(
+    Optional<CBOMView> findBy(
             @Nonnull GitUrl gitUrl, @Nullable Commit commit, @Nullable Path packageFolder);
 
     @Nonnull
-    Optional<CBOMReadModel> findBy(@Nonnull PackageURL purl, @Nullable Commit commit);
+    Optional<CBOMView> findBy(@Nonnull PackageURL purl, @Nullable Commit commit);
 
     @Nonnull
-    Optional<CBOMReadModel> findBy(@Nonnull String projectIdentifier);
+    Optional<CBOMView> findBy(@Nonnull String projectIdentifier);
 
     @Nonnull
-    Collection<CBOMReadModel> getRecent(int limit);
+    Collection<CBOMView> getRecent(int limit);
 }

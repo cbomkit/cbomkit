@@ -23,17 +23,16 @@ import app.bootstrap.core.cqrs.ICommand;
 import app.bootstrap.core.cqrs.ICommandBus;
 import app.bootstrap.core.cqrs.ICommandHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ibm.infrastructure.database.readmodels.CBOMReadModel;
-import com.ibm.infrastructure.database.readmodels.CBOMReadRepository;
+import com.ibm.usecases.database.CBOMView;
+import com.ibm.usecases.database.ICBOMProjectionStore;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import jakarta.enterprise.event.Observes;
-import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.nio.charset.StandardCharsets;
-import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Date;
 import java.util.UUID;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Property;
@@ -41,15 +40,19 @@ import org.cyclonedx.parsers.BomParserFactory;
 import org.cyclonedx.parsers.Parser;
 
 @Singleton
-public class StoreCBOMCommandHandler implements ICommandHandler {
+public final class StoreCBOMCommandHandler implements ICommandHandler {
 
-    private final CBOMReadRepository readRepository;
-    private final ICommandBus commandBus;
+    @Nonnull private final ICBOMProjectionStore projectionStore;
+    @Nonnull private final ICommandBus commandBus;
+    @Nonnull private final ObjectMapper objectMapper;
 
-    @Inject
-    public StoreCBOMCommandHandler(CBOMReadRepository readRepository, ICommandBus commandBus) {
-        this.readRepository = readRepository;
+    public StoreCBOMCommandHandler(
+            @Nonnull ICBOMProjectionStore projectionStore,
+            @Nonnull ICommandBus commandBus,
+            @Nonnull ObjectMapper objectMapper) {
+        this.projectionStore = projectionStore;
         this.commandBus = commandBus;
+        this.objectMapper = objectMapper;
     }
 
     void onStart(@Observes StartupEvent event) {
@@ -61,16 +64,12 @@ public class StoreCBOMCommandHandler implements ICommandHandler {
         if (command
                 instanceof
                 StoreCBOMCommand(@Nonnull String projectIdentifier, @Nonnull String cbomJson)) {
-            // validate that data is valid CBOM
+            // Parse the upload before writing to the projection store.
             byte[] cbomBytes = cbomJson.getBytes(StandardCharsets.UTF_8);
             final Parser parser = BomParserFactory.createParser(cbomBytes);
             final Bom bom = parser.parse(cbomBytes);
 
-            // delete existing CBOM
-            this.readRepository
-                    .findBy(projectIdentifier)
-                    .ifPresent(existing -> readRepository.delete(existing.getId()));
-
+            // Use the upload metadata where available and generate a repository name otherwise.
             @Nonnull UUID cbomUUID = UUID.randomUUID();
             @Nonnull String repository = "manual-upload-" + cbomUUID;
 
@@ -78,7 +77,6 @@ public class StoreCBOMCommandHandler implements ICommandHandler {
             @Nullable String packageFolder = null;
             @Nullable String commit = null;
 
-            // extract amd override default properties with CBOM metadata
             if (bom.getMetadata() != null && bom.getMetadata().getProperties() != null) {
                 for (Property property : bom.getMetadata().getProperties()) {
                     switch (property.getName()) {
@@ -90,17 +88,19 @@ public class StoreCBOMCommandHandler implements ICommandHandler {
                     }
                 }
             }
-            final CBOMReadModel model =
-                    new CBOMReadModel(
+
+            // Replace the previous CBOM only once the upload is ready to persist.
+            final CBOMView projection =
+                    new CBOMView(
                             cbomUUID,
                             projectIdentifier,
                             repository,
                             revision,
                             packageFolder,
                             commit,
-                            Timestamp.from(Instant.now()),
-                            (new ObjectMapper()).readTree(cbomJson));
-            readRepository.save(model);
+                            Date.from(Instant.now()),
+                            objectMapper.readTree(cbomJson));
+            projectionStore.upsert(projection);
         }
     }
 }

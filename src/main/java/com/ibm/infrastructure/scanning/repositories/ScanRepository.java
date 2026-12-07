@@ -19,112 +19,93 @@
  */
 package com.ibm.infrastructure.scanning.repositories;
 
+import app.bootstrap.core.cqrs.IReadTransaction;
+import app.bootstrap.core.cqrs.IUnitOfWork;
+import app.bootstrap.core.cqrs.ReadMode;
 import app.bootstrap.core.ddd.IDomainEventBus;
 import app.bootstrap.core.ddd.Repository;
 import com.ibm.domain.scanning.ScanAggregate;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.infrastructure.errors.AggregatePersistenceFailed;
-import com.ibm.infrastructure.errors.EntityNotFoundById;
-import io.quarkus.arc.Arc;
-import io.quarkus.arc.ArcContainer;
-import io.quarkus.hibernate.orm.panache.PanacheRepository;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.annotation.Nonnull;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;
-import jakarta.transaction.Status;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @Singleton
-public final class ScanRepository extends Repository<ScanId, ScanAggregate>
-        implements PanacheRepository<Scan> {
+public final class ScanRepository extends Repository<ScanId, ScanAggregate> {
     private static final Logger LOGGER = LoggerFactory.getLogger(ScanRepository.class);
+    @Nonnull private final IReadTransaction readTransaction;
+    @Nonnull private final IUnitOfWork unitOfWork;
 
-    public ScanRepository(@Nonnull IDomainEventBus domainEventBus) {
+    public ScanRepository(
+            @Nonnull IDomainEventBus domainEventBus,
+            @Nonnull IReadTransaction readTransaction,
+            @Nonnull IUnitOfWork unitOfWork) {
         super(domainEventBus);
+        this.readTransaction = readTransaction;
+        this.unitOfWork = unitOfWork;
     }
 
     @Nonnull
     @Override
     public Optional<ScanAggregate> read(@Nonnull ScanId id) {
-        final EntityManager entityManager = Scan.getEntityManager();
-        final ArcContainer container = Arc.container();
-        container.requestContext().activate();
         try {
-            QuarkusTransaction.begin();
-            final Optional<Scan> scan =
-                    Optional.ofNullable(entityManager.find(Scan.class, id.getUuid()));
-            QuarkusTransaction.commit();
-            if (scan.isEmpty()) {
-                throw new EntityNotFoundById(id);
-            }
-            final ScanAggregate scanAggregate = scan.get().asAggregate();
-            return Optional.of(scanAggregate);
+            return readTransaction.execute(
+                    ReadMode.CURRENT_TRANSACTION,
+                    () -> {
+                        // Rehydrate the snapshot while its persistence context is active.
+                        final Scan snapshot =
+                                Scan.getEntityManager().find(Scan.class, id.getUuid());
+                        return snapshot == null
+                                ? Optional.empty()
+                                : Optional.of(snapshot.asAggregate());
+                    });
         } catch (Exception e) {
-            LOGGER.error(e.getMessage(), e);
-            if (QuarkusTransaction.getStatus() != Status.STATUS_NO_TRANSACTION) {
-                QuarkusTransaction.rollback();
-            }
-        } finally {
-            container.requestContext().terminate();
+            LOGGER.error("Could not read scan {}", id, e);
+            return Optional.empty();
         }
-        return Optional.empty();
     }
 
     @Override
     public void save(@Nonnull ScanAggregate entity) {
-        final EntityManager entityManager = Scan.getEntityManager();
-        final ArcContainer container = Arc.container();
-        container.requestContext().activate();
         try {
-            QuarkusTransaction.begin();
-            final Optional<Scan> existing =
-                    Optional.ofNullable(entityManager.find(Scan.class, entity.getId().getUuid()));
-            final Scan scan = new Scan(entity);
-            if (existing.isEmpty()) {
-                entityManager.persist(scan);
-            } else {
-                entityManager.merge(scan);
-            }
-            QuarkusTransaction.commit();
-            // emit domain events
-            if (entity.hasUncommitedChanges()) {
-                // commit uncommited events from the aggregate here
-                entity.commit(domainEvents -> domainEvents.forEach(domainEventBus::publish));
-            }
+            // Persist the scan snapshot in a short transaction before the next step can read it.
+            unitOfWork.execute(
+                    () -> {
+                        final EntityManager entityManager = Scan.getEntityManager();
+                        final Scan snapshot = new Scan(entity);
+                        if (entityManager.find(Scan.class, entity.getId().getUuid()) == null) {
+                            entityManager.persist(snapshot);
+                        } else {
+                            entityManager.merge(snapshot);
+                        }
+                        return null;
+                    });
         } catch (Exception e) {
-            LOGGER.error(e.getMessage(), e);
-            if (QuarkusTransaction.getStatus() != Status.STATUS_NO_TRANSACTION) {
-                QuarkusTransaction.rollback();
-            }
-            // never swallow this: the caller would carry on and report a scan as finished while
-            // no state was written and no domain event was emitted
             throw new AggregatePersistenceFailed(entity.getId(), e);
-        } finally {
-            container.requestContext().terminate();
+        }
+
+        // Publish pending events only after the snapshot is visible to bus workers.
+        if (entity.hasUncommitedChanges()) {
+            entity.commit(events -> events.forEach(domainEventBus::publish));
         }
     }
 
     @Override
     public void delete(@Nonnull ScanId id) {
-        final EntityManager entityManager = Scan.getEntityManager();
-        final ArcContainer container = Arc.container();
-        container.requestContext().activate();
         try {
-            QuarkusTransaction.begin();
-            final Optional<Scan> scan =
-                    Optional.ofNullable(entityManager.find(Scan.class, id.getUuid()));
-            scan.ifPresent(entityManager::remove);
-            QuarkusTransaction.commit();
+            unitOfWork.execute(
+                    () -> {
+                        final EntityManager entityManager = Scan.getEntityManager();
+                        Optional.ofNullable(entityManager.find(Scan.class, id.getUuid()))
+                                .ifPresent(entityManager::remove);
+                        return null;
+                    });
         } catch (Exception e) {
-            LOGGER.error(e.getMessage(), e);
-            if (QuarkusTransaction.getStatus() != Status.STATUS_NO_TRANSACTION) {
-                QuarkusTransaction.rollback();
-            }
-        } finally {
-            container.requestContext().terminate();
+            LOGGER.error("Could not delete scan {}", id, e);
         }
     }
 }

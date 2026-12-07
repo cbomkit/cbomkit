@@ -23,59 +23,60 @@ import app.bootstrap.core.cqrs.IQuery;
 import app.bootstrap.core.cqrs.IQueryBus;
 import app.bootstrap.core.cqrs.IQueryHandler;
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 @Singleton
 public final class QueryBus implements IQueryBus {
-    private static final Logger LOGGER = LoggerFactory.getLogger(QueryBus.class);
+    @Nonnull private final Map<Class<?>, IQueryHandler<?, ?>> handlers = new ConcurrentHashMap<>();
+    @Nonnull private final ExecutorService executor = Executors.newCachedThreadPool();
 
-    @SuppressWarnings("all")
-    @Nonnull
-    private final Map<Class<? extends IQuery>, IQueryHandler> handlers = new ConcurrentHashMap<>();
-
-    @Override
-    public <Q extends IQuery<R>, R> void register(
-            @Nonnull IQueryHandler<Q, R> queryHandler,
-            @Nonnull Class<? extends IQuery<R>> forQuery) {
-        handlers.put(forQuery, queryHandler);
+    @PreDestroy
+    void shutdown() {
+        executor.shutdown();
     }
 
     @Override
-    public <R> void remove(@Nonnull Class<? extends IQuery<R>> forQuery) {
-        handlers.remove(forQuery);
+    public <Q extends IQuery<R>, R> void register(
+            @Nonnull IQueryHandler<Q, R> handler, @Nonnull Class<? extends IQuery<R>> queryType) {
+        handlers.put(queryType, handler);
+    }
+
+    @Override
+    public <R> void remove(@Nonnull Class<? extends IQuery<R>> queryType) {
+        handlers.remove(queryType);
+    }
+
+    @Nonnull
+    @Override
+    public <R> CompletableFuture<R> send(@Nonnull IQuery<R> query) {
+        return CompletableFuture.supplyAsync(
+                () -> {
+                    try {
+                        return sendSync(query);
+                    } catch (Exception e) {
+                        throw new CompletionException(e);
+                    }
+                },
+                executor);
     }
 
     @Nonnull
     @Override
     @SuppressWarnings("unchecked")
-    public <R> CompletableFuture<R> send(@Nonnull IQuery<R> query) {
-        try (final ExecutorService executors = Executors.newCachedThreadPool()) {
-            final IQueryHandler<IQuery<R>, R> handler = handlers.get(query.getClass());
-            if (handler == null) {
-                throw new IllegalArgumentException(
-                        "No handler registered for " + query.getClass().getName());
-            }
-            final CompletableFuture<R> completableFuture = new CompletableFuture<>();
-            executors.submit(
-                    () -> {
-                        try {
-                            completableFuture.complete(handler.handle(query));
-                        } catch (Exception e) {
-                            LOGGER.error(e.getMessage());
-                            completableFuture.completeExceptionally(e);
-                        }
-                    });
-            return completableFuture;
-        } catch (Exception e) {
-            LOGGER.error(e.getMessage());
-            return CompletableFuture.supplyAsync(() -> null);
+    public <R> R sendSync(@Nonnull IQuery<R> query) throws Exception {
+        // Match the request to its registered, typed handler.
+        final var handler = (IQueryHandler<IQuery<R>, R>) handlers.get(query.getClass());
+        if (handler == null) {
+            throw new IllegalArgumentException(
+                    "No handler for query " + query.getClass().getName());
         }
+        return handler.handle(query);
     }
 }

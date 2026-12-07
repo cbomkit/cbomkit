@@ -21,8 +21,8 @@ package com.ibm.usecases.database.queries;
 
 import app.bootstrap.core.cqrs.IQueryBus;
 import app.bootstrap.core.cqrs.QueryHandler;
-import com.ibm.infrastructure.database.readmodels.CBOMReadModel;
-import com.ibm.infrastructure.database.readmodels.ICBOMReadRepository;
+import com.ibm.usecases.database.CBOMView;
+import com.ibm.usecases.database.ICBOMReadRepository;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
 import jakarta.enterprise.event.Observes;
@@ -31,7 +31,7 @@ import java.util.Collection;
 
 @Singleton
 public final class ListStoredCBOMsQueryHandler
-        extends QueryHandler<ListStoredCBOMsQuery, Collection<CBOMReadModel>> {
+        extends QueryHandler<ListStoredCBOMsQuery, Collection<CBOMView>> {
 
     @Nonnull private final ICBOMReadRepository readRepository;
 
@@ -46,8 +46,8 @@ public final class ListStoredCBOMsQueryHandler
     }
 
     @Override
-    public @Nonnull Collection<CBOMReadModel> handle(
-            @Nonnull ListStoredCBOMsQuery listStoredCBOMsQuery) throws Exception {
+    public @Nonnull Collection<CBOMView> handle(@Nonnull ListStoredCBOMsQuery listStoredCBOMsQuery)
+            throws Exception {
         return this.readRepository.getRecent(listStoredCBOMsQuery.limit());
     }
 }

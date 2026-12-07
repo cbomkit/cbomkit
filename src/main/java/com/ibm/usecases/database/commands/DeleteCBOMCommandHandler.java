@@ -19,29 +19,23 @@
  */
 package com.ibm.usecases.database.commands;
 
-import app.bootstrap.core.cqrs.ICommand;
 import app.bootstrap.core.cqrs.ICommandBus;
-import app.bootstrap.core.cqrs.ICommandHandler;
-import com.ibm.infrastructure.database.readmodels.CBOMReadModel;
-import com.ibm.infrastructure.database.readmodels.CBOMReadRepository;
+import app.bootstrap.core.cqrs.IResultCommandHandler;
+import com.ibm.usecases.database.ICBOMProjectionStore;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
 import jakarta.enterprise.event.Observes;
-import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
-/**
- * Handles {@link DeleteCBOMCommand} commands by removing the referenced CBOM from the repository.
- */
 @Singleton
-public class DeleteCBOMCommandHandler implements ICommandHandler {
+public final class DeleteCBOMCommandHandler
+        implements IResultCommandHandler<DeleteCBOMCommand, Boolean> {
+    @Nonnull private final ICBOMProjectionStore projectionStore;
+    @Nonnull private final ICommandBus commandBus;
 
-    private final CBOMReadRepository readRepository;
-    private final ICommandBus commandBus;
-
-    @Inject
-    public DeleteCBOMCommandHandler(CBOMReadRepository readRepository, ICommandBus commandBus) {
-        this.readRepository = readRepository;
+    public DeleteCBOMCommandHandler(
+            @Nonnull ICBOMProjectionStore projectionStore, @Nonnull ICommandBus commandBus) {
+        this.projectionStore = projectionStore;
         this.commandBus = commandBus;
     }
 
@@ -49,18 +43,9 @@ public class DeleteCBOMCommandHandler implements ICommandHandler {
         commandBus.register(this, DeleteCBOMCommand.class);
     }
 
+    @Nonnull
     @Override
-    public void handle(@Nonnull ICommand command) throws Exception {
-        if (command instanceof DeleteCBOMCommand(@Nonnull String projectIdentifier)) {
-            final CBOMReadModel cbomReadModel =
-                    this.readRepository
-                            .findBy(projectIdentifier)
-                            .orElseThrow(
-                                    () ->
-                                            new Exception(
-                                                    "No CBOM found for project "
-                                                            + projectIdentifier));
-            this.readRepository.delete(cbomReadModel.getId());
-        }
+    public Boolean handle(@Nonnull DeleteCBOMCommand command) {
+        return projectionStore.deleteByProjectIdentifier(command.projectIdentifier());
     }
 }

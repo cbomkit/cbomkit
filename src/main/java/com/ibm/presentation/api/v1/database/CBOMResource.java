@@ -21,9 +21,9 @@ package com.ibm.presentation.api.v1.database;
 
 import app.bootstrap.core.cqrs.ICommandBus;
 import app.bootstrap.core.cqrs.IQueryBus;
+import com.ibm.usecases.database.commands.DeleteCBOMCommand;
 import com.ibm.usecases.database.commands.StoreCBOMCommand;
 import com.ibm.usecases.database.errors.NoCBOMForProjectIdentifierFound;
-import com.ibm.usecases.database.queries.DeleteCBOMByProjectIdentifierQuery;
 import com.ibm.usecases.database.queries.GetCBOMByProjectIdentifierQuery;
 import com.ibm.usecases.database.queries.ListStoredCBOMsQuery;
 import jakarta.annotation.Nonnull;
@@ -94,16 +94,20 @@ public class CBOMResource {
     @Consumes(MediaType.APPLICATION_JSON)
     public Response storeCBOM(
             @Nullable @RestPath String projectIdentifier, @Nullable String cbomJson) {
-        if (projectIdentifier == null) {
-            return Response.status(Response.Status.BAD_REQUEST).build();
-        }
-        if (cbomJson == null) {
+        if (projectIdentifier == null || cbomJson == null) {
             return Response.status(Response.Status.BAD_REQUEST).build();
         }
 
+        // Wait for the upload transaction before reporting success.
         try {
-            commandBus.send(new StoreCBOMCommand(projectIdentifier, cbomJson)).get();
-            return Response.ok().build();
+            final boolean stored =
+                    commandBus.send(new StoreCBOMCommand(projectIdentifier, cbomJson)).get();
+            return Response.status(
+                            stored ? Response.Status.OK : Response.Status.INTERNAL_SERVER_ERROR)
+                    .build();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR).build();
         } catch (Exception e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).build();
         }
@@ -116,16 +120,15 @@ public class CBOMResource {
             return Response.status(Response.Status.BAD_REQUEST).build();
         }
 
+        // Use the committed deletion result to distinguish an absent CBOM from an error.
         try {
-            this.queryBus.send(new DeleteCBOMByProjectIdentifierQuery(projectIdentifier)).get();
-            return Response.ok().build();
+            final boolean deleted = commandBus.send(new DeleteCBOMCommand(projectIdentifier)).get();
+            return Response.status(deleted ? Response.Status.OK : Response.Status.NOT_FOUND)
+                    .build();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).build();
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof NoCBOMForProjectIdentifierFound) {
-                return Response.status(Response.Status.NOT_FOUND).build();
-            }
+        } catch (Exception e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR).build();
         }
     }

@@ -19,8 +19,7 @@
  */
 package com.ibm.usecases.scanning.projector;
 
-import app.bootstrap.core.cqrs.Projector;
-import app.bootstrap.core.ddd.IDomainEvent;
+import app.bootstrap.core.cqrs.IProjector;
 import app.bootstrap.core.ddd.IDomainEventBus;
 import app.bootstrap.core.ddd.IRepository;
 import com.ibm.domain.scanning.Commit;
@@ -30,9 +29,9 @@ import com.ibm.domain.scanning.ScanAggregate;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.errors.NoValidProjectIdentifierForScan;
 import com.ibm.domain.scanning.events.ScanFinishedEvent;
-import com.ibm.infrastructure.database.readmodels.CBOMReadModel;
-import com.ibm.infrastructure.database.readmodels.ICBOMReadRepository;
 import com.ibm.infrastructure.errors.EntityNotFoundById;
+import com.ibm.usecases.database.CBOMView;
+import com.ibm.usecases.database.ICBOMProjectionStore;
 import com.ibm.usecases.scanning.errors.NoCBOMForScan;
 import com.ibm.usecases.scanning.errors.NoGitUrlSpecifiedForScan;
 import io.quarkus.runtime.StartupEvent;
@@ -40,63 +39,52 @@ import jakarta.annotation.Nonnull;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.util.Date;
 import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
 import org.pqca.errors.CBOMSerializationFailed;
 import org.pqca.scanning.CBOM;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @Singleton
-public class CBOMProjector extends Projector<UUID, CBOMReadModel> {
+public final class CBOMProjector implements IProjector<ScanFinishedEvent> {
     private static final Logger LOGGER = LoggerFactory.getLogger(CBOMProjector.class);
+    @Nonnull private final IDomainEventBus domainEventBus;
+    @Nonnull private final ICBOMProjectionStore projectionStore;
     @Nonnull private final IRepository<ScanId, ScanAggregate> sourceRepository;
 
     void onStart(@Observes StartupEvent event) {
-        this.domainEventBus.subscribe(this);
+        this.domainEventBus.subscribe(ScanFinishedEvent.class, this);
     }
 
     public CBOMProjector(
             @Nonnull IDomainEventBus domainEventBus,
-            @Nonnull ICBOMReadRepository repository,
+            @Nonnull ICBOMProjectionStore projectionStore,
             @Nonnull IRepository<ScanId, ScanAggregate> sourceRepository) {
-        super(domainEventBus, repository);
+        this.domainEventBus = domainEventBus;
+        this.projectionStore = projectionStore;
         this.sourceRepository = sourceRepository;
     }
 
     @Override
-    public void handleEvent(@Nonnull IDomainEvent event) throws Exception {
-        if (event instanceof ScanFinishedEvent scanFinishedEvent) {
-            this.handleScanFinishedEvent(scanFinishedEvent);
-        }
-    }
-
-    private void handleScanFinishedEvent(@Nonnull ScanFinishedEvent scanFinishedEvent)
+    public void handleEvent(@Nonnull ScanFinishedEvent scanFinishedEvent)
             throws CBOMSerializationFailed,
                     NoCBOMForScan,
                     EntityNotFoundById,
                     NoGitUrlSpecifiedForScan,
                     NoValidProjectIdentifierForScan {
+        // Load the committed scan snapshot.
         final ScanId scanId = scanFinishedEvent.getScanId();
-        // fetch scan aggregate
-        final Optional<ScanAggregate> possibleScanAggregate = this.sourceRepository.read(scanId);
         final ScanAggregate scanAggregate =
-                possibleScanAggregate.orElseThrow(() -> new EntityNotFoundById(scanId));
-        // delete existing read model
-        String projectIdentifier = scanAggregate.getProjectIdentifier();
-        if (this.repository instanceof ICBOMReadRepository cbomReadRepository) {
-            cbomReadRepository
-                    .findBy(projectIdentifier)
-                    .ifPresent(crm -> this.repository.delete(crm.getId()));
-        }
-        // build merged CBOM
+                sourceRepository.read(scanId).orElseThrow(() -> new EntityNotFoundById(scanId));
+        final String projectIdentifier = scanAggregate.getProjectIdentifier();
+
+        // Combine the results of each language scan into one CBOM.
         final List<CBOM> cbomList =
                 scanAggregate
                         .getLanguageScans()
                         .map(scans -> scans.stream().map(LanguageScan::cbom).toList())
                         .orElseThrow(NoCBOMForScan::new);
-        // merge CBOMs for each language
         CBOM mergedCBOM = null;
         for (final CBOM cbom : cbomList) {
             if (mergedCBOM == null) {
@@ -109,9 +97,9 @@ public class CBOMProjector extends Projector<UUID, CBOMReadModel> {
         if (mergedCBOM == null) {
             throw new NoCBOMForScan();
         }
-        // create read model
-        final CBOMReadModel cbomReadModel =
-                new CBOMReadModel(
+        // Build the full replacement before handing it to the projection store.
+        final CBOMView projection =
+                new CBOMView(
                         scanAggregate.getId().getUuid(),
                         projectIdentifier,
                         scanAggregate
@@ -121,10 +109,9 @@ public class CBOMProjector extends Projector<UUID, CBOMReadModel> {
                         scanAggregate.getRevision().value(),
                         scanAggregate.getPackageFolder().map(Path::toString).orElse(null),
                         scanAggregate.getCommit().map(Commit::hash).orElse(null),
-                        scanFinishedEvent.getTimestamp(),
+                        Date.from(scanFinishedEvent.getTimestamp()),
                         mergedCBOM.toJSON());
-        // save read model
-        this.repository.save(cbomReadModel);
+        this.projectionStore.upsert(projection);
         LOGGER.info("Stored CBOM for {}", projectIdentifier);
     }
 }

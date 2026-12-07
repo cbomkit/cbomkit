@@ -19,12 +19,8 @@
  */
 package com.ibm.infrastructure.database.readmodels;
 
-import app.bootstrap.core.cqrs.IReadModel;
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.ibm.usecases.database.CBOMView;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -38,29 +34,15 @@ import org.hibernate.type.SqlTypes;
 
 @Entity
 @Cacheable
-@JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonPropertyOrder({
-    "projectIdentifier",
-    "gitUrl",
-    "branch",
-    "packageFolder",
-    "commit",
-    "createdAt",
-    "bom"
-})
-public class CBOMReadModel extends PanacheEntityBase implements IReadModel<UUID> {
-    @JsonIgnore @Id @Nonnull public UUID id;
+public class CBOMReadModel extends PanacheEntityBase {
+    @Id @Nonnull public UUID id;
 
     @Nonnull protected String projectIdentifier;
 
-    @JsonProperty("gitUrl")
-    @Nonnull
-    protected String repository;
+    @Nonnull protected String repository;
 
-    @JsonProperty("branch")
     @Nullable protected String revision;
 
-    @JsonProperty("packageFolder")
     @Nullable protected String packageFolder;
 
     @Nullable protected String commit;
@@ -92,40 +74,9 @@ public class CBOMReadModel extends PanacheEntityBase implements IReadModel<UUID>
 
     protected CBOMReadModel() {}
 
-    @Override
-    public @Nonnull UUID getId() {
-        return this.id;
-    }
-
     @Nonnull
-    public String getProjectIdentifier() {
-        return projectIdentifier;
-    }
-
-    @Nonnull
-    public String getRepository() {
-        return repository;
-    }
-
-    @Nullable public String getRevision() {
-        return revision;
-    }
-
-    @Nullable public String getPackageFolder() {
-        return packageFolder;
-    }
-
-    @Nullable public String getCommit() {
-        return commit;
-    }
-
-    @Nonnull
-    public Date getCreatedAt() {
-        return createdAt;
-    }
-
-    @Nonnull
-    public JsonNode getBom() {
-        return bom;
+    CBOMView asView() {
+        return new CBOMView(
+                id, projectIdentifier, repository, revision, packageFolder, commit, createdAt, bom);
     }
 }

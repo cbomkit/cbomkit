@@ -1,6 +1,6 @@
 /*
  * CBOMkit
- * Copyright (C) 2024 PQCA
+ * Copyright (C) 2026 PQCA
  *
  * Licensed to the Apache Software Foundation (ASF) under one or more
  * contributor license agreements.  See the NOTICE file distributed with
@@ -17,11 +17,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.usecases.database.queries;
+package com.ibm.usecases.database;
 
-import app.bootstrap.core.cqrs.IQuery;
-import com.ibm.infrastructure.database.readmodels.CBOMReadModel;
+import app.bootstrap.core.cqrs.IDeletableProjectionStore;
 import jakarta.annotation.Nonnull;
+import java.util.UUID;
 
-public record DeleteCBOMByProjectIdentifierQuery(@Nonnull String projectIdentifier)
-        implements IQuery<CBOMReadModel> {}
+public interface ICBOMProjectionStore extends IDeletableProjectionStore<UUID, CBOMView> {
+    boolean deleteByProjectIdentifier(@Nonnull String projectIdentifier);
+}
