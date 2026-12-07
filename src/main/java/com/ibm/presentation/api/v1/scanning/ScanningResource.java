@@ -23,7 +23,7 @@ import static com.ibm.output.IAggregator.LOGGER;
 
 import app.bootstrap.core.cqrs.ICommandBus;
 import app.bootstrap.core.ddd.IRepository;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.authentication.ICredentials;
 import com.ibm.infrastructure.progress.EmptyProgressDispatcher;
@@ -48,12 +48,12 @@ import java.util.List;
 public final class ScanningResource {
 
     @Nonnull private final ICommandBus commandBus;
-    @Nonnull private final IRepository<ScanId, ScanAggregate> scanRepository;
+    @Nonnull private final IRepository<ScanId, Scan> scanRepository;
     @Nonnull private final IScanConfiguration configuration;
 
     public ScanningResource(
             @Nonnull ICommandBus commandBus,
-            @Nonnull IRepository<ScanId, ScanAggregate> scanRepository,
+            @Nonnull IRepository<ScanId, Scan> scanRepository,
             @Nonnull IScanConfiguration configuration) {
         this.commandBus = commandBus;
         this.scanRepository = scanRepository;

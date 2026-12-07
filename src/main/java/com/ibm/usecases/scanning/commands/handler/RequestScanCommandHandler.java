@@ -24,7 +24,7 @@ import app.bootstrap.core.cqrs.ICommand;
 import app.bootstrap.core.cqrs.ICommandBus;
 import app.bootstrap.core.ddd.IRepository;
 import com.ibm.domain.scanning.Revision;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.ScanRequest;
 import com.ibm.domain.scanning.ScanUrl;
@@ -39,15 +39,14 @@ import jakarta.inject.Singleton;
 import java.util.Optional;
 
 @Singleton
-public final class RequestScanCommandHandler extends CommandHandler<ScanId, ScanAggregate> {
+public final class RequestScanCommandHandler extends CommandHandler<ScanId, Scan> {
 
     void onStart(@Observes StartupEvent event) {
         this.commandBus.register(this, RequestScanCommand.class);
     }
 
     public RequestScanCommandHandler(
-            @Nonnull ICommandBus commandBus,
-            @Nonnull IRepository<ScanId, ScanAggregate> repository) {
+            @Nonnull ICommandBus commandBus, @Nonnull IRepository<ScanId, Scan> repository) {
         super(commandBus, repository);
     }
 
@@ -66,13 +65,12 @@ public final class RequestScanCommandHandler extends CommandHandler<ScanId, Scan
                             new ScanUrl(scanUrl),
                             Optional.ofNullable(branch)
                                     .map(Revision::new)
-                                    .orElse(ScanAggregate.REVISION_MAIN),
+                                    .orElse(Scan.REVISION_MAIN),
                             subfolder);
             // create Aggregate and start scan
             // it will emit a domain event that the scan is requested
-            final ScanAggregate scanAggregate =
-                    ScanAggregate.requestScan(scanId, scanRequest, credentials);
-            this.repository.save(scanAggregate);
+            final Scan scan = Scan.requestScan(scanId, scanRequest, credentials);
+            this.repository.save(scan);
         }
     }
 }

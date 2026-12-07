@@ -30,9 +30,10 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.pqca.scanning.Language;
 
-@Entity
+// Preserve the existing Hibernate mapping names.
+@Entity(name = "ScanResult")
 @Cacheable
-class ScanResult extends PanacheEntity {
+class ScanResultPersistence extends PanacheEntity {
     /**
      * Holds {@link Language#name()} as plain text so cbomkit-lib can add languages without a schema
      * change. Hibernate generates a check constraint for enum attributes mapped as ordinals, with
@@ -46,13 +47,13 @@ class ScanResult extends PanacheEntity {
     public int numberOfScannedLines;
     public int numberOfScannedFiles;
 
-    protected ScanResult() {}
+    protected ScanResultPersistence() {}
 
     @Nonnull
     @JdbcTypeCode(SqlTypes.JSON)
     public JsonNode cbom;
 
-    public ScanResult(
+    public ScanResultPersistence(
             @Nonnull Language language,
             long startTime,
             long endTime,

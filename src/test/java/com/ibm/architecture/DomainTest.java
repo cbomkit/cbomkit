@@ -23,7 +23,7 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyP
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
 import com.ibm.domain.compliance.CryptographicAsset;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanUrl;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -55,7 +55,7 @@ class DomainTest {
         "org.cyclonedx.model.." // to not replicate bom object
     };
 
-    private static final String[] scanAggregateAndScanUrlDomainClasses = {
+    private static final String[] scanAndScanUrlDomainClasses = {
         "..domain..",
         "java..",
         "javax..",
@@ -81,13 +81,13 @@ class DomainTest {
                     .resideInAnyPackage(cbomAndCryptographicAssetDomainClasses);
 
     @ArchTest
-    static final ArchRule scanAggregateAndScanUrlDomainIsolation =
+    static final ArchRule scanAndScanUrlDomainIsolation =
             classes()
                     .that()
-                    .areAssignableTo(ScanAggregate.class)
+                    .areAssignableTo(Scan.class)
                     .or()
                     .areAssignableTo(ScanUrl.class)
                     .should()
                     .onlyDependOnClassesThat()
-                    .resideInAnyPackage(scanAggregateAndScanUrlDomainClasses);
+                    .resideInAnyPackage(scanAndScanUrlDomainClasses);
 }

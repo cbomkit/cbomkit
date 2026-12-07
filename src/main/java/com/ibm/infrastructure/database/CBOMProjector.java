@@ -25,7 +25,7 @@ import app.bootstrap.core.ddd.IRepository;
 import com.ibm.domain.scanning.Commit;
 import com.ibm.domain.scanning.GitUrl;
 import com.ibm.domain.scanning.LanguageScan;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.errors.NoValidProjectIdentifierForScan;
 import com.ibm.domain.scanning.events.ScanFinishedEvent;
@@ -50,7 +50,7 @@ public final class CBOMProjector implements IProjector<ScanFinishedEvent> {
     private static final Logger LOGGER = LoggerFactory.getLogger(CBOMProjector.class);
     @Nonnull private final IDomainEventBus domainEventBus;
     @Nonnull private final ICBOMProjectionStore projectionStore;
-    @Nonnull private final IRepository<ScanId, ScanAggregate> sourceRepository;
+    @Nonnull private final IRepository<ScanId, Scan> sourceRepository;
 
     void onStart(@Observes StartupEvent event) {
         this.domainEventBus.subscribe(ScanFinishedEvent.class, this);
@@ -59,7 +59,7 @@ public final class CBOMProjector implements IProjector<ScanFinishedEvent> {
     public CBOMProjector(
             @Nonnull IDomainEventBus domainEventBus,
             @Nonnull ICBOMProjectionStore projectionStore,
-            @Nonnull IRepository<ScanId, ScanAggregate> sourceRepository) {
+            @Nonnull IRepository<ScanId, Scan> sourceRepository) {
         this.domainEventBus = domainEventBus;
         this.projectionStore = projectionStore;
         this.sourceRepository = sourceRepository;
@@ -74,14 +74,13 @@ public final class CBOMProjector implements IProjector<ScanFinishedEvent> {
                     NoValidProjectIdentifierForScan {
         // Load the committed scan snapshot.
         final ScanId scanId = scanFinishedEvent.getScanId();
-        final ScanAggregate scanAggregate =
+        final Scan scan =
                 sourceRepository.read(scanId).orElseThrow(() -> new EntityNotFoundById(scanId));
-        final String projectIdentifier = scanAggregate.getProjectIdentifier();
+        final String projectIdentifier = scan.getProjectIdentifier();
 
         // Combine the results of each language scan into one CBOM.
         final List<CBOM> cbomList =
-                scanAggregate
-                        .getLanguageScans()
+                scan.getLanguageScans()
                         .map(scans -> scans.stream().map(LanguageScan::cbom).toList())
                         .orElseThrow(NoCBOMForScan::new);
         CBOM mergedCBOM = null;
@@ -99,15 +98,14 @@ public final class CBOMProjector implements IProjector<ScanFinishedEvent> {
         // Build the full replacement before handing it to the projection store.
         final CBOMView projection =
                 new CBOMView(
-                        scanAggregate.getId().getUuid(),
+                        scan.getId().getUuid(),
                         projectIdentifier,
-                        scanAggregate
-                                .getGitUrl()
+                        scan.getGitUrl()
                                 .map(GitUrl::value)
                                 .orElseThrow(() -> new NoGitUrlSpecifiedForScan(scanId)),
-                        scanAggregate.getRevision().value(),
-                        scanAggregate.getPackageFolder().map(Path::toString).orElse(null),
-                        scanAggregate.getCommit().map(Commit::hash).orElse(null),
+                        scan.getRevision().value(),
+                        scan.getPackageFolder().map(Path::toString).orElse(null),
+                        scan.getCommit().map(Commit::hash).orElse(null),
                         Date.from(scanFinishedEvent.getTimestamp()),
                         mergedCBOM.toJSON());
         this.projectionStore.upsert(projection);

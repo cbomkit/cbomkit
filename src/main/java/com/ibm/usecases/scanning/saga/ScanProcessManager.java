@@ -27,7 +27,7 @@ import com.github.packageurl.PackageURL;
 import com.ibm.domain.scanning.Commit;
 import com.ibm.domain.scanning.GitUrl;
 import com.ibm.domain.scanning.LanguageScan;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.ScanMetadata;
 import com.ibm.domain.scanning.errors.ScanResultForLanguageAlreadyExists;
@@ -81,7 +81,7 @@ import org.pqca.scanning.go.GoScannerService;
 import org.pqca.scanning.java.JavaScannerService;
 import org.pqca.scanning.python.PythonScannerService;
 
-public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggregate> {
+public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
 
     @Nonnull private final ScanId scanId;
     @Nonnull private final IProgressDispatcher progressDispatcher;
@@ -94,7 +94,7 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
     public ScanProcessManager(
             @Nonnull ScanId scanId,
             @Nonnull ICommandBus commandBus,
-            @Nonnull IRepository<ScanId, ScanAggregate> repository,
+            @Nonnull IRepository<ScanId, Scan> repository,
             @Nonnull IProgressDispatcher progressDispatcher,
             @Nonnull IScanConfiguration iScanConfiguration) {
         super(commandBus, repository);
@@ -127,11 +127,10 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
         if (this.scanId != command.id()) {
             return;
         }
-        final Optional<ScanAggregate> possibleScanAggregate = this.repository.read(command.id());
-        final ScanAggregate scanAggregate =
-                possibleScanAggregate.orElseThrow(() -> new EntityNotFoundById(command.id()));
+        final Optional<Scan> possibleScan = this.repository.read(command.id());
+        final Scan scan = possibleScan.orElseThrow(() -> new EntityNotFoundById(command.id()));
         final PackageURL purl =
-                scanAggregate.getPurl().orElseThrow(() -> new NoPurlSpecifiedForScan(scanId));
+                scan.getPurl().orElseThrow(() -> new NoPurlSpecifiedForScan(scanId));
 
         try {
             final PurlResolver resolver =
@@ -141,19 +140,19 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
             final GitUrl gitUrl = resolver.resolve(purl);
 
             // update aggregate
-            scanAggregate.setResolvedGitUrl(gitUrl);
+            scan.setResolvedGitUrl(gitUrl);
 
             if (purl.getType().equals(PackageURL.StandardTypes.GITHUB)) {
-                scanAggregate.setCommitHash(new Commit(purl.getVersion()));
+                scan.setCommitHash(new Commit(purl.getVersion()));
                 this.progressDispatcher.send(
                         new ProgressMessage(ProgressMessageType.REVISION_HASH, purl.getVersion()));
 
                 if (purl.getSubpath() != null) {
-                    scanAggregate.setPackageFolder(Path.of(purl.getSubpath()));
+                    scan.setPackageFolder(Path.of(purl.getSubpath()));
                 }
             }
 
-            this.repository.save(scanAggregate);
+            this.repository.save(scan);
 
             this.commandBus.send(
                     new CloneGitRepositoryCommand(command.id(), command.credentials()));
@@ -170,43 +169,36 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
         if (this.scanId != command.id()) {
             return;
         }
-        final Optional<ScanAggregate> possibleScanAggregate = this.repository.read(command.id());
-        final ScanAggregate scanAggregate =
-                possibleScanAggregate.orElseThrow(() -> new EntityNotFoundById(command.id()));
+        final Optional<Scan> possibleScan = this.repository.read(command.id());
+        final Scan scan = possibleScan.orElseThrow(() -> new EntityNotFoundById(command.id()));
         final GitUrl gitUrl =
-                scanAggregate
-                        .getGitUrl()
-                        .orElseThrow(() -> new NoGitUrlSpecifiedForScan(command.id()));
+                scan.getGitUrl().orElseThrow(() -> new NoGitUrlSpecifiedForScan(command.id()));
         try {
             this.progressDispatcher.send(
                     new ProgressMessage(ProgressMessageType.GITURL, gitUrl.value()));
             this.progressDispatcher.send(
-                    new ProgressMessage(
-                            ProgressMessageType.BRANCH, scanAggregate.getRevision().value()));
+                    new ProgressMessage(ProgressMessageType.BRANCH, scan.getRevision().value()));
 
             // clone git repository
             final GitService gitService =
                     new GitService(
                             this.progressDispatcher, this.baseCloneDirPath, command.credentials());
             final CloneResultDTO cloneResultDTO =
-                    gitService.clone(
-                            gitUrl,
-                            scanAggregate.getRevision(),
-                            scanAggregate.getCommit().orElse(null));
+                    gitService.clone(gitUrl, scan.getRevision(), scan.getCommit().orElse(null));
             this.projectDirectory = cloneResultDTO.directory();
             // update aggregate
-            if (scanAggregate.getCommit().isEmpty()) {
+            if (scan.getCommit().isEmpty()) {
                 this.progressDispatcher.send(
                         new ProgressMessage(
                                 ProgressMessageType.REVISION_HASH, cloneResultDTO.commit().hash()));
-                scanAggregate.setCommitHash(cloneResultDTO.commit());
+                scan.setCommitHash(cloneResultDTO.commit());
             }
-            this.repository.save(scanAggregate);
+            this.repository.save(scan);
             // set subfolder
             this.commandBus.send(new IdentifyPackageFolderCommand(command.id()));
         } catch (GitCloneFailed gitCloneFailed) {
             // if previous attempted failed with `main`, try `master`
-            if (scanAggregate.getRevision().equals(ScanAggregate.REVISION_MAIN)) {
+            if (scan.getRevision().equals(Scan.REVISION_MAIN)) {
                 // delete old aggregate
                 this.repository.delete(scanId);
                 // emit new scan command with `master` branch
@@ -215,7 +207,7 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
                                 this.scanId,
                                 gitUrl.value(),
                                 "master",
-                                scanAggregate.getPackageFolder().map(Path::toString).orElse(null),
+                                scan.getPackageFolder().map(Path::toString).orElse(null),
                                 command.credentials()));
             } else {
                 this.progressDispatcher.send(
@@ -239,16 +231,14 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
         }
 
         try {
-            final Optional<ScanAggregate> possibleScanAggregate =
-                    this.repository.read(command.id());
-            final ScanAggregate scanAggregate =
-                    possibleScanAggregate.orElseThrow(() -> new EntityNotFoundById(command.id()));
+            final Optional<Scan> possibleScan = this.repository.read(command.id());
+            final Scan scan = possibleScan.orElseThrow(() -> new EntityNotFoundById(command.id()));
             final File dir =
                     Optional.ofNullable(this.projectDirectory)
                             .orElseThrow(GitCloneResultNotAvailable::new);
             // Determine source code location related to PURL in a repository with multiple
             // projects/packages/modules
-            final Optional<PackageURL> optionalPackageURL = scanAggregate.getPurl();
+            final Optional<PackageURL> optionalPackageURL = scan.getPurl();
             if (optionalPackageURL.isPresent()) {
                 final PackageURL purl = optionalPackageURL.get();
                 Optional<Path> packagePath = Optional.empty();
@@ -261,8 +251,8 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
                 }
                 // update aggregate
                 if (packagePath.isPresent()) {
-                    scanAggregate.setPackageFolder(packagePath.get());
-                    this.repository.save(scanAggregate);
+                    scan.setPackageFolder(packagePath.get());
+                    this.repository.save(scan);
                     // send data to frontend
                     this.progressDispatcher.send(
                             new ProgressMessage(
@@ -285,10 +275,8 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
         }
 
         try {
-            final Optional<ScanAggregate> possibleScanAggregate =
-                    this.repository.read(command.id());
-            final ScanAggregate scanAggregate =
-                    possibleScanAggregate.orElseThrow(() -> new EntityNotFoundById(command.id()));
+            final Optional<Scan> possibleScan = this.repository.read(command.id());
+            final Scan scan = possibleScan.orElseThrow(() -> new EntityNotFoundById(command.id()));
             final File projectDir =
                     Optional.ofNullable(this.projectDirectory)
                             .orElseThrow(GitCloneResultNotAvailable::new);
@@ -308,7 +296,7 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
                         };
 
                 final List<ProjectModule> languageIndex =
-                        indexer.index(scanAggregate.getPackageFolder().orElse(null));
+                        indexer.index(scan.getPackageFolder().orElse(null));
                 this.index.put(language, languageIndex);
             }
 
@@ -336,15 +324,11 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
         }
 
         try {
-            final Optional<ScanAggregate> possibleScanAggregate =
-                    this.repository.read(command.id());
-            final ScanAggregate scanAggregate =
-                    possibleScanAggregate.orElseThrow(() -> new EntityNotFoundById(command.id()));
+            final Optional<Scan> possibleScan = this.repository.read(command.id());
+            final Scan scan = possibleScan.orElseThrow(() -> new EntityNotFoundById(command.id()));
             final GitUrl gitUrl =
-                    scanAggregate
-                            .getGitUrl()
-                            .orElseThrow(() -> new NoGitUrlSpecifiedForScan(scanId));
-            final Commit commit = scanAggregate.getCommit().orElseThrow(NoCommitProvided::new);
+                    scan.getGitUrl().orElseThrow(() -> new NoGitUrlSpecifiedForScan(scanId));
+            final Commit commit = scan.getCommit().orElseThrow(NoCommitProvided::new);
             Optional.of(this.index).filter(m -> !m.isEmpty()).orElseThrow(NoIndexForProject::new);
             Optional.ofNullable(this.projectDirectory).orElseThrow(NoProjectDirectoryProvided::new);
 
@@ -388,14 +372,11 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
                             .cbom()
                             .addMetadata(
                                     gitUrl.value(),
-                                    scanAggregate.getRevision().value(),
+                                    scan.getRevision().value(),
                                     commit.hash(),
-                                    scanAggregate
-                                            .getPackageFolder()
-                                            .map(Path::toString)
-                                            .orElse(null));
+                                    scan.getPackageFolder().map(Path::toString).orElse(null));
                     // update statistics
-                    scanAggregate.reportScanResults(
+                    scan.reportScanResults(
                             new LanguageScan(
                                     language,
                                     new ScanMetadata(
@@ -408,8 +389,8 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
             }
 
             // publish scan finished and save state
-            scanAggregate.scanFinished();
-            this.repository.save(scanAggregate);
+            scan.scanFinished();
+            this.repository.save(scan);
 
             this.progressDispatcher.send(
                     new ProgressMessage(
@@ -426,7 +407,7 @@ public final class ScanProcessManager extends ProcessManager<ScanId, ScanAggrega
             this.progressDispatcher.send(
                     new ProgressMessage(
                             ProgressMessageType.CBOM,
-                            Optional.ofNullable(scanAggregate.getConsolidatedCBOM())
+                            Optional.ofNullable(scan.getConsolidatedCBOM())
                                     .orElseThrow(CBOMSerializationFailed::new)
                                     .toJSON()
                                     .toString()));

@@ -24,10 +24,10 @@ import app.bootstrap.core.cqrs.IUnitOfWork;
 import app.bootstrap.core.cqrs.ReadMode;
 import app.bootstrap.core.ddd.IDomainEventBus;
 import app.bootstrap.core.ddd.Repository;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.infrastructure.errors.AggregatePersistenceFailed;
-import com.ibm.infrastructure.scanning.data.Scan;
+import com.ibm.infrastructure.scanning.data.ScanPersistence;
 import jakarta.annotation.Nonnull;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;
@@ -36,7 +36,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @Singleton
-public final class ScanRepository extends Repository<ScanId, ScanAggregate> {
+public final class ScanRepository extends Repository<ScanId, Scan> {
     private static final Logger LOGGER = LoggerFactory.getLogger(ScanRepository.class);
     @Nonnull private final IReadTransaction readTransaction;
     @Nonnull private final IUnitOfWork unitOfWork;
@@ -52,17 +52,18 @@ public final class ScanRepository extends Repository<ScanId, ScanAggregate> {
 
     @Nonnull
     @Override
-    public Optional<ScanAggregate> read(@Nonnull ScanId id) {
+    public Optional<Scan> read(@Nonnull ScanId id) {
         try {
             return readTransaction.execute(
                     ReadMode.CURRENT_TRANSACTION,
                     () -> {
                         // Rehydrate the snapshot while its persistence context is active.
-                        final Scan snapshot =
-                                Scan.getEntityManager().find(Scan.class, id.getUuid());
+                        final ScanPersistence snapshot =
+                                ScanPersistence.getEntityManager()
+                                        .find(ScanPersistence.class, id.getUuid());
                         return snapshot == null
                                 ? Optional.empty()
-                                : Optional.of(snapshot.asAggregate());
+                                : Optional.of(snapshot.asDomainObject());
                     });
         } catch (Exception e) {
             LOGGER.error("Could not read scan {}", id, e);
@@ -71,14 +72,15 @@ public final class ScanRepository extends Repository<ScanId, ScanAggregate> {
     }
 
     @Override
-    public void save(@Nonnull ScanAggregate entity) {
+    public void save(@Nonnull Scan entity) {
         try {
             // Persist the scan snapshot in a short transaction before the next step can read it.
             unitOfWork.execute(
                     () -> {
-                        final EntityManager entityManager = Scan.getEntityManager();
-                        final Scan snapshot = new Scan(entity);
-                        if (entityManager.find(Scan.class, entity.getId().getUuid()) == null) {
+                        final EntityManager entityManager = ScanPersistence.getEntityManager();
+                        final ScanPersistence snapshot = new ScanPersistence(entity);
+                        if (entityManager.find(ScanPersistence.class, entity.getId().getUuid())
+                                == null) {
                             entityManager.persist(snapshot);
                         } else {
                             entityManager.merge(snapshot);
@@ -100,8 +102,8 @@ public final class ScanRepository extends Repository<ScanId, ScanAggregate> {
         try {
             unitOfWork.execute(
                     () -> {
-                        final EntityManager entityManager = Scan.getEntityManager();
-                        Optional.ofNullable(entityManager.find(Scan.class, id.getUuid()))
+                        final EntityManager entityManager = ScanPersistence.getEntityManager();
+                        Optional.ofNullable(entityManager.find(ScanPersistence.class, id.getUuid()))
                                 .ifPresent(entityManager::remove);
                         return null;
                     });

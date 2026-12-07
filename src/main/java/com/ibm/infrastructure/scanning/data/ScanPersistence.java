@@ -25,7 +25,7 @@ import com.ibm.domain.scanning.Commit;
 import com.ibm.domain.scanning.GitUrl;
 import com.ibm.domain.scanning.LanguageScan;
 import com.ibm.domain.scanning.Revision;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.ScanMetadata;
 import com.ibm.infrastructure.errors.AggregateReconstructionFailed;
@@ -52,10 +52,11 @@ import org.pqca.scanning.Language;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-@Entity
+// Preserve the existing Hibernate mapping names.
+@Entity(name = "Scan")
 @Cacheable
-public class Scan extends PanacheEntityBase {
-    private static final Logger LOGGER = LoggerFactory.getLogger(Scan.class);
+public class ScanPersistence extends PanacheEntityBase {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ScanPersistence.class);
 
     @Id @Nonnull public UUID id;
 
@@ -67,11 +68,11 @@ public class Scan extends PanacheEntityBase {
 
     @OneToMany(cascade = CascadeType.ALL, fetch = FetchType.EAGER)
     @Nonnull
-    public Collection<ScanResult> scanResults;
+    public Collection<ScanResultPersistence> scanResults;
 
-    protected Scan() {}
+    protected ScanPersistence() {}
 
-    public Scan(@Nonnull ScanAggregate aggregate) {
+    public ScanPersistence(@Nonnull Scan aggregate) {
         this.id = aggregate.getId().getUuid();
         this.gitUrl = aggregate.getGitUrl().map(GitUrl::value).orElse(null);
         final PackageURL packageURL = aggregate.getPurl().orElse(null);
@@ -86,11 +87,11 @@ public class Scan extends PanacheEntityBase {
             return;
         }
 
-        final List<ScanResult> scanResultList = new ArrayList<>();
+        final List<ScanResultPersistence> scanResultList = new ArrayList<>();
         for (LanguageScan languageScan : languageScans.get()) {
             try {
-                final ScanResult scanResult =
-                        new ScanResult(
+                final ScanResultPersistence scanResult =
+                        new ScanResultPersistence(
                                 languageScan.language(),
                                 languageScan.scanMetadata().startTime(),
                                 languageScan.scanMetadata().endTime(),
@@ -106,10 +107,10 @@ public class Scan extends PanacheEntityBase {
     }
 
     @Nonnull
-    public ScanAggregate asAggregate() throws AggregateReconstructionFailed {
+    public Scan asDomainObject() throws AggregateReconstructionFailed {
         try {
             final Map<Language, LanguageScan> languageScans = new EnumMap<>(Language.class);
-            for (ScanResult scanResult : scanResults) {
+            for (ScanResultPersistence scanResult : scanResults) {
                 final Language language = scanResult.language();
                 if (language == null) {
                     LOGGER.warn(
@@ -136,13 +137,13 @@ public class Scan extends PanacheEntityBase {
                 optionalPackageURL = Optional.of(new PackageURL(purl));
             }
 
-            return ScanAggregate.reconstruct(
+            return Scan.reconstruct(
                     new ScanId(this.id),
                     Optional.ofNullable(this.gitUrl).map(GitUrl::new).orElse(null),
                     optionalPackageURL.orElse(null),
                     Optional.ofNullable(this.revision)
                             .map(Revision::new)
-                            .orElse(ScanAggregate.REVISION_MAIN),
+                            .orElse(Scan.REVISION_MAIN),
                     Optional.ofNullable(this.packageFolder).map(Path::of).orElse(null),
                     Optional.ofNullable(this.commitHash).map(Commit::new).orElse(null),
                     languageScans);

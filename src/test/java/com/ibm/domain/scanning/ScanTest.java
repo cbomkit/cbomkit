@@ -27,20 +27,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 @QuarkusTest
-class ScanAggregateTest {
+class ScanTest {
 
     @Test
     @DisplayName("Test getProjectIdentifier from purl")
     public void testGetIdentifierPurl() {
         ScanUrl scanUrl = new ScanUrl("pkg:github/mastercard/client-encryption-java@1b27c1d");
-        ScanRequest req = new ScanRequest(scanUrl, ScanAggregate.REVISION_MAIN, null);
+        ScanRequest req = new ScanRequest(scanUrl, Scan.REVISION_MAIN, null);
         assertThatCode(
                         () -> {
-                            ScanAggregate scanAggregate =
-                                    ScanAggregate.requestScan(new ScanId(), req, null);
-                            assertThat(scanAggregate).isNotNull();
-                            assertThat(scanAggregate.getProjectIdentifier())
-                                    .isEqualTo(scanUrl.value());
+                            Scan scan = Scan.requestScan(new ScanId(), req, null);
+                            assertThat(scan).isNotNull();
+                            assertThat(scan.getProjectIdentifier()).isEqualTo(scanUrl.value());
                         })
                 .doesNotThrowAnyException();
     }
@@ -49,13 +47,12 @@ class ScanAggregateTest {
     @DisplayName("Test getProjectIdentifier from git url")
     public void testGetIdentifierGitUrl() {
         ScanUrl scanUrl = new ScanUrl("https://github.com/mastercard/client-encryption-java");
-        ScanRequest req = new ScanRequest(scanUrl, ScanAggregate.REVISION_MAIN, null);
+        ScanRequest req = new ScanRequest(scanUrl, Scan.REVISION_MAIN, null);
         assertThatCode(
                         () -> {
-                            ScanAggregate scanAggregate =
-                                    ScanAggregate.requestScan(new ScanId(), req, null);
-                            assertThat(scanAggregate).isNotNull();
-                            assertThat(scanAggregate.getProjectIdentifier())
+                            Scan scan = Scan.requestScan(new ScanId(), req, null);
+                            assertThat(scan).isNotNull();
+                            assertThat(scan.getProjectIdentifier())
                                     .isEqualTo("pkg:github/mastercard/client-encryption-java");
                         })
                 .doesNotThrowAnyException();

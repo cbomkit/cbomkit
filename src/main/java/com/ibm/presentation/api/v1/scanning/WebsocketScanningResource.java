@@ -22,7 +22,7 @@ package com.ibm.presentation.api.v1.scanning;
 import app.bootstrap.core.cqrs.ICommandBus;
 import app.bootstrap.core.ddd.IRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.authentication.ICredentials;
 import com.ibm.infrastructure.progress.WebSocketProgressDispatcher;
@@ -55,12 +55,12 @@ public final class WebsocketScanningResource {
     private static final Logger LOGGER = LoggerFactory.getLogger(WebsocketScanningResource.class);
 
     @Nonnull private final ICommandBus commandBus;
-    @Nonnull private final IRepository<ScanId, ScanAggregate> scanRepository;
+    @Nonnull private final IRepository<ScanId, Scan> scanRepository;
     @Nonnull private final IScanConfiguration configuration;
 
     public WebsocketScanningResource(
             @Nonnull ICommandBus commandBus,
-            @Nonnull IRepository<ScanId, ScanAggregate> scanRepository,
+            @Nonnull IRepository<ScanId, Scan> scanRepository,
             @Nonnull IScanConfiguration configuration) {
         this.commandBus = commandBus;
         this.scanRepository = scanRepository;

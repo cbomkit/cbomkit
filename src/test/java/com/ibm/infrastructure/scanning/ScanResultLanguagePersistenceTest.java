@@ -26,7 +26,7 @@ import app.bootstrap.core.messaging.IEventListener;
 import com.ibm.domain.scanning.Commit;
 import com.ibm.domain.scanning.GitUrl;
 import com.ibm.domain.scanning.LanguageScan;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.ScanMetadata;
 import com.ibm.domain.scanning.events.ScanFinishedEvent;
@@ -34,7 +34,7 @@ import com.ibm.infrastructure.database.ICBOMProjectionStore;
 import com.ibm.usecases.database.CBOMView;
 import com.ibm.usecases.database.ICBOMReadRepository;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
+import jakarta.annotation.Nonnull;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -47,10 +47,21 @@ import org.pqca.scanning.Language;
 @QuarkusTest
 class ScanResultLanguagePersistenceTest {
 
-    @Inject ScanRepository repository;
-    @Inject IDomainEventBus eventBus;
-    @Inject ICBOMReadRepository cbomReadRepository;
-    @Inject ICBOMProjectionStore projectionStore;
+    @Nonnull private final ScanRepository repository;
+    @Nonnull private final IDomainEventBus eventBus;
+    @Nonnull private final ICBOMReadRepository cbomReadRepository;
+    @Nonnull private final ICBOMProjectionStore projectionStore;
+
+    ScanResultLanguagePersistenceTest(
+            @Nonnull ScanRepository repository,
+            @Nonnull IDomainEventBus eventBus,
+            @Nonnull ICBOMReadRepository cbomReadRepository,
+            @Nonnull ICBOMProjectionStore projectionStore) {
+        this.repository = repository;
+        this.eventBus = eventBus;
+        this.cbomReadRepository = cbomReadRepository;
+        this.projectionStore = projectionStore;
+    }
 
     /**
      * Deliberately iterates {@link Language#values()} instead of listing languages, so that a
@@ -64,26 +75,26 @@ class ScanResultLanguagePersistenceTest {
         final ScanId scanId = new ScanId();
         // reconstruct instead of requestScan: this test is about persistence and should not
         // emit the domain events that kick off an actual scan
-        final ScanAggregate scanAggregate =
-                ScanAggregate.reconstruct(
+        final Scan scan =
+                Scan.reconstruct(
                         scanId,
                         new GitUrl("https://github.com/pqca/cbomkit"),
                         null,
-                        ScanAggregate.REVISION_MAIN,
+                        Scan.REVISION_MAIN,
                         null,
                         new Commit("0000000000000000000000000000000000000000"),
                         null);
 
         for (Language language : Language.values()) {
-            scanAggregate.reportScanResults(
+            scan.reportScanResults(
                     new LanguageScan(
                             language, new ScanMetadata(0L, 1L, 2, 3), new CBOM(new Bom())));
         }
 
         try {
-            repository.save(scanAggregate);
+            repository.save(scan);
 
-            final Optional<ScanAggregate> reloaded = repository.read(scanId);
+            final Optional<Scan> reloaded = repository.read(scanId);
             assertThat(reloaded).isPresent();
             assertThat(reloaded.get().getLanguageScans()).isPresent();
             assertThat(reloaded.get().getLanguageScans().get())
@@ -99,12 +110,12 @@ class ScanResultLanguagePersistenceTest {
         // Create a finished scan snapshot without starting a network scan.
         final ScanId id = new ScanId();
         final GitUrl repositoryUrl = new GitUrl("https://github.com/pqca/projection-test");
-        final ScanAggregate scan =
-                ScanAggregate.reconstruct(
+        final Scan scan =
+                Scan.reconstruct(
                         id,
                         repositoryUrl,
                         null,
-                        ScanAggregate.REVISION_MAIN,
+                        Scan.REVISION_MAIN,
                         null,
                         new Commit("0000000000000000000000000000000000000001"),
                         null);

@@ -25,11 +25,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ibm.domain.scanning.Commit;
 import com.ibm.domain.scanning.GitUrl;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.infrastructure.Configuration;
 import com.ibm.usecases.scanning.errors.GitCloneFailed;
 import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
+import jakarta.annotation.Nonnull;
 import java.io.File;
 import org.apache.commons.io.FileUtils;
 import org.eclipse.jgit.api.errors.TransportException;
@@ -38,7 +38,11 @@ import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 public class GitServiceTest {
-    @Inject Configuration config;
+    @Nonnull private final Configuration config;
+
+    public GitServiceTest(@Nonnull Configuration config) {
+        this.config = config;
+    }
 
     @Test
     @DisplayName("Test of git clone")
@@ -51,7 +55,7 @@ public class GitServiceTest {
                             GitService gitService =
                                     new GitService(config.getBaseCloneDirPath(), null);
                             CloneResultDTO git =
-                                    gitService.clone(gitUrl, ScanAggregate.REVISION_MAIN, commit);
+                                    gitService.clone(gitUrl, Scan.REVISION_MAIN, commit);
                             assertThat(git).isNotNull();
                             assertThat(git.directory().getParent())
                                     .isEqualTo(config.getBaseCloneDirPath());
@@ -73,7 +77,7 @@ public class GitServiceTest {
                         () -> {
                             GitService gitService =
                                     new GitService(config.getBaseCloneDirPath(), null);
-                            gitService.clone(gitUrl, ScanAggregate.REVISION_MAIN, null);
+                            gitService.clone(gitUrl, Scan.REVISION_MAIN, null);
                         })
                 .isInstanceOf(GitCloneFailed.class)
                 .hasMessage("Git clone from " + gitUrl.value() + " failed")

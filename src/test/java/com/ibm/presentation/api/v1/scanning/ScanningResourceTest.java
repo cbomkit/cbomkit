@@ -33,7 +33,7 @@ public class ScanningResourceTest {
     @Transactional
     @Test
     @DisplayName("Test that scan can be started")
-    void testScanAggregate() throws InterruptedException {
+    void testScanCanBeStarted() throws InterruptedException {
         String projectIdentifier = "pkg:github/mastercard/client-encryption-java@1b27c1d";
         ScanRequest scanRequest = new ScanRequest(projectIdentifier, null, null, null);
         given().when()

@@ -51,7 +51,7 @@ import java.util.Optional;
 import org.pqca.scanning.CBOM;
 import org.pqca.scanning.Language;
 
-public final class ScanAggregate extends AggregateRoot<ScanId> {
+public final class Scan extends AggregateRoot<ScanId> {
     @Nullable private GitUrl gitUrl;
     @Nullable private PackageURL purl;
     @Nonnull private Revision revision;
@@ -61,7 +61,7 @@ public final class ScanAggregate extends AggregateRoot<ScanId> {
 
     public static final Revision REVISION_MAIN = new Revision("main");
 
-    private ScanAggregate(@Nonnull final ScanId id, @Nonnull final ScanRequest scanRequest) {
+    private Scan(@Nonnull final ScanId id, @Nonnull final ScanRequest scanRequest) {
         super(id);
         try {
             this.purl = new PackageURL(scanRequest.scanUrl().value());
@@ -82,7 +82,7 @@ public final class ScanAggregate extends AggregateRoot<ScanId> {
         }
     }
 
-    private ScanAggregate(
+    private Scan(
             @Nonnull ScanId id,
             @Nullable GitUrl gitUrl,
             @Nullable PackageURL purl,
@@ -100,7 +100,7 @@ public final class ScanAggregate extends AggregateRoot<ScanId> {
     }
 
     @Nonnull
-    public static ScanAggregate requestScan(
+    public static Scan requestScan(
             @Nonnull ScanId scanId,
             @Nonnull final ScanRequest scanRequest,
             @Nullable ICredentials credentials)
@@ -108,8 +108,7 @@ public final class ScanAggregate extends AggregateRoot<ScanId> {
         // validate value object
         scanRequest.validate();
         // create aggregate
-        final ScanAggregate aggregate =
-                new ScanAggregate(scanId, scanRequest); // change state: start a scan
+        final Scan aggregate = new Scan(scanId, scanRequest); // change state: start a scan
         // add domain event, uncommited!
         if (aggregate.getPurl().isPresent()) {
             aggregate.apply(new PurlScanRequestedEvent(aggregate.getId(), credentials));
@@ -276,7 +275,7 @@ public final class ScanAggregate extends AggregateRoot<ScanId> {
      * source.
      */
     @Nonnull
-    public static ScanAggregate reconstruct(
+    public static Scan reconstruct(
             @Nonnull ScanId id,
             @Nullable GitUrl gitUrl,
             @Nullable PackageURL purl,
@@ -284,6 +283,6 @@ public final class ScanAggregate extends AggregateRoot<ScanId> {
             @Nullable Path packageFolder,
             @Nullable Commit commit,
             @Nullable Map<Language, LanguageScan> languageScans) {
-        return new ScanAggregate(id, gitUrl, purl, revision, packageFolder, commit, languageScans);
+        return new Scan(id, gitUrl, purl, revision, packageFolder, commit, languageScans);
     }
 }
