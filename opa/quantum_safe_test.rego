@@ -228,3 +228,56 @@ test_positive_nist_level_takes_precedence[test_case] if {
 	finding.rule == "nist_qs_level"
 	finding.result == "quantum-safe"
 }
+
+test_asymmetric_name_fallback[test_case] if {
+	# Exercise an exact OID match, a name match after an OID miss, and misses on both checks.
+	some test_case, fixture in {
+		"oid match": {
+			"oid": "1.3.6.1.4.1.2.267.12.4.4",
+			"name": "Example KEM",
+			"primitive": "kem",
+			"property": "cryptoProperties.oid",
+			"result": "quantum-safe",
+		},
+		"name match": {
+			"oid": "2.16.840.1.101.3.4.4.2",
+			"name": "ml-kem",
+			"primitive": "kem",
+			"property": "name",
+			"result": "quantum-safe",
+		},
+		"no match": {
+			"oid": "1.3.6.1.4.1.2.267.12.4.40",
+			"name": "Example KEM",
+			"primitive": "kem",
+			"property": "name",
+			"result": "quantum-vulnerable",
+		},
+		"no match with unknown primitive": {
+			"oid": "1.2.3.4",
+			"name": "Example algorithm",
+			"primitive": "unknown",
+			"property": "name",
+			"result": "unknown",
+		},
+	}
+	component := {
+		"type": "cryptographic-asset",
+		"bom-ref": "alg-asymmetric",
+		"name": fixture.name,
+		"cryptoProperties": {
+			"assetType": "algorithm",
+			"oid": fixture.oid,
+			"algorithmProperties": {"primitive": fixture.primitive},
+		},
+	}
+
+	# The only finding identifies the check that determined the verdict.
+	findings := quantum_safe.findings with input as {"components": [component]}
+	count(findings) == 1
+	some finding in findings
+	finding["bom-ref"] == "alg-asymmetric"
+	finding.rule == "asymmetric_quantum_safe"
+	finding.property == fixture.property
+	finding.result == fixture.result
+}
