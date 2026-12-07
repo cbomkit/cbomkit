@@ -9,6 +9,8 @@ is_algorithm(component) if {
 	component.cryptoProperties.assetType == "algorithm"
 }
 
+algorithm_primitive(component) := object.get(component, ["cryptoProperties", "algorithmProperties", "primitive"], null)
+
 is_asymmetric(component) if {
 	is_algorithm(component)
 	asymmetric_primitives := ["signature", "key-agree", "kem", "pke", "unknown", "other"]
@@ -112,15 +114,36 @@ quantum_safe.findings contains finding if {
 	}
 }
 
+# Mark algorithms with a missing primitive as "unknown".
+quantum_safe.findings contains finding if {
+	# Use this fallback when the NIST security level cannot classify the algorithm.
+	some component in input.components
+	is_algorithm(component)
+	algorithm_primitive(component) == null
+	not component.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel
+
+	# Report the property responsible for the Unknown result.
+	finding := {
+		"rule": "missing_primitive",
+		"result": "unknown",
+		"bom-ref": component["bom-ref"],
+		"property": "cryptoProperties.algorithmProperties.primitive",
+	}
+}
+
 # Mark symmetric algorithms as "na"
 quantum_safe.findings contains finding if {
+	# Apply this rule only when a primitive is present.
 	some component in input.components
 	not is_asymmetric(component)
+	primitive := algorithm_primitive(component)
+	primitive != null
 
+	# Include the primitive used to classify the component.
 	finding := {
 		"rule": "symmetric_na",
 		"result": "NA",
-		"value": component.cryptoProperties.algorithmProperties.primitive,
+		"value": primitive,
 		"bom-ref": component["bom-ref"],
 		"property": "algorithmProperties.primitive",
 	}

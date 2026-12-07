@@ -136,3 +136,48 @@ test_mlkem_is_quantum_safe if {
 	finding.rule == "asymmetric_quantum_safe"
 	finding.result == "quantum-safe"
 }
+
+test_missing_primitive_is_unknown[test_case] if {
+	# Cover both ways generators omit the primitive and an explicit null.
+	some test_case, crypto_properties in {
+		"missing primitive": {"assetType": "algorithm", "algorithmProperties": {"parameterSetIdentifier": "2048"}},
+		"missing algorithm properties": {"assetType": "algorithm"},
+		"null primitive": {"assetType": "algorithm", "algorithmProperties": {"primitive": null}},
+	}
+	component := {
+		"type": "cryptographic-asset",
+		"bom-ref": "alg-rsa",
+		"name": "RSA",
+		"cryptoProperties": crypto_properties,
+	}
+
+	# A single finding makes the missing primitive visible to CBOMkit.
+	findings := quantum_safe.findings with input as {"components": [component]}
+	count(findings) == 1
+	some finding in findings
+	finding["bom-ref"] == "alg-rsa"
+	finding.rule == "missing_primitive"
+	finding.result == "unknown"
+}
+
+test_nist_level_takes_precedence_over_missing_primitive[level] if {
+	# Exercise both outcomes of the NIST rule on an algorithm without a primitive.
+	some level, result in {0: "quantum-vulnerable", 3: "quantum-safe"}
+	component := {
+		"type": "cryptographic-asset",
+		"bom-ref": "alg-level",
+		"name": "Example algorithm",
+		"cryptoProperties": {
+			"assetType": "algorithm",
+			"algorithmProperties": {"nistQuantumSecurityLevel": level},
+		},
+	}
+
+	# Expect exactly one finding from the NIST rule.
+	findings := quantum_safe.findings with input as {"components": [component]}
+	count(findings) == 1
+	some finding in findings
+	finding["bom-ref"] == "alg-level"
+	finding.rule == "nist_qs_level"
+	finding.result == result
+}
