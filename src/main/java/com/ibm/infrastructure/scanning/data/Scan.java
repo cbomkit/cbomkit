@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.infrastructure.scanning.repositories;
+package com.ibm.infrastructure.scanning.data;
 
 import com.github.packageurl.MalformedPackageURLException;
 import com.github.packageurl.PackageURL;
@@ -54,7 +54,7 @@ import org.slf4j.LoggerFactory;
 
 @Entity
 @Cacheable
-class Scan extends PanacheEntityBase {
+public class Scan extends PanacheEntityBase {
     private static final Logger LOGGER = LoggerFactory.getLogger(Scan.class);
 
     @Id @Nonnull public UUID id;
@@ -71,7 +71,7 @@ class Scan extends PanacheEntityBase {
 
     protected Scan() {}
 
-    Scan(@Nonnull ScanAggregate aggregate) {
+    public Scan(@Nonnull ScanAggregate aggregate) {
         this.id = aggregate.getId().getUuid();
         this.gitUrl = aggregate.getGitUrl().map(GitUrl::value).orElse(null);
         final PackageURL packageURL = aggregate.getPurl().orElse(null);
@@ -106,7 +106,7 @@ class Scan extends PanacheEntityBase {
     }
 
     @Nonnull
-    protected ScanAggregate asAggregate() throws AggregateReconstructionFailed {
+    public ScanAggregate asAggregate() throws AggregateReconstructionFailed {
         try {
             final Map<Language, LanguageScan> languageScans = new EnumMap<>(Language.class);
             for (ScanResult scanResult : scanResults) {

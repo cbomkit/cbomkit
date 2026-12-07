@@ -17,11 +17,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.usecases.database.commands;
+package com.ibm.usecases.database.commands.handler;
 
 import app.bootstrap.core.cqrs.ICommandBus;
 import app.bootstrap.core.cqrs.IResultCommandHandler;
 import com.ibm.infrastructure.database.ICBOMProjectionStore;
+import com.ibm.usecases.database.commands.DeleteCBOMCommand;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
 import jakarta.enterprise.event.Observes;

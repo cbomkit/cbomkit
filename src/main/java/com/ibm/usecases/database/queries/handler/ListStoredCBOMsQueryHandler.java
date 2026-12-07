@@ -17,43 +17,38 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.usecases.database.queries;
+package com.ibm.usecases.database.queries.handler;
 
 import app.bootstrap.core.cqrs.IQueryBus;
 import app.bootstrap.core.cqrs.QueryHandler;
 import com.ibm.usecases.database.CBOMView;
 import com.ibm.usecases.database.ICBOMReadRepository;
-import com.ibm.usecases.database.errors.NoCBOMForProjectIdentifierFound;
+import com.ibm.usecases.database.queries.ListStoredCBOMsQuery;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Singleton;
+import java.util.Collection;
 
 @Singleton
-public class GetCBOMByProjectIdentifierQueryHandler
-        extends QueryHandler<GetCBOMByProjectIdentifierQuery, CBOMView> {
+public final class ListStoredCBOMsQueryHandler
+        extends QueryHandler<ListStoredCBOMsQuery, Collection<CBOMView>> {
 
     @Nonnull private final ICBOMReadRepository readRepository;
 
     void onStart(@Observes StartupEvent event) {
-        this.queryBus.register(this, GetCBOMByProjectIdentifierQuery.class);
+        this.queryBus.register(this, ListStoredCBOMsQuery.class);
     }
 
-    public GetCBOMByProjectIdentifierQueryHandler(
+    public ListStoredCBOMsQueryHandler(
             @Nonnull IQueryBus queryBus, @Nonnull ICBOMReadRepository readRepository) {
         super(queryBus);
         this.readRepository = readRepository;
     }
 
     @Override
-    public @Nonnull CBOMView handle(
-            @Nonnull GetCBOMByProjectIdentifierQuery getCBOMByProjectIdentifierQuery)
+    public @Nonnull Collection<CBOMView> handle(@Nonnull ListStoredCBOMsQuery listStoredCBOMsQuery)
             throws Exception {
-        return this.readRepository
-                .findBy(getCBOMByProjectIdentifierQuery.projectIdentifier())
-                .orElseThrow(
-                        () ->
-                                new NoCBOMForProjectIdentifierFound(
-                                        getCBOMByProjectIdentifierQuery.projectIdentifier()));
+        return this.readRepository.getRecent(listStoredCBOMsQuery.limit());
     }
 }

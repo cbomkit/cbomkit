@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.infrastructure.scanning.repositories;
+package com.ibm.infrastructure.scanning;
 
 import app.bootstrap.core.cqrs.IReadTransaction;
 import app.bootstrap.core.cqrs.IUnitOfWork;
@@ -27,6 +27,7 @@ import app.bootstrap.core.ddd.Repository;
 import com.ibm.domain.scanning.ScanAggregate;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.infrastructure.errors.AggregatePersistenceFailed;
+import com.ibm.infrastructure.scanning.data.Scan;
 import jakarta.annotation.Nonnull;
 import jakarta.inject.Singleton;
 import jakarta.persistence.EntityManager;

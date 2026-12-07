@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.usecases.scanning.commands;
+package com.ibm.usecases.scanning.commands.handler;
 
 import app.bootstrap.core.cqrs.CommandHandler;
 import app.bootstrap.core.cqrs.ICommand;
@@ -30,6 +30,7 @@ import com.ibm.domain.scanning.ScanRequest;
 import com.ibm.domain.scanning.ScanUrl;
 import com.ibm.domain.scanning.authentication.ICredentials;
 import com.ibm.domain.scanning.errors.InvalidScanUrl;
+import com.ibm.usecases.scanning.commands.RequestScanCommand;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;

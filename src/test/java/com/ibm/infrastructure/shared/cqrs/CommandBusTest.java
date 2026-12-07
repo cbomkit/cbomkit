@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.infrastructure;
+package com.ibm.infrastructure.shared.cqrs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

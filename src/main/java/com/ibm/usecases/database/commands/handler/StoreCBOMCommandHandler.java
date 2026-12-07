@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.usecases.database.commands;
+package com.ibm.usecases.database.commands.handler;
 
 import app.bootstrap.core.cqrs.ICommand;
 import app.bootstrap.core.cqrs.ICommandBus;
@@ -25,6 +25,7 @@ import app.bootstrap.core.cqrs.ICommandHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ibm.infrastructure.database.ICBOMProjectionStore;
 import com.ibm.usecases.database.CBOMView;
+import com.ibm.usecases.database.commands.StoreCBOMCommand;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;

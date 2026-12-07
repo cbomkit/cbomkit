@@ -33,7 +33,7 @@ import com.ibm.usecases.scanning.commands.IndexModulesCommand;
 import com.ibm.usecases.scanning.commands.RequestScanCommand;
 import com.ibm.usecases.scanning.commands.ResolvePurlCommand;
 import com.ibm.usecases.scanning.commands.ScanCommand;
-import com.ibm.usecases.scanning.processmanager.ScanProcessManager;
+import com.ibm.usecases.scanning.saga.ScanProcessManager;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import jakarta.enterprise.context.ApplicationScoped;

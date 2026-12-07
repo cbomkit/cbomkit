@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.usecases.compliance.queries;
+package com.ibm.usecases.compliance.queries.handler;
 
 import app.bootstrap.core.cqrs.IQueryBus;
 import app.bootstrap.core.cqrs.QueryHandler;
@@ -27,7 +27,9 @@ import com.ibm.infrastructure.compliance.ComplianceResult;
 import com.ibm.infrastructure.compliance.IComplianceConfiguration;
 import com.ibm.infrastructure.compliance.service.ComplianceCheckResultDTO;
 import com.ibm.infrastructure.compliance.service.IComplianceService;
+import com.ibm.usecases.compliance.queries.RequestComplianceCheckForScannedGitRepositoryQuery;
 import com.ibm.usecases.compliance.service.CompliancePreparationService;
+import com.ibm.usecases.database.ICBOMReadRepository;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
 import jakarta.enterprise.event.Observes;
@@ -35,33 +37,40 @@ import jakarta.inject.Singleton;
 import org.pqca.scanning.CBOM;
 
 @Singleton
-public final class RequestComplianceCheckForCBOMQueryHandler
-        extends QueryHandler<RequestComplianceCheckForCBOMQuery, ComplianceResult> {
+public final class RequestComplianceCheckForScannedGitRepositoryQueryHandler
+        extends QueryHandler<RequestComplianceCheckForScannedGitRepositoryQuery, ComplianceResult> {
+    @Nonnull private final ICBOMReadRepository readRepository;
     @Nonnull private final IComplianceService complianceService;
 
     void onStart(@Observes StartupEvent event) {
-        this.queryBus.register(this, RequestComplianceCheckForCBOMQuery.class);
+        this.queryBus.register(this, RequestComplianceCheckForScannedGitRepositoryQuery.class);
     }
 
-    public RequestComplianceCheckForCBOMQueryHandler(
+    public RequestComplianceCheckForScannedGitRepositoryQueryHandler(
             @Nonnull IQueryBus queryBus,
+            @Nonnull ICBOMReadRepository readRepository,
             @Nonnull IComplianceConfiguration complianceConfiguration) {
         super(queryBus);
+        this.readRepository = readRepository;
         this.complianceService = complianceConfiguration.getComplianceService();
     }
 
     @Override
     public @Nonnull ComplianceResult handle(
-            @Nonnull RequestComplianceCheckForCBOMQuery requestComplianceCheckForCBOMQuery)
+            @Nonnull
+                    RequestComplianceCheckForScannedGitRepositoryQuery
+                            requestComplianceCheckForScannedGitRepositoryQuery)
             throws Exception {
         final CompliancePreparationService compliancePreparationService =
                 new CompliancePreparationService();
         final CBOM cbom =
-                compliancePreparationService.transformCBOMString(
-                        requestComplianceCheckForCBOMQuery.cbom());
+                compliancePreparationService.receiveCryptographicAssets(
+                        this.readRepository,
+                        requestComplianceCheckForScannedGitRepositoryQuery.projectIdentifier());
 
         final PolicyIdentifier policyIdentifier =
-                new PolicyIdentifier(requestComplianceCheckForCBOMQuery.policyIdentifier());
+                new PolicyIdentifier(
+                        requestComplianceCheckForScannedGitRepositoryQuery.policyIdentifier());
         final ComplianceCheckResultDTO complianceCheckResultDTO =
                 this.complianceService.evaluate(policyIdentifier, cbom);
 
