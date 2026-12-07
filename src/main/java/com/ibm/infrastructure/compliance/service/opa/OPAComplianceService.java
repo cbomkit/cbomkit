@@ -25,28 +25,43 @@ import com.ibm.infrastructure.compliance.service.ComplianceCheckResultDTO;
 import com.ibm.infrastructure.compliance.service.IComplianceService;
 import com.ibm.infrastructure.compliance.service.ICryptographicAssetPolicyResult;
 import io.quarkus.rest.client.reactive.QuarkusRestClientBuilder;
-import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
+import jakarta.annotation.Nonnull;
 import java.net.URI;
 import java.security.InvalidParameterException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.eclipse.microprofile.config.ConfigProvider;
-import org.eclipse.microprofile.rest.client.inject.RestClient;
 import org.pqca.errors.CBOMSerializationFailed;
 import org.pqca.scanning.CBOM;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-@ApplicationScoped
-public class OPAComplianceService implements IComplianceService {
+public final class OPAComplianceService implements IComplianceService {
     // private static final String PACKAGE = "policies";
     private static final String FINDINGS = "findings";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(OPAComplianceService.class);
 
-    @Inject @RestClient OPAService opaService;
+    @Nonnull private final OPAService opaService;
+
+    public OPAComplianceService() throws Exception {
+        // Resolve the configured endpoint before constructing the client.
+        final Optional<String> opaApiBase =
+                ConfigProvider.getConfig()
+                        .getOptionalValue("cbomkit.ext-policies.opa-api-base", String.class);
+        if (opaApiBase.isEmpty()) {
+            throw new InvalidParameterException("No external compliance service configured");
+        }
+
+        // Validate the client before the configuration can select the external service.
+        opaService =
+                QuarkusRestClientBuilder.newBuilder()
+                        .baseUri(URI.create(opaApiBase.get()))
+                        .build(OPAService.class);
+        opaService.checkHealth();
+        LOGGER.info("Using external compliance service: Open Policy Agent {}", opaApiBase.get());
+    }
 
     @Override
     public String getName() {
@@ -90,20 +105,5 @@ public class OPAComplianceService implements IComplianceService {
         return opaResponse.getResult().get(FINDINGS).stream()
                 .map(ICryptographicAssetPolicyResult.class::cast)
                 .toList();
-    }
-
-    public OPAComplianceService() throws Exception {
-        Optional<String> opaApiBase =
-                ConfigProvider.getConfig()
-                        .getOptionalValue("cbomkit.ext-policies.opa-api-base", String.class);
-        if (!opaApiBase.isPresent()) {
-            throw new InvalidParameterException("No ext. compliance service confifured");
-        }
-        opaService =
-                QuarkusRestClientBuilder.newBuilder()
-                        .baseUri(URI.create(opaApiBase.get()))
-                        .build(OPAService.class);
-        opaService.checkHealth();
-        LOGGER.info("Using external compliance service: Open Policy Agent {}", opaApiBase.get());
     }
 }

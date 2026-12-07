@@ -20,7 +20,7 @@
 package com.ibm.domain.scanning.events;
 
 import app.bootstrap.core.ddd.DomainEvent;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import jakarta.annotation.Nonnull;
 import org.pqca.scanning.Language;
@@ -29,7 +29,7 @@ public final class LanguageScanDoneEvent extends DomainEvent {
     @Nonnull private final Language language;
 
     public LanguageScanDoneEvent(@Nonnull ScanId scanId, @Nonnull Language language) {
-        super(scanId, ScanAggregate.class, null);
+        super(scanId, Scan.class, null);
         this.language = language;
     }
 

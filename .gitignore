@@ -51,4 +51,4 @@ nb-configuration.xml
 .superpowers
 
 # Local Git worktrees
-.worktree/
+/.worktree/

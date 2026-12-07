@@ -20,14 +20,14 @@
 package com.ibm.domain.scanning.events;
 
 import app.bootstrap.core.ddd.DomainEvent;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import jakarta.annotation.Nonnull;
 
 public final class CommitHashIdentifiedEvent extends DomainEvent {
 
     public CommitHashIdentifiedEvent(@Nonnull ScanId scanId) {
-        super(scanId, ScanAggregate.class, null);
+        super(scanId, Scan.class, null);
     }
 
     @Nonnull

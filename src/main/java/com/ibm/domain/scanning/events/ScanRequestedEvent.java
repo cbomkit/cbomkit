@@ -20,7 +20,7 @@
 package com.ibm.domain.scanning.events;
 
 import app.bootstrap.core.ddd.DomainEvent;
-import com.ibm.domain.scanning.ScanAggregate;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.authentication.ICredentials;
 import jakarta.annotation.Nonnull;
@@ -31,7 +31,7 @@ public final class ScanRequestedEvent extends DomainEvent {
     @Nullable private final ICredentials credentials;
 
     public ScanRequestedEvent(@Nonnull ScanId scanId, @Nullable ICredentials credentials) {
-        super(scanId, ScanAggregate.class, null);
+        super(scanId, Scan.class, null);
         this.credentials = credentials;
     }
 

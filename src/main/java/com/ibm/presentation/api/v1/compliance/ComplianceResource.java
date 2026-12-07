@@ -20,6 +20,7 @@
 package com.ibm.presentation.api.v1.compliance;
 
 import app.bootstrap.core.cqrs.IQueryBus;
+import com.ibm.presentation.shared.BaseResource;
 import com.ibm.usecases.compliance.queries.RequestComplianceCheckForCBOMQuery;
 import com.ibm.usecases.compliance.queries.RequestComplianceCheckForScannedGitRepositoryQuery;
 import jakarta.annotation.Nonnull;
@@ -27,18 +28,18 @@ import jakarta.annotation.Nullable;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.InternalServerErrorException;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import java.util.concurrent.ExecutionException;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.jboss.resteasy.reactive.RestQuery;
 
 @Path("/api/v1/compliance")
 @ApplicationScoped
-public class ComplianceResource {
+public class ComplianceResource extends BaseResource {
 
     @Nonnull protected final IQueryBus queryBus;
 
@@ -55,22 +56,23 @@ public class ComplianceResource {
                     "Returns the JSON sent by the Regulator API, containing various information about the compliance of the CBOM for a set policy.")
     public Response checkStored(
             @Nullable @RestQuery("policyIdentifier") String policyIdentifier,
-            @Nullable @RestQuery("projectIdentifier") String projectIdentifier)
-            throws ExecutionException, InterruptedException {
-        if (policyIdentifier == null) {
+            @Nullable @RestQuery("projectIdentifier") String projectIdentifier) {
+        if (policyIdentifier == null || projectIdentifier == null) {
             return Response.status(Response.Status.BAD_REQUEST).build();
         }
 
-        if (projectIdentifier == null) {
-            return Response.status(Response.Status.BAD_REQUEST).build();
+        // Stored compliance checks report query failures as server errors.
+        try {
+            final var result =
+                    executeQuery(
+                            () ->
+                                    queryBus.send(
+                                            new RequestComplianceCheckForScannedGitRepositoryQuery(
+                                                    policyIdentifier, projectIdentifier)));
+            return Response.ok(result).build();
+        } catch (Exception e) {
+            throw new InternalServerErrorException(e);
         }
-
-        return this.queryBus
-                .send(
-                        new RequestComplianceCheckForScannedGitRepositoryQuery(
-                                policyIdentifier, projectIdentifier))
-                .thenApply(res -> Response.ok(res).build())
-                .get();
     }
 
     @POST
@@ -82,19 +84,22 @@ public class ComplianceResource {
                     "Returns the JSON sent by the Regulator API, containing various information about the compliance of the CBOM for a set policy.")
     public Response check(
             @Nullable @QueryParam("policyIdentifier") String policyIdentifier,
-            @Nullable String cbomString)
-            throws ExecutionException, InterruptedException {
-        if (policyIdentifier == null) {
+            @Nullable String cbomString) {
+        if (policyIdentifier == null || cbomString == null) {
             return Response.status(Response.Status.BAD_REQUEST).build();
         }
 
-        if (cbomString == null) {
-            return Response.status(Response.Status.BAD_REQUEST).build();
+        // Evaluate the submitted CBOM with the requested policy.
+        try {
+            final var result =
+                    executeQuery(
+                            () ->
+                                    queryBus.send(
+                                            new RequestComplianceCheckForCBOMQuery(
+                                                    policyIdentifier, cbomString)));
+            return Response.ok(result).build();
+        } catch (Exception e) {
+            throw new InternalServerErrorException(e);
         }
-
-        return this.queryBus
-                .send(new RequestComplianceCheckForCBOMQuery(policyIdentifier, cbomString))
-                .thenApply(res -> Response.ok(res).build())
-                .get();
     }
 }

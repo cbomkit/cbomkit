@@ -22,19 +22,19 @@ package com.ibm.presentation.api.v1.scanning;
 import static com.ibm.output.IAggregator.LOGGER;
 
 import app.bootstrap.core.cqrs.ICommandBus;
-import app.bootstrap.core.ddd.IDomainEventBus;
+import app.bootstrap.core.ddd.IRepository;
+import com.ibm.domain.scanning.Scan;
 import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.authentication.ICredentials;
 import com.ibm.infrastructure.progress.EmptyProgressDispatcher;
 import com.ibm.infrastructure.scanning.IScanConfiguration;
-import com.ibm.infrastructure.scanning.repositories.ScanRepository;
 import com.ibm.usecases.scanning.commands.CloneGitRepositoryCommand;
 import com.ibm.usecases.scanning.commands.IdentifyPackageFolderCommand;
 import com.ibm.usecases.scanning.commands.IndexModulesCommand;
 import com.ibm.usecases.scanning.commands.RequestScanCommand;
 import com.ibm.usecases.scanning.commands.ResolvePurlCommand;
 import com.ibm.usecases.scanning.commands.ScanCommand;
-import com.ibm.usecases.scanning.processmanager.ScanProcessManager;
+import com.ibm.usecases.scanning.saga.ScanProcessManager;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -48,15 +48,15 @@ import java.util.List;
 public final class ScanningResource {
 
     @Nonnull private final ICommandBus commandBus;
-    @Nonnull private final IDomainEventBus domainEventBus;
+    @Nonnull private final IRepository<ScanId, Scan> scanRepository;
     @Nonnull private final IScanConfiguration configuration;
 
     public ScanningResource(
             @Nonnull ICommandBus commandBus,
-            @Nonnull IDomainEventBus domainEventBus,
+            @Nonnull IRepository<ScanId, Scan> scanRepository,
             @Nonnull IScanConfiguration configuration) {
         this.commandBus = commandBus;
-        this.domainEventBus = domainEventBus;
+        this.scanRepository = scanRepository;
         this.configuration = configuration;
     }
 
@@ -67,8 +67,7 @@ public final class ScanningResource {
         }
 
         try {
-            final ScanRepository scanRepository = new ScanRepository(this.domainEventBus);
-
+            // Register a process manager for this scan before dispatching its first command.
             final ScanId scanId = new ScanId();
             final ScanProcessManager scanProcessManager =
                     new ScanProcessManager(
@@ -87,6 +86,7 @@ public final class ScanningResource {
                             IndexModulesCommand.class,
                             ScanCommand.class));
 
+            // Pass the request and its credentials to the scan worker.
             final ICredentials authCredentials = Credentials.extractFrom(scanRequest);
 
             commandBus.send(

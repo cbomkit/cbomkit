@@ -19,10 +19,10 @@
  */
 package com.ibm.usecases.compliance.service;
 
-import com.ibm.infrastructure.database.readmodels.CBOMReadModel;
-import com.ibm.infrastructure.database.readmodels.ICBOMReadRepository;
 import com.ibm.usecases.compliance.errors.CouldNotFindCBOMForGitRepository;
 import com.ibm.usecases.compliance.errors.ErrorWhileParsingStringToCBOM;
+import com.ibm.usecases.database.CBOMView;
+import com.ibm.usecases.database.ICBOMReadRepository;
 import jakarta.annotation.Nonnull;
 import java.nio.charset.StandardCharsets;
 import org.cyclonedx.exception.ParseException;
@@ -36,12 +36,12 @@ public final class CompliancePreparationService {
     public CBOM receiveCryptographicAssets(
             @Nonnull ICBOMReadRepository readRepository, @Nonnull String projectIdentifier)
             throws CBOMSerializationFailed, CouldNotFindCBOMForGitRepository {
-        final CBOMReadModel cbomReadModel =
+        final CBOMView cbomReadModel =
                 readRepository
                         .findBy(projectIdentifier)
                         .orElseThrow(() -> new CouldNotFindCBOMForGitRepository(projectIdentifier));
 
-        return CBOM.formJSON(cbomReadModel.getBom());
+        return CBOM.formJSON(cbomReadModel.bom());
     }
 
     public CBOM transformCBOMString(@Nonnull String cbomString)

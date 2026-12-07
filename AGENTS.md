@@ -53,31 +53,35 @@ The spotless plugin binds `apply` (not `check`) to the `validate` phase, and che
 
 ## Architecture
 
-Layered DDD + CQRS, built on the `app.bootstrap.core` library (`AggregateRoot`, `Repository`, `ICommandBus`, `ProcessManager`, `Projector`, `DomainEventHandler`).
+Layered DDD + CQRS, built on the `app.bootstrap.core` library (`AggregateRoot`, `Repository`, `ICommandBus`, `ProcessManager`, `IProjector`, `DomainEventHandler`).
 
 ```
 presentation/  JAX-RS resources + WebSocket endpoint  (com.ibm.presentation.api.v1)
-usecases/      commands, queries, handlers, process managers, projectors, services
+usecases/      commands, queries, handlers, sagas, services
 domain/        aggregates, value objects, domain events — no framework deps
-infrastructure/ buses, Panache entities, read models, compliance services, config
+infrastructure/ buses, repositories, Panache entities, projectors, compliance services, config
 ```
 
 **ArchUnit enforces domain isolation** (`src/test/java/com/ibm/architecture/DomainTest.java`). `com.ibm.domain` may only depend on an explicit allowlist (`java..`, `app.bootstrap.core.ddd..`, `jakarta.annotation/inject`, `org.cyclonedx.model..`, `com.github.packageurl..`, `org.pqca.scanning..`). Adding any other import to a domain class breaks the build — either move the code to `usecases`/`infrastructure` or deliberately extend the allowlist.
 
+Command and query handlers live under `commands/handler` and `queries/handler` in their respective use case packages. Scan orchestration lives in `usecases/scanning/saga`.
+
 ### Scan flow (the core of the system)
 
 1. `ScanningResource` (POST `/api/v1/scan`) or `WebsocketScanningResource` (`/v1/scan/{clientId}`) creates a `ScanId`, instantiates a **per-scan** `ScanProcessManager`, and registers it on the `CommandBus` for the scan's command types. The WebSocket path passes a `WebSocketProgressDispatcher` so the UI gets live progress; the REST path uses `EmptyProgressDispatcher`.
-2. `RequestScanCommandHandler` builds the `ScanAggregate`, which emits `ScanRequestedEvent` (git URL) or `PurlScanRequestedEvent` (PURL).
+2. `RequestScanCommandHandler` builds the `Scan` aggregate, which emits `ScanRequestedEvent` (git URL) or `PurlScanRequestedEvent` (PURL).
 3. `ScanEventHandler` turns those domain events into the first command (`CloneGitRepositoryCommand` / `ResolvePurlCommand`).
 4. `ScanProcessManager` is the saga: resolve PURL → clone (JGit) → identify package folder → index modules → scan, sending the next command to itself via the bus after each step and persisting aggregate state in between. Every handler starts with `if (this.scanId != command.id()) return;` because *all* registered process managers see every command. On failure it dispatches an `ERROR` progress message and calls `compensate`.
 5. `ScanFinishedEvent` → `CBOMProjector` writes the read model.
 
-Because process managers are registered per scan on a shared singleton `CommandBus`, and both buses dispatch on cached thread pools, scans run concurrently and asynchronously — nothing here is request-scoped.
+Each scan registers its process manager on the shared `CommandBus`, which dispatches commands asynchronously. The `DomainEventBus` processes events in order for each scan and can dispatch events from different scans concurrently. The buses live in `infrastructure/shared/cqrs`.
 
 ### Persistence: write model vs. read model
 
-- Write side: `ScanAggregate` ⇄ `Scan` Panache entity (`infrastructure/scanning/repositories`). This is a **state snapshot**, not an event store — events are only in-memory signals published on the `DomainEventBus`.
-- Read side: `CBOMReadModel` (`infrastructure/database/readmodels`) stores the serialized CBOM as a Postgres JSON column, keyed by `projectIdentifier` (a PURL, e.g. `pkg:github/keycloak/keycloak@<commit>`). This is what `/api/v1/cbom/**` serves.
+Write-side entities use the `Persistence` suffix. Read-side projections use the `ReadModel` suffix.
+
+- `ScanRepository` in `infrastructure/scanning` saves `Scan` snapshots as `ScanPersistence` and `ScanResultPersistence` entities in `infrastructure/scanning/data`. It publishes in-memory domain events after the snapshot commits.
+- `CBOMReadModel` in `infrastructure/database/data` stores the CBOM in a Postgres JSON column. `CBOMReadRepository` serves it by `projectIdentifier` (for example, `pkg:github/keycloak/keycloak@<commit>`).
 - Flyway applies versioned SQL migrations from `src/main/resources/db/migration/` at startup. Hibernate validates the resulting schema. See [Database migrations](docs/DATABASE_MIGRATIONS.md) for the first upgrade of an existing database.
 
 ### Compliance
