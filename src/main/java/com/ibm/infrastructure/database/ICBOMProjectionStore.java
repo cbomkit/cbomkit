@@ -17,12 +17,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.usecases.database;
+package com.ibm.infrastructure.database;
 
 import app.bootstrap.core.cqrs.IDeletableProjectionStore;
+import com.ibm.usecases.database.CBOMView;
 import jakarta.annotation.Nonnull;
 import java.util.UUID;
 
+/**
+ * Owns CBOM row writes. The projector stores scan output here, and the upload and deletion handlers
+ * use the same store for CBOMs managed independently of scans.
+ */
 public interface ICBOMProjectionStore extends IDeletableProjectionStore<UUID, CBOMView> {
     boolean deleteByProjectIdentifier(@Nonnull String projectIdentifier);
 }

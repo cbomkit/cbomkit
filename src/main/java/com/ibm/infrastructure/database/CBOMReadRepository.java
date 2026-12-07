@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.infrastructure.database.readmodels;
+package com.ibm.infrastructure.database;
 
 import app.bootstrap.core.cqrs.IReadTransaction;
 import app.bootstrap.core.cqrs.IView;
@@ -25,6 +25,7 @@ import app.bootstrap.core.cqrs.ReadMode;
 import com.github.packageurl.PackageURL;
 import com.ibm.domain.scanning.Commit;
 import com.ibm.domain.scanning.GitUrl;
+import com.ibm.infrastructure.database.data.CBOMReadModel;
 import com.ibm.usecases.database.CBOMView;
 import com.ibm.usecases.database.ICBOMReadRepository;
 import jakarta.annotation.Nonnull;

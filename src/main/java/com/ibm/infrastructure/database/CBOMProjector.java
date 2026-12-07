@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.usecases.scanning.projector;
+package com.ibm.infrastructure.database;
 
 import app.bootstrap.core.cqrs.IProjector;
 import app.bootstrap.core.ddd.IDomainEventBus;
@@ -31,7 +31,6 @@ import com.ibm.domain.scanning.errors.NoValidProjectIdentifierForScan;
 import com.ibm.domain.scanning.events.ScanFinishedEvent;
 import com.ibm.infrastructure.errors.EntityNotFoundById;
 import com.ibm.usecases.database.CBOMView;
-import com.ibm.usecases.database.ICBOMProjectionStore;
 import com.ibm.usecases.scanning.errors.NoCBOMForScan;
 import com.ibm.usecases.scanning.errors.NoGitUrlSpecifiedForScan;
 import io.quarkus.runtime.StartupEvent;

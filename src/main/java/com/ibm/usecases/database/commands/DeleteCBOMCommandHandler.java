@@ -21,7 +21,7 @@ package com.ibm.usecases.database.commands;
 
 import app.bootstrap.core.cqrs.ICommandBus;
 import app.bootstrap.core.cqrs.IResultCommandHandler;
-import com.ibm.usecases.database.ICBOMProjectionStore;
+import com.ibm.infrastructure.database.ICBOMProjectionStore;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.annotation.Nonnull;
 import jakarta.enterprise.event.Observes;

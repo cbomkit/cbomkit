@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.ibm.infrastructure.database.readmodels;
+package com.ibm.infrastructure.database.data;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.ibm.usecases.database.CBOMView;
@@ -75,7 +75,7 @@ public class CBOMReadModel extends PanacheEntityBase {
     protected CBOMReadModel() {}
 
     @Nonnull
-    CBOMView asView() {
+    public CBOMView asView() {
         return new CBOMView(
                 id, projectIdentifier, repository, revision, packageFolder, commit, createdAt, bom);
     }
