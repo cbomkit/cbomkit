@@ -22,4 +22,11 @@ package com.ibm.domain.scanning.authentication;
 import jakarta.annotation.Nonnull;
 
 public record UsernameAndPasswordCredentials(@Nonnull String username, @Nonnull String password)
-        implements ICredentials {}
+        implements ICredentials {
+
+    @Nonnull
+    @Override
+    public String toString() {
+        return "UsernameAndPasswordCredentials[username=REDACTED, password=REDACTED]";
+    }
+}

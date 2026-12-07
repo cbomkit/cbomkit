@@ -21,4 +21,11 @@ package com.ibm.domain.scanning.authentication;
 
 import jakarta.annotation.Nonnull;
 
-public record PersonalAccessToken(@Nonnull String token) implements ICredentials {}
+public record PersonalAccessToken(@Nonnull String token) implements ICredentials {
+
+    @Nonnull
+    @Override
+    public String toString() {
+        return "PersonalAccessToken[token=REDACTED]";
+    }
+}

@@ -24,6 +24,21 @@ import com.ibm.domain.scanning.ScanId;
 import com.ibm.domain.scanning.authentication.ICredentials;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
+import java.util.Optional;
 
 public record ResolvePurlCommand(@Nonnull ScanId id, @Nullable ICredentials credentials)
-        implements ICommand {}
+        implements ICommand {
+
+    @Nonnull
+    @Override
+    public String toString() {
+        return this.getClass().getSimpleName()
+                + "[id="
+                + id
+                + ", credentials="
+                + Optional.ofNullable(credentials)
+                        .map(c -> c.getClass().getSimpleName())
+                        .orElse("none")
+                + "]";
+    }
+}
