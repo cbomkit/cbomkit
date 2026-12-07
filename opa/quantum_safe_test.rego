@@ -11,6 +11,21 @@ package policies_test
 
 import data.policies.quantum_safe
 
+test_missing_crypto_properties_are_unknown[test_case] if {
+	# Exercise omitted and explicit null crypto properties beside an ordinary library.
+	some test_case, properties in {"missing properties": {}, "null properties": {"cryptoProperties": null}}
+	asset := object.union({"type": "cryptographic-asset", "bom-ref": "asset", "name": "Unspecified asset"}, properties)
+	library := {"type": "library", "bom-ref": "library", "name": "Example library"}
+
+	# The only finding belongs to the cryptographic asset.
+	findings := quantum_safe.findings with input as {"components": [asset, library]}
+	count(findings) == 1
+	some finding in findings
+	finding["bom-ref"] == "asset"
+	finding.rule == "missing_crypto_properties"
+	finding.result == "unknown"
+}
+
 # ---------------------------------------------------------------------------
 # Shared test components
 # ---------------------------------------------------------------------------
