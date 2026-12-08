@@ -114,23 +114,29 @@ test_aes_remains_na if {
 # Regression: ML-KEM-768 (post-quantum KEM) must be quantum-safe.
 # The "kem" primitive was already spelled correctly; confirm it still works.
 # ---------------------------------------------------------------------------
-test_mlkem_is_quantum_safe if {
+test_mlkem_is_quantum_safe[test_case] if {
+	# Check the whitelist with an omitted NIST level and with an explicit zero.
+	some test_case, nist_properties in {"missing level": {}, "zero level": {"nistQuantumSecurityLevel": 0}}
 	mlkem_component := {
 		"type": "cryptographic-asset",
 		"bom-ref": "alg-mlkem768",
 		"name": "ml-kem",
 		"cryptoProperties": {
 			"assetType": "algorithm",
-			"algorithmProperties": {
-				"primitive": "kem",
-				"parameterSetIdentifier": "768",
-				"cryptoFunctions": ["encapsulate", "decapsulate"],
-			},
+			"algorithmProperties": object.union(
+				{
+					"primitive": "kem",
+					"parameterSetIdentifier": "768",
+					"cryptoFunctions": ["encapsulate", "decapsulate"],
+				},
+				nist_properties,
+			),
 		},
 	}
 
+	# Expect just one finding from the whitelist rule.
 	findings := quantum_safe.findings with input as {"components": [mlkem_component]}
-
+	count(findings) == 1
 	some finding in findings
 	finding["bom-ref"] == "alg-mlkem768"
 	finding.rule == "asymmetric_quantum_safe"
@@ -160,9 +166,12 @@ test_missing_primitive_is_unknown[test_case] if {
 	finding.result == "unknown"
 }
 
-test_nist_level_takes_precedence_over_missing_primitive[level] if {
-	# Exercise both outcomes of the NIST rule on an algorithm without a primitive.
-	some level, result in {0: "quantum-vulnerable", 3: "quantum-safe"}
+test_nist_level_with_missing_primitive[level] if {
+	# Check which rule classifies a missing primitive at each NIST level.
+	some level, expected in {
+		0: {"rule": "missing_primitive", "result": "unknown"},
+		3: {"rule": "nist_qs_level", "result": "quantum-safe"},
+	}
 	component := {
 		"type": "cryptographic-asset",
 		"bom-ref": "alg-level",
@@ -173,11 +182,34 @@ test_nist_level_takes_precedence_over_missing_primitive[level] if {
 		},
 	}
 
-	# Expect exactly one finding from the NIST rule.
+	# Expect one finding from the applicable rule.
 	findings := quantum_safe.findings with input as {"components": [component]}
 	count(findings) == 1
 	some finding in findings
 	finding["bom-ref"] == "alg-level"
+	finding.rule == expected.rule
+	finding.result == expected.result
+}
+
+test_positive_nist_level_takes_precedence[test_case] if {
+	# Exercise the name, OID, and symmetric rules with a positive NIST level.
+	some test_case, crypto_properties in {
+		"unknown primitive": {"algorithmProperties": {"primitive": "unknown", "nistQuantumSecurityLevel": 3}},
+		"unlisted oid": {"oid": "1.2.3.4", "algorithmProperties": {"primitive": "kem", "nistQuantumSecurityLevel": 1}},
+		"symmetric primitive": {"algorithmProperties": {"primitive": "block-cipher", "nistQuantumSecurityLevel": 3}},
+	}
+	component := {
+		"type": "cryptographic-asset",
+		"bom-ref": "alg-nist",
+		"name": "Example algorithm",
+		"cryptoProperties": object.union({"assetType": "algorithm"}, crypto_properties),
+	}
+
+	# A positive NIST level supplies the only finding for the algorithm.
+	findings := quantum_safe.findings with input as {"components": [component]}
+	count(findings) == 1
+	some finding in findings
+	finding["bom-ref"] == "alg-nist"
 	finding.rule == "nist_qs_level"
-	finding.result == result
+	finding.result == "quantum-safe"
 }

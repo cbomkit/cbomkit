@@ -23,9 +23,14 @@ in_whitelist(primitive, id, whitelist) := "quantum-safe" if {
 	primitive in ["unknown", "other"]
 } else := "quantum-vulnerable"
 
-at_least(value, ref) := "quantum-safe" if {
-	value >= ref
-} else := "quantum-vulnerable"
+minimum_nist_security_level := 1
+
+positive_nist_security_level(component) := level if {
+	is_algorithm(component)
+	level := component.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel
+	is_number(level)
+	level >= minimum_nist_security_level
+}
 
 ##################
 # Rules
@@ -36,6 +41,7 @@ at_least(value, ref) := "quantum-safe" if {
 quantum_safe.findings contains finding if {
 	some component in input.components
 	is_asymmetric(component)
+	not positive_nist_security_level(component)
 	not component.cryptoProperties.oid
 
 	# whitelist
@@ -65,6 +71,7 @@ quantum_safe.findings contains finding if {
 quantum_safe.findings contains finding if {
 	some component in input.components
 	is_asymmetric(component)
+	not positive_nist_security_level(component)
 
 	# whitelist
 	qs_oids := [
@@ -89,26 +96,18 @@ quantum_safe.findings contains finding if {
 	}
 }
 
-# Mark algorithms with nistQuantumSecurityLevel >= min
-# "quantum-safe", otherwise "quantum-vulnerable"
+# A positive NIST security level classifies the algorithm as quantum-safe.
 quantum_safe.findings contains finding if {
+	# Use the NIST level when it meets the threshold.
 	some component in input.components
-	is_algorithm(component)
+	level := positive_nist_security_level(component)
 
-	# exists
-	component.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel
-
-	# minimum nist qs level
-	qs_min_nist_level := 1
-
+	# Include the level and threshold that determined the verdict.
 	finding := {
 		"rule": "nist_qs_level",
-		"result": at_least(
-			component.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel,
-			qs_min_nist_level,
-		),
-		"value": component.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel,
-		"referenceValue": qs_min_nist_level,
+		"result": "quantum-safe",
+		"value": level,
+		"referenceValue": minimum_nist_security_level,
 		"bom-ref": component["bom-ref"],
 		"property": "nistQuantumSecurityLevel",
 	}
@@ -120,7 +119,7 @@ quantum_safe.findings contains finding if {
 	some component in input.components
 	is_algorithm(component)
 	algorithm_primitive(component) == null
-	not component.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel
+	not positive_nist_security_level(component)
 
 	# Report the property responsible for the Unknown result.
 	finding := {
@@ -136,6 +135,7 @@ quantum_safe.findings contains finding if {
 	# Apply this rule only when a primitive is present.
 	some component in input.components
 	not is_asymmetric(component)
+	not positive_nist_security_level(component)
 	primitive := algorithm_primitive(component)
 	primitive != null
 
