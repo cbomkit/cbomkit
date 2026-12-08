@@ -148,3 +148,19 @@ quantum_safe.findings contains finding if {
 		"property": "algorithmProperties.primitive",
 	}
 }
+
+# Mark declared cryptographic assets with missing crypto properties as "unknown".
+quantum_safe.findings contains finding if {
+	# Check the component type before looking for missing crypto metadata.
+	some component in input.components
+	component.type == "cryptographic-asset"
+	object.get(component, "cryptoProperties", null) == null
+
+	# Report the field needed to classify this asset.
+	finding := {
+		"rule": "missing_crypto_properties",
+		"result": "unknown",
+		"bom-ref": component["bom-ref"],
+		"property": "cryptoProperties",
+	}
+}
