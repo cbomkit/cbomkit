@@ -32,17 +32,26 @@ positive_nist_security_level(component) := level if {
 	level >= minimum_nist_security_level
 }
 
+qs_oids := [
+	"1.3.6.1.4.1.2.267.12.4.4", "1.3.6.1.4.1.2.267.12.6.5", "1.3.6.1.4.1.2.267.12.8.7",
+	"1.3.9999.6.4.16", "1.3.9999.6.7.16", "1.3.9999.6.4.13", "1.3.9999.6.7.13",
+	"1.3.9999.6.5.12", "1.3.9999.6.8.12", "1.3.9999.6.5.10", "1.3.9999.6.8.10",
+	"1.3.9999.6.6.12", "1.3.9999.6.9.12", "1.3.9999.6.6.10", "1.3.9999.6.9.10",
+	"1.3.6.1.4.1.22554.5.6.1", "1.3.6.1.4.1.22554.5.6.2", "1.3.6.1.4.1.22554.5.6.3",
+]
+
 ##################
 # Rules
 ##################
 
-# Mark async algorithms as "quantum-safe" or "quantum-vulnerable"
-# if name is in whitelist or not
+# Classify by name when the OID whitelist has no match.
 quantum_safe.findings contains finding if {
+	# Check whether this asymmetric algorithm still needs a verdict.
 	some component in input.components
 	is_asymmetric(component)
 	not positive_nist_security_level(component)
-	not component.cryptoProperties.oid
+	oid := object.get(component.cryptoProperties, "oid", null)
+	not oid in qs_oids
 
 	# whitelist
 	qs_algorithms := [
@@ -52,6 +61,7 @@ quantum_safe.findings contains finding if {
 		"mayo", "sphincs", "xmss", "lms",
 	]
 
+	# Report the name and the whitelist used to classify it.
 	finding := {
 		"rule": "asymmetric_quantum_safe",
 		"result": in_whitelist(
@@ -66,30 +76,20 @@ quantum_safe.findings contains finding if {
 	}
 }
 
-# Mark async algorithms as "quantum-safe" or "quantum-vulnerable"
-# if oid is in whitelist or not
+# An exact OID whitelist match classifies the algorithm as quantum-safe.
 quantum_safe.findings contains finding if {
+	# Look for an OID match after checking the NIST level.
 	some component in input.components
 	is_asymmetric(component)
 	not positive_nist_security_level(component)
+	oid := component.cryptoProperties.oid
+	oid in qs_oids
 
-	# whitelist
-	qs_oids := [
-		"1.3.6.1.4.1.2.267.12.4.4", "1.3.6.1.4.1.2.267.12.6.5", "1.3.6.1.4.1.2.267.12.8.7",
-		"1.3.9999.6.4.16", "1.3.9999.6.7.16", "1.3.9999.6.4.13", "1.3.9999.6.7.13",
-		"1.3.9999.6.5.12", "1.3.9999.6.8.12", "1.3.9999.6.5.10", "1.3.9999.6.8.10",
-		"1.3.9999.6.6.12", "1.3.9999.6.9.12", "1.3.9999.6.6.10", "1.3.9999.6.9.10",
-		"1.3.6.1.4.1.22554.5.6.1", "1.3.6.1.4.1.22554.5.6.2", "1.3.6.1.4.1.22554.5.6.3",
-	]
-
+	# Report the matched OID and its whitelist.
 	finding := {
 		"rule": "asymmetric_quantum_safe",
-		"result": in_whitelist(
-			component.cryptoProperties.algorithmProperties.primitive,
-			component.cryptoProperties.oid,
-			qs_oids,
-		),
-		"value": component.cryptoProperties.oid,
+		"result": "quantum-safe",
+		"value": oid,
 		"referenceList": qs_oids,
 		"bom-ref": component["bom-ref"],
 		"property": "cryptoProperties.oid",
