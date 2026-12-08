@@ -82,7 +82,7 @@ services:
       - dev-backend
       - dev-frontend
   opa:
-    image: docker.io/openpolicyagent/opa:1.15.1
+    image: docker.io/openpolicyagent/opa:1.23.0
     command:
       - "run"
       - "--addr=0.0.0.0:8181"
