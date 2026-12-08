@@ -1,233 +1,105 @@
-# CBOMkit - the essentials for CBOMs
+# CBOMkit
 
-[![License](https://img.shields.io/github/license/cbomkit/cbomkit.svg)](https://opensource.org/licenses/Apache-2.0) <!--- long-description-skip-begin -->
-[![Current Release](https://img.shields.io/github/release/cbomkit/cbomkit.svg)](https://github.com/cbomkit/cbomkit/releases)
+[![License](https://img.shields.io/github/license/cbomkit/cbomkit.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Current release](https://img.shields.io/github/release/cbomkit/cbomkit.svg)](https://github.com/cbomkit/cbomkit/releases)
 
-CBOMkit is a toolset for dealing with Cryptography Bill of Materials (CBOM). CBOMkit includes a
-- **CBOM Generation** ([CBOMkit-hyperion](https://github.com/cbomkit/sonar-cryptography), [CBOMkit-theia](https://github.com/cbomkit/cbomkit-theia)): Generate CBOMs from source code by scanning private and public git repositories to find the used cryptography.
-- **CBOM Viewer ([CBOMkit-coeus](https://github.com/cbomkit/cbomkit?tab=readme-ov-file#cbomkit-coeus))**: Visualize a generated or uploaded CBOM and access comprehensive statistics.
-- **CBOM Compliance Check**: Evaluate CBOMs created or uploaded against specified compliance policies and receive detailed compliance status reports.
-- **CBOM Database**: Collect and store CBOMs into the database and expose this data through a RESTful API.
+CBOMkit scans source code for cryptographic assets and records them in CycloneDX Cryptography Bills of Materials (CBOMs). Use the web app to explore assets and their source locations, or use the API to store CBOMs and run quantum-safety checks.
 
-![CBOMkit Demo](.github/img/cbomkit.gif)
+## Quick start
 
-> [!WARNING]
-> The CBOMkit service does not build any repository prior to scanning. For Java repositories in particular, this means that we cannot rely on any build results (class files, jars) that could improve the scanning result. This potentially reduces completeness and accuracy of the findings since some Java symbols may not be resolved. For better results, use the [sonar-cryptography-plugin](https://github.com/cbomkit/sonar-cryptography) together with SonarQube or [CBOMkit-action](https://github.com/cbomkit/cbomkit-action) embedded in a pipeline definition that builds the code before scanning.
+Clone the repository and prepare the environment file for Docker Compose or Podman Compose.
 
-## Quickstart
-
-First, clone the repository and navigate to the project directory:
-
-```shell
-git clone https://github.com/cbomkit/cbomkit
+```sh
+git clone https://github.com/cbomkit/cbomkit.git
 cd cbomkit
+cp .env.production.example .env.production
 ```
 
-### Deployment Options
+Set `DB_USERNAME` and `DB_PASSWORD` in `.env.production`, then start the latest release.
 
-#### Option 1: Docker Compose
-
-Starting the CBOMkit using `docker-compose`.
-```shell
-# run the make command to start the docker compose 
+```sh
 make production
 ```
 
-To run the latest development build instead of the latest release, use the `edge` images:
-```shell
-make edge
-```
-#### Option 2: Podman
+Open the web app at <http://localhost:8001>. The API status endpoint is at <http://localhost:8081/api>.
 
-If you prefer Podman, ensure podman-compose is installed (`pip3 install podman-compose`), then run:
-```shell
-# run the make command to start the docker compose using podman
-make production ENGINE=podman
-```
+<details>
+<summary>Other deployment options</summary>
 
-#### Option 3: Kubernetes (Helm)
+| Deployment | How to start |
+| --- | --- |
+| Development images | Run `make edge` with the same `.env.production` file. |
+| Podman Compose | Install `podman-compose` and run `make production ENGINE=podman`. |
+| OpenShift with Helm | The `make deploy` target uses `CLUSTER_DOMAIN` from `.env.production` and the [Helm chart](chart/). The chart currently rejects its configured legacy PostgreSQL image during rendering. |
+| Docker Compose with Open Policy Agent (OPA) | Follow the [OPA compliance guide](docs/OPA_COMPLIANCE.md#start-cbomkit-with-opa). |
 
-Deploy to a cluster by providing your domain and database credentials. This command automatically fetches the latest release tags:
-```shell
-# clone the repository 
-git clone https://github.com/cbomkit/cbomkit
-cd cbomkit
-# deploy using helm
-helm install cbomkit \
-  --set common.clusterDomain={CLUSTER_DOMAIN} \
-  --set postgresql.auth.username={POSTGRES_USER} \
-  --set postgresql.auth.password={POSTGRES_PASSWORD} \
-  --set backend.tag=$(curl -s https://api.github.com/repos/cbomkit/cbomkit/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/') \
-  --set frontend.tag=$(curl -s https://api.github.com/repos/cbomkit/cbomkit/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/') \
-  ./chart
-```
+</details>
 
-### Using CBOMkit
+If you’re upgrading an existing deployment, see the [database migration guide](docs/DATABASE_MIGRATIONS.md).
 
-- Access UI in the browser using http://localhost:8001/
-- Enter a git url like [https://github.com/keycloak/keycloak](https://github.com/keycloak/keycloak) or a package url (PURL) like `pkg:maven/io.quarkus/quarkus-core@3.18.1` to generate a CBOM
-- View your generated CBOM by selecting your previously scanned CBOM
-- Drag and drop CBOM from the [examples](example) into the dropbox to view it
+## Usage
 
-Default service endpoints:
-* UI can be accessed at http://localhost:8001/
-* API can be accessed at http://localhost:8081/api
+### Scan a repository or package
 
-## Architecture
+1. In **Generate a new CBOM**, enter a Git URL such as `https://github.com/keycloak/keycloak` or a Package URL (PURL) such as `pkg:maven/io.quarkus/quarkus-core@3.18.1`. For a PURL, CBOMkit resolves the package to its source repository before scanning.
+2. For a Git scan, use **Advanced options** to select a branch or limit the scan to a subfolder. For a private repository, enter a personal access token or a username and password in **Authentication**. Leave the username blank when using a token.
+3. Start the scan to follow its progress and see assets as they’re detected. When the scan finishes, CBOMkit stores the generated CBOM so you can reopen it from the home page.
 
-The CBOMkit consists of three integral components: a web frontend, an API server, and a database.
-In the `ext-compliance` deployment, an additional Open Policy Agent service is used for compliance evaluation (see [External Compliance Evaluation](#external-compliance-evaluation)).
-
-### Frontend and CBOMkit-coeus
-
-The web frontend serves as an intuitive user interface for interacting with the API server. It offers a range of functionalities, including:
- - Browsing the inventory of existing Cryptographic Bills of Materials (CBOMs)
- - Initiating new scans to generate CBOMs 
- - Uploading existing CBOMs for visualization and analysis
-
-#### CBOMkit-coeus
-
-For enhanced flexibility, the frontend component can be deployed as a standalone version, known as the CBOMkit-coeus. 
-This option allows for streamlined visualization and compliance analysis independent of the full CBOMkit suite.
-
-```shell
-# use this command if you want to run only the CBOMkit-coeus
-make coeus
-```
-
-### API Server
-
-The API server functions as the central component of the CBOMkit, offering a comprehensive RESTful API 
-(see [OpenAPI specification](openapi.yaml)) with the following key features:
-
-#### Features
-- Retrieve the most recent generated CBOMs
-- Access stored CBOMs from the database
-- Perform compliance checks for user-provided CBOMs against specified policies 
-- Conduct compliance assessments for stored or generated CBOMs against defined policies
-
-*Sample Query to Retrieve CBOM project identifier*
-```shell
-curl --request GET \
-  --url 'http://localhost:8081/api/v1/cbom/pkg:github%2Fkeycloak%2Fkeycloak@<commit_hash>'
-```
-
-In addition to the RESTful API, the server incorporates WebSocket integration, enabling:
- - Initiation of CBOM generation through Git repository scanning 
- - Real-time progress updates during the scanning process, transmitted via WebSocket connection
-
-### Compliance
-
-A critical component of the CBOMkit is its compliance checking mechanism for Cryptography Bills of Materials (CBOMs). 
-The CBOM structure represents a hierarchical tree of cryptographic assets detected and used by an application. 
-This standardized format facilitates the development and implementation of generalized policies 
-to identify and flag violations in cryptographic usage.
-
-The CBOMkit currently features a foundational `quantum-safe` compliance check. 
-This initial implementation serves as a proof of concept and demonstrates the system's capability to evaluate
-cryptographic components against defined policies.
-
-The compliance framework is designed with extensibility in mind, providing a solid platform for:
- - Implementing additional compliance checks 
- - Enhancing existing verification processes 
- - Integrating custom compliance checks (external)
-
-#### External Compliance Evaluation
-
-CBOMkit supports the use of [Open Policy Agent (OPA)](https://www.openpolicyagent.org) as an external compliance evaluation service. OPA evaluates compliance based on user-defined policies written in its declarative policy language, [Rego](https://www.openpolicyagent.org/docs/policy-language).
-
-In CBOMkit, you can configure OPA as an external compliance service using either:
-- the environment variable `CBOMKIT_OPA_API_BASE`, or
-- the configuration key `cbomkit.ext-policies.opa-api-base` in [application.properties](src/main/resources/application.properties).
-
-If either option is specified, it must contain the base URL of a running OPA instance. If the variable or property is unset, or if CBOMkit cannot connect to OPA, the system automatically falls back to its built-in internal compliance service.
+Git credentials are used for cloning without being logged or stored. CBOMkit deletes the temporary clone after the scan.
 
 > [!NOTE]
-> The compliance service is selected once, on first use, and then cached for the lifetime of the process. Changing `CBOMKIT_OPA_API_BASE` (or starting OPA after CBOMkit) therefore requires a restart of the API server to take effect.
+> CBOMkit scans source code without building it. In Java projects, missing class files and JARs can leave symbols unresolved and reduce detection coverage. To scan with build outputs available, use the [SonarQube plugin](https://github.com/cbomkit/sonar-cryptography) or run [CBOMkit-action](https://github.com/cbomkit/cbomkit-action) after building in CI.
 
-The internal compliance service implements a fixed “quantum-safe policy.” This built-in policy checks the quantum safety of asymmetric algorithms using whitelists of algorithm OIDs and names.
+### Inspect, import, and export CBOMs
 
-##### Policy Definition in OPA
+- **Reopen a scan.** Select an entry under **Explore previously scanned CBOMs** to open its results.
+- **Open a CBOM file.** Drop a CycloneDX JSON file into **Upload a CBOM** or click to browse. To try it without running a scan, use one of the [example CBOMs](example/).
+- **Inspect the results.** Use the summary charts to see the mix of cryptographic primitives and compliance results. Open an asset’s details for its properties, dependencies, and policy findings. Follow a source location when one is available.
+- **Export a CBOM.** Select **Download CBOM** to save the JSON file. To add an existing CBOM to the shared inventory, use the API.
 
-CBOMkit provides a sample Rego policy, [quantum_safe.rego](opa/quantum_safe.rego), which replicates the behavior of the internal compliance service.
-A Rego policy file begins with a package declaration and defines one or more rules. All CBOMkit policies must start with:
+### Check quantum safety
 
-```rego
-package policies
+Open a scanned or uploaded CBOM to see its overall compliance status and the findings for each asset. The default `quantum_safe` policy checks asymmetric algorithms against lists of known quantum-safe algorithm names and object identifiers (OIDs).
+
+To write your own Rego policies or evaluate CBOMs with an external Open Policy Agent instance, see the [OPA compliance guide](docs/OPA_COMPLIANCE.md).
+
+### Automate with the API
+
+The REST API lets you start scans, manage the CBOM inventory, and run compliance checks from scripts or CI. The request and response details are in the [OpenAPI specification](openapi.yaml).
+
+| Task | Endpoint |
+| --- | --- |
+| Start a Git or PURL scan | `POST /api/v1/scan` |
+| List recent CBOMs and their project identifiers | `GET /api/v1/cbom/last/{limit}` |
+| Retrieve, store, or delete a CBOM | `GET`, `POST`, or `DELETE /api/v1/cbom/{projectIdentifier}` |
+| Check a stored CBOM | `GET /api/v1/compliance/check` with `policyIdentifier` and `projectIdentifier` query parameters |
+| Check a CBOM file | `POST /api/v1/compliance/check` with `policyIdentifier` as a query parameter and the CBOM JSON as the body |
+
+Start a scan from the repository root with this request.
+
+```sh
+curl --fail-with-body -X POST http://localhost:8081/api/v1/scan \
+  -H 'Content-Type: application/json' \
+  --data '{"scanUrl":"https://github.com/keycloak/keycloak"}'
 ```
 
-Each rule includes:
-- A header,
-- A conditional expression (the logic), and
-- A JSON object to be returned when the condition is satisfied.
+The API returns `202 Accepted` while the scan runs. Once it finishes, list recent results to get the `projectIdentifier`.
 
-For compliance evaluation, OPA executes these rules on the set of CBOM components.
-By convention, a rule header should follow this format:
-
-```rego
-<policy_name>.findings contains finding if ...
+```sh
+curl --fail-with-body http://localhost:8081/api/v1/cbom/last/10
 ```
 
-The `<policy_name>` identifies the policy being evaluated. It must match the policy name configured in the CBOMkit front end through the environment variable `VUE_APP_POLICY_NAME`.
-By default, this is `quantum_safe`, the predefined policy included in [quantum_safe.rego](opa/quantum_safe.rego).
+Use the identifier to retrieve the stored entry. Percent-encode any slashes in the identifier as `%2F` when it appears in the URL path. The response includes project metadata and the CBOM under `bom`.
 
-When running CBOMkit as a Docker application via `make ext-compliance` (see below), the OPA container is automatically configured with this default policy file.
-If you run OPA yourself instead, you can push the sample policy to a running instance with [upload_quantum_safe.sh](opa/upload_quantum_safe.sh):
+You can also check an existing file directly.
 
-```shell
-cd opa
-# defaults to http://localhost:8181, pass a different base URL as first argument
-./upload_quantum_safe.sh
+```sh
+curl --fail-with-body 'http://localhost:8081/api/v1/compliance/check?policyIdentifier=quantum_safe' \
+  -H 'Content-Type: application/json' \
+  --data-binary @example/keycloak-cbom.json
 ```
 
-###### Findings Format
-Each policy must produce a JSON list named `findings`, which CBOMkit expects in OPA’s evaluation response.
-Every finding object must contain at least the first three mandatory attributes:
-
-```rego
-{
-  "bom-ref": "string",         # The UUID of the matching component (usually component["bom-ref"])
-  "result": "string",          # One of ["quantum-safe", "quantum-vulnerable", "na", "unknown"]
-  "rule": "string",            # The name of the rule
-  "property": "string",        # Optional: the relevant CBOM property name
-  "value": "string" or numeric # Optional: the property’s value
-}
-```
-
-If any mandatory attribute of a finding is missing, the evaluation will fail, and CBOMkit will revert to its internal compliance service. The result value conveys the rule’s outcome. `NA` indicates that the rule does not apply to a certain component (for example, symmetric algorithms in the predefined "quantum_safe" policy). "property" and "value" are optional and used when rendering compliance details in the CBOMkit interface.
-
-###### Evaluation Results
-A compliance policy acts as a knowledge base defining what is compliant or non-compliant. If a component does not match any rule, no finding is produced; CBOMkit then marks the component as "unknown".
-
-The overall compliance status is considered not quantum-safe if any component is marked "quantum-vulnerable." Conversely, if no "quantum-vulnerable" components are found, or if no rule matches and hence no findings are generated, the CBOM is assumed to be quantum-safe.
-
-> [!NOTE]
-> This same “quantum-safe” result will also occur for a non-empty CBOM if OPA cannot locate the specified policy or if no policy is configured at all.
-
-#### Configuration
-
-Different deployment configurations utilize distinct sources for compliance verification.
-
-| Deployment       | How is the compliance check performed?                                                                                                                                                                                                                                                                                                                                                                                               |
-|------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `coeus`          | A `quantum-safe` algorithm compliance check is natively implemented within the frontend. This integration allows for immediate, client-side assessment of basic quantum resistance criteria.                                                                                                                                                                                                                                         |
-| `production`     | In the standard deployment, a core compliance service is integrated into the backend service. This implementation enables the execution of compliance checks via the RESTful API, providing a scalable and centralized approach to cryptographic policy verification.                                                                                                                                                                |
-| `ext-compliance` | In advanced deployment scenarios, compliance evaluation is delegated to a dedicated external service. This service can be invoked by the API server as needed. This configuration maintains the standard user experience for both the frontend and API of the CBOMkit, mirroring the functionality of the `production` configuration while allowing for more sophisticated or specialized compliance checks to be performed externally. |
-
-### Handling of Credentials
-
-When a new scan of a GitHub repository is started, CBOMkit generates a temporary local clone
-of the repository. The frontend enables users to provide GitHub credentials 
-(either a username and password or a personal access token). These credentials are not
-logged or stored; instead, they are directly forwarded 
-to [JGit](https://github.com/eclipse-jgit/jgit) to facilitate the cloning process. 
-After the scan completes - regardless of whether it succeeds or fails - the temporary 
-local clone is deleted.
-
-### Scanning and CBOM Generation
-
-CBOMkit generates Cryptography Bills of Materials (CBOMs) from source code using the standalone
-[Sonar Cryptography library](https://github.com/cbomkit/sonar-cryptography/packages/3449565).
+To start a scan and receive live progress and detections, connect to `ws://localhost:8081/v1/scan/{clientId}` and send the same scan request as JSON.
 
 ## Supported languages and libraries
 
@@ -245,21 +117,11 @@ CBOMkit scans Java, Python, and C# repositories.[^go-support]
 [^go-support]: Go scanning is excluded from the standalone library to avoid redistributing the
     SSAL-licensed SonarGo analyzer. Existing Go CBOMs remain available to view.
 
-## Contributing to CBOMkit
+CBOMkit scans source code with the standalone [Sonar Cryptography library](https://github.com/cbomkit/sonar-cryptography/packages/3449565). For container images and directories, use [CBOMkit-theia](https://github.com/cbomkit/cbomkit-theia).
 
-We welcome contributions—simply fork the CBOMkit repository, and then make a [pull
-request](https://help.github.com/articles/about-pull-requests/) containing your contribution.
+## Contributing and support
 
-See our [contributions guidelines](CONTRIBUTING.md) for more details. Please also review our
-[Code of Conduct](CODE_OF_CONDUCT.md) and ensure you adhere to its principles to help maintain
-a respectful and welcoming environment for everyone.
-
-## Support
-
-- **Source Code:** https://github.com/cbomkit/cbomkit
-- **Issue Tracker:** https://github.com/cbomkit/cbomkit/issues
-
-If you are having issues, please let us know by posting the issue on our GitHub issue tracker.
+See the [contribution guidelines](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md) before opening a pull request. Report bugs or request features in the [issue tracker](https://github.com/cbomkit/cbomkit/issues).
 
 ## License
 
