@@ -231,9 +231,7 @@ CBOMkit generates Cryptography Bills of Materials (CBOMs) from source code using
 
 ## Supported languages and libraries
 
-CBOMkit scans Java, Python, and C# repositories. Go scanning is excluded from the standalone
-library to avoid redistributing the SSAL-licensed SonarGo analyzer. Existing Go CBOMs remain
-available to view.
+CBOMkit scans Java, Python, and C# repositories.[^go-support]
 
 | Language | Cryptographic Library                                                                         | Coverage |
 |----------|-----------------------------------------------------------------------------------------------|----------|
@@ -244,6 +242,8 @@ available to view.
 
 [^1]: We only cover the BouncyCastle *light-weight API* according to [this specification](https://javadoc.io/static/org.bouncycastle/bctls-jdk14/1.80/specifications.html)
 [^2]: C# support uses an [ANTLR grammar for C# 7](https://github.com/antlr/grammars-v4/tree/master/csharp). See the [Sonar Cryptography release notes](https://github.com/cbomkit/sonar-cryptography/releases/tag/1.8.0) for details on C# detection.
+[^go-support]: Go scanning is excluded from the standalone library to avoid redistributing the
+    SSAL-licensed SonarGo analyzer. Existing Go CBOMs remain available to view.
 
 ## Contributing to CBOMkit
 
