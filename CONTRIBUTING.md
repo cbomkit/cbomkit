@@ -35,8 +35,8 @@ mvn checkstyle::check
 
 ## Build
 
-> To build or run CBOMkit, you need access to the `sonar-cryptography-plugin` dependency, 
-> hosted on [GitHub](https://github.com/cbomkit/sonar-cryptography) as a GitHub Package.
+> To build CBOMkit, you need access to the `sonar-cryptography-lib` dependency in
+> [GitHub Packages](https://github.com/cbomkit/sonar-cryptography/packages/3449565).
 > Using GitHub Packages requires you to authenticate with a GitHub account using a personal 
 > access token. You will find explanations [here](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry#authenticating-to-github-packages).
 

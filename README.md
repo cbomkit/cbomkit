@@ -226,32 +226,24 @@ local clone is deleted.
 
 ### Scanning and CBOM Generation
 
-The CBOMkit leverages advanced scanning technology to identify cryptographic usage within source code and generate 
-Cryptography Bills of Materials (CBOMs). This scanning capability is provided by the 
-[CBOMkit-hyperion (Sonar Cryptography Plugin)](https://github.com/cbomkit/sonar-cryptography), an open-source tool developed by IBM.
+CBOMkit generates Cryptography Bills of Materials (CBOMs) from source code using the standalone
+[Sonar Cryptography library](https://github.com/cbomkit/sonar-cryptography/packages/3449565).
 
 ## Supported languages and libraries
 
-The current scanning capabilities of the CBOMkit are defined by the [Sonar Cryptography Plugin's](https://github.com/cbomkit/sonar-cryptography) supported languages
-and cryptographic libraries:
+CBOMkit scans Java, Python, and C# repositories.[^go-support]
 
 | Language | Cryptographic Library                                                                         | Coverage |
 |----------|-----------------------------------------------------------------------------------------------|----------|
 | Java     | [JCA](https://docs.oracle.com/javase/8/docs/technotes/guides/security/crypto/CryptoSpec.html) | 100%     |
 |          | [BouncyCastle](https://github.com/bcgit/bc-java) (*light-weight API*)                         | 100%[^1] |
 | Python   | [pyca/cryptography](https://cryptography.io/en/latest/)                                       | 100%     |
-| Go       | [crypto](https://pkg.go.dev/crypto) (*standard library*)                                      | 100%[^2]         |
-|          | [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto)                                 | Partial[^3]      |
-| C#       | [System.Security.Cryptography](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography) | In development[^4] |
+| C#       | [System.Security.Cryptography](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography) | In development[^2] |
 
 [^1]: We only cover the BouncyCastle *light-weight API* according to [this specification](https://javadoc.io/static/org.bouncycastle/bctls-jdk14/1.80/specifications.html)
-[^2]: All packages under [`crypto`](https://pkg.go.dev/crypto@go1.25.6#section-directories) are covered except `crypto/x509`
-[^3]: Covers `golang.org/x/crypto/hkdf`, `golang.org/x/crypto/pbkdf2`, and `golang.org/x/crypto/sha3`
-[^4]: C# support uses an [ANTLR v7 grammar](https://github.com/antlr/grammars-v4/tree/master/csharp) to parse source files directly. The current csharp support only covers the language support and does not contain detection rules other than the rules used for verifying the detection engine. **This is not yet meant for active usage!** **Known limitations of the detection engine:** no cross-method variable tracking (only single-method scope), only works for c# v7, string-based matching (no type resolution)
-
-While the CBOMkit's scanning capabilities are currently bound to the Sonar Cryptography Plugin, the modular
-design of this plugin allows for potential expansion to support additional languages and cryptographic libraries in
-future updates.
+[^2]: C# support uses an [ANTLR grammar for C# 7](https://github.com/antlr/grammars-v4/tree/master/csharp). See the [Sonar Cryptography release notes](https://github.com/cbomkit/sonar-cryptography/releases/tag/1.8.0) for details on C# detection.
+[^go-support]: Go scanning is excluded from the standalone library to avoid redistributing the
+    SSAL-licensed SonarGo analyzer. Existing Go CBOMs remain available to view.
 
 ## Contributing to CBOMkit
 
