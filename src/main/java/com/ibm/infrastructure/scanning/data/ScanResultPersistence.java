@@ -35,10 +35,10 @@ import org.pqca.scanning.Language;
 @Cacheable
 class ScanResultPersistence extends PanacheEntity {
     /**
-     * Holds {@link Language#name()} as plain text so cbomkit-lib can add languages without a schema
-     * change. Hibernate generates a check constraint for enum attributes mapped as ordinals, with
-     * {@code @Enumerated(STRING)}, or through an {@code AttributeConverter}. An older constraint
-     * would reject newly supported languages (see issue #345).
+     * Holds {@link Language#name()} as plain text so the scanning library can add languages without
+     * a schema change. Hibernate generates a check constraint for enum attributes mapped as
+     * ordinals, with {@code @Enumerated(STRING)}, or through an {@code AttributeConverter}. An
+     * older constraint would reject newly supported languages (see issue #345).
      */
     @Nonnull public String language;
 
@@ -69,8 +69,8 @@ class ScanResultPersistence extends PanacheEntity {
     }
 
     /**
-     * @return the stored language, or {@code null} if this row was written by a version of
-     *     cbomkit-lib that supported a language this version no longer knows.
+     * @return the stored language, or {@code null} if this row was written by a version of the
+     *     scanning library that knew a language this version no longer knows.
      */
     @Nullable Language language() {
         try {

@@ -9,11 +9,11 @@ CBOMkit generates, stores, views and compliance-checks **CBOMs** (Cryptography B
 - **Backend** (`src/`) — Quarkus 3 / Java 21 REST + WebSocket API, Postgres via Hibernate Panache.
 - **Frontend** (`frontend/`) — Vue 2 + Carbon Design SPA. Also ships standalone as *CBOMkit-coeus* (viewer-only mode, `VUE_APP_VIEWER_ONLY=true`).
 
-The actual source-code scanning is **not** in this repo: it comes from the `org.pqca:cbomkit-lib` dependency (indexing + scanner services for Java/Python/Go, aka CBOMkit-hyperion / sonar-cryptography). This repo orchestrates clone → index → scan → persist → serve.
+The `com.ibm:sonar-cryptography-lib` dependency provides standalone indexing and scanning for Java, Python, and C#. This repo orchestrates clone → index → scan → persist → serve. The `GO` enum value remains available for historical scan results.
 
 ## Build prerequisite
 
-`org.pqca:cbomkit-lib` is hosted on **GitHub Packages**, so Maven needs a `~/.m2/settings.xml` with a `github` server entry (username + PAT with `read:packages`). Without it every build fails at dependency resolution — that is the first thing to check on a resolution error, not the pom.
+`com.ibm:sonar-cryptography-lib` is hosted on **GitHub Packages**, so Maven needs a `~/.m2/settings.xml` with a `github` server entry (username + PAT with `read:packages`) to download it. Check that entry first if dependency resolution fails.
 
 ## Commands
 

@@ -67,7 +67,6 @@ import org.pqca.errors.ClientDisconnected;
 import org.pqca.indexing.IndexingService;
 import org.pqca.indexing.ProjectModule;
 import org.pqca.indexing.csharp.CSharpIndexService;
-import org.pqca.indexing.go.GoIndexService;
 import org.pqca.indexing.java.JavaIndexService;
 import org.pqca.indexing.python.PythonIndexService;
 import org.pqca.progress.IProgressDispatcher;
@@ -77,7 +76,6 @@ import org.pqca.scanning.Language;
 import org.pqca.scanning.ScanResultDTO;
 import org.pqca.scanning.ScannerService;
 import org.pqca.scanning.csharp.CSharpScannerService;
-import org.pqca.scanning.go.GoScannerService;
 import org.pqca.scanning.java.JavaScannerService;
 import org.pqca.scanning.python.PythonScannerService;
 
@@ -281,23 +279,19 @@ public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
                     Optional.ofNullable(this.projectDirectory)
                             .orElseThrow(GitCloneResultNotAvailable::new);
 
-            // set up and run indexers
-            for (Language language : Language.values()) {
-                final IndexingService indexer =
-                        switch (language) {
-                            case Language.JAVA ->
-                                    new JavaIndexService(this.progressDispatcher, projectDir);
-                            case Language.PYTHON ->
-                                    new PythonIndexService(this.progressDispatcher, projectDir);
-                            case Language.GO ->
-                                    new GoIndexService(this.progressDispatcher, projectDir);
-                            case Language.CSHARP ->
-                                    new CSharpIndexService(this.progressDispatcher, projectDir);
-                        };
+            // Register the indexers provided by the standalone library.
+            final Map<Language, IndexingService> indexers = new EnumMap<>(Language.class);
+            indexers.put(Language.JAVA, new JavaIndexService(this.progressDispatcher, projectDir));
+            indexers.put(
+                    Language.PYTHON, new PythonIndexService(this.progressDispatcher, projectDir));
+            indexers.put(
+                    Language.CSHARP, new CSharpIndexService(this.progressDispatcher, projectDir));
 
+            // Index the modules each scanner will receive.
+            for (Map.Entry<Language, IndexingService> entry : indexers.entrySet()) {
                 final List<ProjectModule> languageIndex =
-                        indexer.index(scan.getPackageFolder().orElse(null));
-                this.index.put(language, languageIndex);
+                        entry.getValue().index(scan.getPackageFolder().orElse(null));
+                this.index.put(entry.getKey(), languageIndex);
             }
 
             // continue with scan
@@ -337,8 +331,9 @@ public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
             int numberOfScannedLine = 0;
             int numberOfScannedFiles = 0;
 
-            // set up and run scanners
-            for (Language language : Language.values()) {
+            // Scan only languages selected during indexing.
+            for (Map.Entry<Language, List<ProjectModule>> entry : this.index.entrySet()) {
+                final Language language = entry.getKey();
                 final ScannerService scanner =
                         switch (language) {
                             case Language.JAVA -> {
@@ -352,15 +347,15 @@ public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
                             case Language.PYTHON ->
                                     new PythonScannerService(
                                             this.progressDispatcher, this.projectDirectory);
-                            case Language.GO ->
-                                    new GoScannerService(
-                                            this.progressDispatcher, this.projectDirectory);
                             case Language.CSHARP ->
                                     new CSharpScannerService(
                                             this.progressDispatcher, this.projectDirectory);
+                            case Language.GO ->
+                                    throw new IllegalStateException(
+                                            "No standalone scanner for " + language);
                         };
 
-                final ScanResultDTO scanResultDTO = scanner.scan(this.index.get(language));
+                final ScanResultDTO scanResultDTO = scanner.scan(entry.getValue());
 
                 // update statistics
                 numberOfScannedLine += scanResultDTO.numberOfScannedLines();

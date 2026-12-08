@@ -64,13 +64,12 @@ class ScanResultLanguagePersistenceTest {
     }
 
     /**
-     * Deliberately iterates {@link Language#values()} instead of listing languages, so that a
-     * language added to cbomkit-lib fails here rather than in production. See issue #345: an
+     * Covers every {@link Language} value, including Go for historical scans. See issue #345: an
      * ordinal enum mapping left a stale {@code scanresult_language_check} constraint behind that
      * rejected every scan once a third language existed.
      */
     @Test
-    @DisplayName("every language supported by cbomkit-lib can be persisted and read back")
+    @DisplayName("scan results round-trip for every known language, including historical Go scans")
     void everyLanguageRoundTrips() throws Exception {
         final ScanId scanId = new ScanId();
         // reconstruct instead of requestScan: this test is about persistence and should not
