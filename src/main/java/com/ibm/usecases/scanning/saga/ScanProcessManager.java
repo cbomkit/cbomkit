@@ -334,26 +334,28 @@ public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
             // Scan only languages selected during indexing.
             for (Map.Entry<Language, List<ProjectModule>> entry : this.index.entrySet()) {
                 final Language language = entry.getKey();
-                final ScannerService scanner =
-                        switch (language) {
-                            case Language.JAVA -> {
-                                final JavaScannerService javaScannerService =
-                                        new JavaScannerService(
-                                                this.progressDispatcher, this.projectDirectory);
-                                javaScannerService.setRequireBuild(false);
-                                javaScannerService.addJavaDependencyJar(this.javaJarsDirPath);
-                                yield javaScannerService;
-                            }
-                            case Language.PYTHON ->
+                final ScannerService scanner;
+                switch (language) {
+                    case Language.JAVA -> {
+                        final JavaScannerService javaScannerService =
+                                new JavaScannerService(
+                                        this.progressDispatcher, this.projectDirectory);
+                        javaScannerService.setRequireBuild(false);
+                        javaScannerService.addJavaDependencyJar(this.javaJarsDirPath);
+                        scanner = javaScannerService;
+                    }
+                    case Language.PYTHON ->
+                            scanner =
                                     new PythonScannerService(
                                             this.progressDispatcher, this.projectDirectory);
-                            case Language.CSHARP ->
+                    case Language.CSHARP ->
+                            scanner =
                                     new CSharpScannerService(
                                             this.progressDispatcher, this.projectDirectory);
-                            case Language.GO ->
-                                    throw new IllegalStateException(
-                                            "No standalone scanner for " + language);
-                        };
+                    default -> {
+                        continue;
+                    }
+                }
 
                 final ScanResultDTO scanResultDTO = scanner.scan(entry.getValue());
 
