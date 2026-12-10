@@ -1,4 +1,7 @@
-package org.cbomkit.cli;
+package org.cbomkit.cli.scan.image;
+
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import land.oras.ContainerRef;
 import land.oras.Index;
@@ -13,6 +16,7 @@ import land.oras.Registry;
 import land.oras.exception.OrasException;
 import land.oras.utils.Const;
 
+import org.cbomkit.cli.scan.filesystem.FileScanner;
 import org.cyclonedx.model.Bom;
 
 import java.io.IOException;
@@ -26,14 +30,17 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-final class ImageScanner {
+public final class ImageScanner {
+    @Nonnull
     private static final Pattern DIGEST =
             Pattern.compile("sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}");
 
-    static Bom scan(String target) throws IOException {
+    @Nonnull
+    public static Bom scan(@Nonnull String target) throws IOException {
         // A directory (optionally qualified by tag or digest) names an on-disk OCI layout.
         if (!target.startsWith("http://") && !target.startsWith("https://")) {
             try {
+                @Nullable
                 LayoutRef local =
                         Files.isDirectory(Path.of(target)) ? null : LayoutRef.parse(target);
                 Path folder = local == null ? Path.of(target) : local.getFolder();
@@ -69,7 +76,9 @@ final class ImageScanner {
         }
     }
 
-    private static Bom scanRegistry(Registry registry, ContainerRef ref) throws IOException {
+    @Nonnull
+    private static Bom scanRegistry(@Nonnull Registry registry, @Nonnull ContainerRef ref)
+            throws IOException {
         // Resolve any platform index and pin the manifest used for the entire scan.
         var descriptor = registry.getDescriptor(ref);
         Set<String> seen = new HashSet<>();
@@ -84,7 +93,9 @@ final class ImageScanner {
         return scanLayers(registry, ref, registry.getManifest(ref));
     }
 
-    private static Bom scanLayout(Path path, String selector) throws IOException {
+    @Nonnull
+    private static Bom scanLayout(@Nonnull Path path, @Nullable String selector)
+            throws IOException {
         // Read existing layout metadata without letting a builder initialize a missing or invalid
         // layout.
         if (!Files.isRegularFile(path.resolve("oci-layout"))
@@ -135,8 +146,9 @@ final class ImageScanner {
         return scanLayers(layout, base, Manifest.fromJson(json));
     }
 
-    private static String nextDigest(ManifestDescriptor selected, Set<String> seen)
-            throws IOException {
+    @Nonnull
+    private static String nextDigest(
+            @Nonnull ManifestDescriptor selected, @Nonnull Set<String> seen) throws IOException {
         String digest = digest(selected.getDigest());
         if (!seen.add(digest)) {
             throw new IOException("Cycle in OCI image index");
@@ -144,12 +156,13 @@ final class ImageScanner {
         return digest;
     }
 
-    private static boolean isIndex(String mediaType) {
+    private static boolean isIndex(@Nullable String mediaType) {
         return Const.DEFAULT_INDEX_MEDIA_TYPE.equals(mediaType)
                 || Const.DOCKER_INDEX_MEDIA_TYPE.equals(mediaType);
     }
 
-    private static ManifestDescriptor select(Index index) throws IOException {
+    @Nonnull
+    private static ManifestDescriptor select(@Nonnull Index index) throws IOException {
         // A single manifest is unambiguous. For a platform index prefer Linux on the local
         // architecture.
         List<ManifestDescriptor> manifests = index.getManifests();
@@ -179,15 +192,17 @@ final class ImageScanner {
         return matches.getFirst();
     }
 
-    private static String digest(String value) throws IOException {
+    @Nonnull
+    private static String digest(@Nullable String value) throws IOException {
         if (value == null || !DIGEST.matcher(value).matches()) {
             throw new IOException("Invalid or unsupported image descriptor digest");
         }
         return value;
     }
 
-    private static <T extends Ref<T>> Bom scanLayers(OCI<T> store, T ref, Manifest manifest)
-            throws IOException {
+    @Nonnull
+    private static <T extends Ref<T>> Bom scanLayers(
+            @Nonnull OCI<T> store, @Nonnull T ref, @Nonnull Manifest manifest) throws IOException {
         // Spool regular file bodies under generated names. Archive paths only exist in the logical
         // overlay.
         try (LayerFilesystem filesystem = new LayerFilesystem()) {
@@ -209,7 +224,9 @@ final class ImageScanner {
 
             // Hand only the surviving paths to the same detectors as a directory scan.
             System.err.println("Scanning files in the final image filesystem...");
-            return filesystem.scan();
+            FileScanner scanner = new FileScanner();
+            filesystem.forEachFile(scanner::inspect);
+            return scanner.getBom();
         }
     }
 }

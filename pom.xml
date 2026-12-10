@@ -26,6 +26,16 @@
     </repositories>
     <dependencies>
         <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+            <version>3.0.0</version>
+        </dependency>
+        <dependency>
+            <groupId>info.picocli</groupId>
+            <artifactId>picocli</artifactId>
+            <version>4.7.7</version>
+        </dependency>
+        <dependency>
             <groupId>com.ibm</groupId>
             <artifactId>sonar-cryptography-lib</artifactId>
             <version>1.8.0</version>
@@ -50,11 +60,6 @@
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcpkix-jdk18on</artifactId>
             <version>1.86</version>
-        </dependency>
-        <dependency>
-            <groupId>com.google.code.gson</groupId>
-            <artifactId>gson</artifactId>
-            <version>2.13.2</version>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
@@ -84,7 +89,7 @@
                 <executions>
                     <execution>
                         <id>extract-secretsifter-engine</id>
-                        <phase>generate-resources</phase>
+                        <phase>generate-test-resources</phase>
                         <goals><goal>run</goal></goals>
                         <configuration>
                             <target>
@@ -96,7 +101,7 @@
                                 <fail message="SecretSifter checksum mismatch. Run mvn clean to fetch the add-on again.">
                                     <condition><isfalse value="${addon.verified}"/></condition>
                                 </fail>
-                                <unzip src="${addon}" dest="${project.build.outputDirectory}">
+                                <unzip src="${addon}" dest="${project.build.testOutputDirectory}">
                                     <patternset includes="com/secretscanner/**,rules/**"/>
                                 </unzip>
                             </target>

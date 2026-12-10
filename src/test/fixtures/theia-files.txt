@@ -1,4 +1,5 @@
 */testdata/certificate/dir/cert.pem
+*/testdata/encrypted_key/dir/pbes2.pem
 */testdata/openssl/dir/openssl.cnf
 */testdata/pqc_key/dir/mlkem768_public.pem
 */testdata/private_key/dir/rsa.pem

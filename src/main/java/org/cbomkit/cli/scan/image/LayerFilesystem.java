@@ -1,10 +1,12 @@
-package org.cbomkit.cli;
+package org.cbomkit.cli.scan.image;
+
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import com.github.luben.zstd.ZstdInputStream;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
-import org.cyclonedx.model.Bom;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.zip.GZIPInputStream;
 
@@ -26,23 +29,28 @@ final class LayerFilesystem implements AutoCloseable {
         SPECIAL
     }
 
-    private record Entry(String name, Kind kind, Path body, String target) {}
+    private record Entry(
+            @Nonnull String name,
+            @Nonnull Kind kind,
+            @Nullable Path body,
+            @Nullable String target) {}
 
-    private final Path spool = Files.createTempDirectory("cbomkit-image-");
-    private final NavigableMap<String, Entry> visible = new TreeMap<>();
+    @Nonnull private final Path spool = Files.createTempDirectory("cbomkit-image-");
+    @Nonnull private final NavigableMap<String, Entry> visible = new TreeMap<>();
 
     LayerFilesystem() throws IOException {}
 
+    @Nonnull
     Path archive() {
         return spool.resolve("layer");
     }
 
-    void apply(String mediaType, InputStream blob) throws IOException {
+    void apply(@Nonnull String mediaType, @Nonnull InputStream blob) throws IOException {
         // Collect the upper changes separately. Whiteouts only act on entries from lower layers.
         List<Entry> additions = new ArrayList<>();
         try (InputStream decoded = decompress(mediaType, blob);
                 TarArchiveInputStream tar = new TarArchiveInputStream(decoded)) {
-            TarArchiveEntry header;
+            @Nullable TarArchiveEntry header;
             while ((header = tar.getNextEntry()) != null) {
                 String path = memberName(header.getName());
                 if (path.isEmpty() && header.isDirectory()) {
@@ -81,7 +89,9 @@ final class LayerFilesystem implements AutoCloseable {
         }
     }
 
-    private InputStream decompress(String mediaType, InputStream blob) throws IOException {
+    @Nonnull
+    private InputStream decompress(@Nonnull String mediaType, @Nonnull InputStream blob)
+            throws IOException {
         return switch (mediaType) {
             case "application/vnd.oci.image.layer.v1.tar",
                     "application/vnd.oci.image.layer.nondistributable.v1.tar",
@@ -99,7 +109,11 @@ final class LayerFilesystem implements AutoCloseable {
         };
     }
 
-    private Entry readEntry(String path, TarArchiveEntry header, TarArchiveInputStream tar)
+    @Nonnull
+    private Entry readEntry(
+            @Nonnull String path,
+            @Nonnull TarArchiveEntry header,
+            @Nonnull TarArchiveInputStream tar)
             throws IOException {
         // Links, directories, and special nodes participate in replacement without creating host
         // filesystem objects.
@@ -125,7 +139,8 @@ final class LayerFilesystem implements AutoCloseable {
         return new Entry(path, Kind.FILE, body, null);
     }
 
-    private static String memberName(String name) throws IOException {
+    @Nonnull
+    private static String memberName(@Nonnull String name) throws IOException {
         // OCI archives use slash-separated paths regardless of the scanning host's filesystem.
         if (name.startsWith("/")) {
             throw new IOException("Absolute path in OCI image layer");
@@ -142,14 +157,14 @@ final class LayerFilesystem implements AutoCloseable {
         return String.join("/", parts);
     }
 
-    private void install(Entry entry) throws IOException {
+    private void install(@Nonnull Entry entry) throws IOException {
         // Directory headers merge with existing children. Other entry types replace the whole
         // subtree.
         for (int slash = entry.name.indexOf('/');
                 slash >= 0;
                 slash = entry.name.indexOf('/', slash + 1)) {
             String parent = entry.name.substring(0, slash);
-            Entry ancestor = visible.get(parent);
+            @Nullable Entry ancestor = visible.get(parent);
             if (ancestor != null && ancestor.kind != Kind.DIRECTORY) {
                 throw new IOException("Layer entry has a non-directory ancestor: " + parent);
             }
@@ -159,7 +174,7 @@ final class LayerFilesystem implements AutoCloseable {
         }
 
         // Capture the target's current contents even if a later entry replaces the target name.
-        if (entry.kind == Kind.HARD_LINK
+        if (entry.target != null
                 && visible.containsKey(entry.target)
                 && visible.get(entry.target).kind == Kind.FILE) {
             entry = resolveLink(entry);
@@ -167,10 +182,11 @@ final class LayerFilesystem implements AutoCloseable {
         visible.put(entry.name, entry);
     }
 
-    private Entry resolveLink(Entry link) throws IOException {
-        Entry target = visible.get(link.target);
+    @Nonnull
+    private Entry resolveLink(@Nonnull Entry link) throws IOException {
+        @Nullable Entry target = visible.get(Objects.requireNonNull(link.target));
         var visited = new HashSet<String>();
-        while (target != null && target.kind == Kind.HARD_LINK && visited.add(target.name)) {
+        while (target != null && target.target != null && visited.add(target.name)) {
             target = visible.get(target.target);
         }
         if (target == null || target.kind != Kind.FILE) {
@@ -179,26 +195,29 @@ final class LayerFilesystem implements AutoCloseable {
         return new Entry(link.name, Kind.FILE, target.body, null);
     }
 
-    private void remove(String name) {
+    private void remove(@Nonnull String name) {
         visible.remove(name);
         removeChildren(name + "/");
     }
 
-    private void removeChildren(String prefix) {
+    private void removeChildren(@Nonnull String prefix) {
         var entries = visible.tailMap(prefix).keySet().iterator();
         while (entries.hasNext() && entries.next().startsWith(prefix)) {
             entries.remove();
         }
     }
 
-    Bom scan() throws IOException {
-        FileScanner scanner = new FileScanner();
+    @FunctionalInterface
+    interface FileVisitor {
+        void visit(@Nonnull String location, @Nonnull Path contents) throws IOException;
+    }
+
+    void forEachFile(@Nonnull FileVisitor visitor) throws IOException {
         for (Entry entry : visible.values()) {
-            if (entry.kind == Kind.FILE) {
-                scanner.inspect(entry.name, entry.body);
+            if (entry.body != null) {
+                visitor.visit(entry.name, entry.body);
             }
         }
-        return scanner.assets.bom;
     }
 
     @Override

@@ -2,6 +2,8 @@ package org.cbomkit.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import jakarta.annotation.Nonnull;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -12,7 +14,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyPairGenerator;
+import java.security.spec.ECGenParameterSpec;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,22 +25,41 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 class PackagedCliIT {
-    static final Path CHECKOUT = Path.of("src/test/fixtures/checkout").toAbsolutePath();
-    static final Path FILE_FIXTURES = Path.of("target/theia-fixtures").toAbsolutePath();
-    static final ObjectMapper JSON = new ObjectMapper();
-    private static final Path CLI = Path.of("target/cbomkit-dist/cbomkit/cbomkit").toAbsolutePath();
-    @TempDir Path temp;
+    @Nonnull static final Path CHECKOUT = Path.of("src/test/fixtures/checkout").toAbsolutePath();
+    @Nonnull static final Path FILE_FIXTURES = Path.of("target/theia-fixtures").toAbsolutePath();
+    @Nonnull static final ObjectMapper JSON = new ObjectMapper();
 
-    static int invoke(Path cwd, String command, String target, Path output) throws Exception {
+    @Nonnull
+    private static final Path CLI = Path.of("target/cbomkit-dist/cbomkit/cbomkit").toAbsolutePath();
+
+    @Nonnull @TempDir Path temp;
+
+    static int invoke(
+            @Nonnull Path cwd,
+            @Nonnull String command,
+            @Nonnull String target,
+            @Nonnull Path output)
+            throws Exception {
         return invoke(cwd, command, target, output, Map.of());
     }
 
-    static int invoke(Path cwd, String command, String target, Path output, Map<String, String> env)
+    static int invoke(
+            @Nonnull Path cwd,
+            @Nonnull String command,
+            @Nonnull String target,
+            @Nonnull Path output,
+            @Nonnull Map<String, String> env)
             throws Exception {
-        // Run the assembled launcher from outside the source tree and without the action
-        // environment.
+        return invoke(cwd, env, "scan", command, target, "-o", output.toString());
+    }
+
+    static int invoke(@Nonnull Path cwd, @Nonnull Map<String, String> env, @Nonnull String... args)
+            throws Exception {
+        // Run the assembled launcher outside the source tree and without the action environment.
+        var command = new ArrayList<>(List.of(CLI.toString()));
+        command.addAll(List.of(args));
         ProcessBuilder builder =
-                new ProcessBuilder(CLI.toString(), "scan", command, target, "-o", output.toString())
+                new ProcessBuilder(command)
                         .directory(cwd.toFile())
                         .redirectErrorStream(true)
                         .redirectOutput(cwd.resolve("cli.log").toFile());
@@ -52,7 +76,13 @@ class PackagedCliIT {
         return process.exitValue();
     }
 
-    static JsonNode scan(Path cwd, String command, String target, String name) throws Exception {
+    @Nonnull
+    static JsonNode scan(
+            @Nonnull Path cwd,
+            @Nonnull String command,
+            @Nonnull String target,
+            @Nonnull String name)
+            throws Exception {
         // Validate the JSON actually written by the packaged CLI against the 1.6 schema.
         Path output = cwd.resolve(name);
         assertEquals(0, invoke(cwd, command, target, output), () -> log(cwd));
@@ -60,6 +90,8 @@ class PackagedCliIT {
         assertTrue(errors.isEmpty(), errors::toString);
         JsonNode report = JSON.readTree(output.toFile());
         assertEquals("1.6", report.path("specVersion").asText());
+        assertTrue(report.path("serialNumber").asText().startsWith("urn:uuid:"));
+        assertEquals("CBOMkit", report.at("/metadata/tools/services/0/name").asText());
 
         // Schema validation cannot detect dangling cross-component references.
         Map<String, JsonNode> components = byReference(report);
@@ -72,7 +104,8 @@ class PackagedCliIT {
         return report;
     }
 
-    private static String log(Path cwd) {
+    @Nonnull
+    private static String log(@Nonnull Path cwd) {
         try {
             return Files.readString(cwd.resolve("cli.log"));
         } catch (Exception error) {
@@ -80,7 +113,8 @@ class PackagedCliIT {
         }
     }
 
-    static Map<String, JsonNode> byReference(JsonNode report) {
+    @Nonnull
+    static Map<String, JsonNode> byReference(@Nonnull JsonNode report) {
         Map<String, JsonNode> result = new HashMap<>();
         for (JsonNode component : report.path("components")) {
             assertNull(
@@ -125,93 +159,39 @@ class PackagedCliIT {
     }
 
     @Test
-    void directoryReportsCertificateKeyTlsAndRedactedSecretLocations() throws Exception {
-        // Resolve both certificate fields to actual asset types, including the public-key
-        // algorithm.
+    void directoryReportsMappedKeysAndOmitsDeferredFindings() throws Exception {
+        // Check real key occurrences from both a PEM block and an SSH public key.
         Path files = FILE_FIXTURES;
         JsonNode report = scan(temp, "dir", files.toString(), "dir.json");
-        var components = byReference(report);
-        JsonNode certificate =
-                components.values().stream()
-                        .filter(
-                                c ->
-                                        c.at("/cryptoProperties/assetType")
-                                                .asText()
-                                                .equals("certificate"))
-                        .findFirst()
-                        .orElseThrow();
-        var properties = certificate.at("/cryptoProperties/certificateProperties");
-        JsonNode key = components.get(properties.get("subjectPublicKeyRef").asText());
-        assertEquals(
-                "public-key",
-                key.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText());
-        assertEquals("certificate/cert.pem", key.at("/evidence/occurrences/0/location").asText());
-        assertEquals(
-                "algorithm",
-                components
-                        .get(properties.get("signatureAlgorithmRef").asText())
-                        .at("/cryptoProperties/assetType")
-                        .asText());
-        assertTrue(
-                components.values().stream()
-                        .anyMatch(
-                                c ->
-                                        c.at(
-                                                                "/cryptoProperties/relatedCryptoMaterialProperties/type")
-                                                        .asText()
-                                                        .equals("private-key")
-                                                && c.at("/evidence/occurrences/0/location")
-                                                        .asText()
-                                                        .equals("private_key/rsa.pem")));
-
-        // Check the configured protocol bounds and both generations of cipher-suite settings.
-        JsonNode config =
-                components.values().stream()
-                        .filter(c -> c.path("type").asText().equals("file"))
-                        .findFirst()
-                        .orElseThrow();
-        Map<String, String> settings = new HashMap<>();
-        config.path("properties")
-                .forEach(p -> settings.put(p.get("name").asText(), p.get("value").asText()));
-        String prefix = "cbomkit:openssl:system_default_sect:";
-        assertEquals("TLSv1.2", settings.get(prefix + "MinProtocol"));
-        assertEquals("TLSv1.3", settings.get(prefix + "MaxProtocol"));
-        assertEquals(
-                "ECDHE-ECDSA-AES256-GCM-SHA384:DHE-RSA-AES256-GCM-SHA384",
-                settings.get(prefix + "CipherString"));
-        assertEquals(
-                "TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256",
-                settings.get(prefix + "Ciphersuites"));
-
-        // Track the seven public fixture files by rule and line, including duplicate matches and
-        // known misses.
-        List<String> hits = new ArrayList<>();
+        Map<String, JsonNode> components = byReference(report);
+        var keyPaths = new ArrayList<String>();
         for (JsonNode component : components.values()) {
-            for (JsonNode property : component.path("properties")) {
-                String location = component.at("/evidence/occurrences/0/location").asText();
-                if (location.startsWith("secrets/")
-                        && property.get("name").asText().equals("cbomkit:secretsifter:rule")) {
-                    hits.add(
-                            location
-                                    + ":"
-                                    + component.at("/evidence/occurrences/0/line")
-                                    + " "
-                                    + property.get("value").asText());
-                }
+            String type =
+                    component.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText();
+            if (type.equals("public-key") || type.equals("private-key")) {
+                JsonNode occurrence = component.at("/evidence/occurrences/0");
+                keyPaths.add(type + " " + occurrence.path("location").asText());
+                assertEquals(1, occurrence.path("line").asInt());
             }
         }
-        assertEquals(
-                List.of(
-                        "secrets/jwt/test_jwt.txt:1 JWT_TOKEN_001",
-                        "secrets/jwt/test_jwt.txt:2 JWT_TOKEN_001",
-                        "secrets/rsa/ssh_rsa:1 PEM_PRIVKEY_001",
-                        "secrets/rsa/ssh_rsa:11 SQUARE_KEY_001",
-                        "secrets/vendors/sendgrid.py:1 GENERIC_KV",
-                        "secrets/vendors/sendgrid.py:1 SENDGRID_KEY_001"),
-                hits.stream().sorted().toList());
+        assertTrue(
+                keyPaths.containsAll(
+                        List.of(
+                                "private-key private_key/rsa.pem",
+                                "public-key secrets/rsa/ssh_rsa.pub",
+                                "public-key pqc_key/mlkem768_public.pem")),
+                keyPaths::toString);
+
+        // These inputs have no matching file or credential nodes in the current library.
+        String serialized = Files.readString(temp.resolve("dir.json"));
+        assertFalse(serialized.contains("certificate/cert.pem"));
+        assertFalse(serialized.contains("encrypted_key/pbes2.pem"));
+        assertFalse(serialized.contains("openssl/openssl.cnf"));
+        assertFalse(serialized.contains("secrets/jwt/"));
+        assertFalse(serialized.contains("secrets/vendors/"));
+        assertFalse(serialized.contains("certificateProperties"));
 
         // Search the serialized output itself. Failure messages deliberately omit credential text.
-        String serialized = Files.readString(temp.resolve("dir.json"));
         String vendor = Files.readString(files.resolve("secrets/vendors/sendgrid.py"));
         var token = Pattern.compile("SG\\.[A-Za-z0-9._-]+").matcher(vendor);
         assertTrue(token.find());
@@ -228,31 +208,63 @@ class PackagedCliIT {
     }
 
     @Test
-    void structuredSecretsUseSourceLinesAndSafeRuleNames() throws Exception {
-        // Put a fixture token in a JSON key as well as a value to exercise upstream's dynamic
-        // display names.
-        String line =
-                Files.readAllLines(FILE_FIXTURES.resolve("secrets/jwt/test_jwt.txt")).getFirst();
-        var matcher = Pattern.compile("eyJ[A-Za-z0-9._-]+").matcher(line);
-        assertTrue(matcher.find());
-        String token = matcher.group();
-        Path root = Files.createDirectory(temp.resolve("structured"));
+    void namedCurveKeyKeepsItsTextLocationAndOmitsBinaryEvidence() throws Exception {
+        // Encode the same ephemeral public key in both forms so the DER case exercises the location
+        // gap.
+        Path root = Files.createDirectory(temp.resolve("ec"));
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        byte[] key = generator.generateKeyPair().getPublic().getEncoded();
+        Files.write(root.resolve("public.der"), key);
         Files.writeString(
-                root.resolve("settings.json"),
-                "{\n  \"" + token + "\": {\n    \"access_token\": \"" + token + "\"\n  }\n}\n");
+                root.resolve("public.pem"),
+                "example\r\n\r\n-----BEGIN PUBLIC KEY-----\r\n"
+                        + Base64.getEncoder().encodeToString(key)
+                        + "\r\n-----END PUBLIC KEY-----\r\n");
 
-        // A structural finding's line is the value's location even if the same token also names an
-        // object.
-        JsonNode report = scan(temp, "dir", root.toString(), "structured.json");
-        assertFalse(report.toString().contains(token), "JSON field name exposed the credential");
-        var structural =
-                byReference(report).values().stream()
-                        .filter(c -> c.path("name").asText().equals("JSON_WALK"))
-                        .toList();
-        assertFalse(structural.isEmpty());
-        for (JsonNode finding : structural) {
-            assertEquals(3, finding.at("/evidence/occurrences/0/line").asInt());
+        // Both the key and its curve algorithm should point at the opening PEM line.
+        JsonNode report = scan(temp, "dir", root.toString(), "ec.json");
+        var components = byReference(report);
+        assertEquals(2, components.size());
+        for (JsonNode component : components.values()) {
+            JsonNode occurrences = component.at("/evidence/occurrences");
+            assertEquals(1, occurrences.size());
+            assertEquals("public.pem", occurrences.at("/0/location").asText());
+            assertEquals(3, occurrences.at("/0/line").asInt());
+            assertEquals(0, occurrences.at("/0/offset").asInt(-1));
         }
+        JsonNode algorithm = components.get(report.at("/dependencies/0/dependsOn/0").asText());
+        assertEquals(
+                "secp256r1", algorithm.at("/cryptoProperties/algorithmProperties/curve").asText());
+    }
+
+    @Test
+    void packagedHelpAndOptionsWorkAtEachCommandLevel() throws Exception {
+        // Help should work before any target or required options are supplied.
+        for (String[] args :
+                List.of(
+                        new String[] {"--help"},
+                        new String[] {"scan", "-h"},
+                        new String[] {"scan", "code", "--help"},
+                        new String[] {"scan", "dir", "--help"},
+                        new String[] {"scan", "image", "--help"})) {
+            assertEquals(0, invoke(temp, Map.of(), args));
+            assertTrue(log(temp).startsWith("Usage: cbomkit"));
+        }
+
+        // Accept long options before the target and reject missing arguments without a write.
+        Path root = Files.createDirectory(temp.resolve("empty"));
+        assertEquals(
+                0,
+                invoke(temp, Map.of(), "scan", "dir", "--output", "valid.json", root.toString()));
+        assertTrue(
+                new JsonParser()
+                        .validate(temp.resolve("valid.json").toFile(), Version.VERSION_16)
+                        .isEmpty());
+        assertEquals(2, invoke(temp, Map.of(), "scan", "dir", root.toString()));
+        assertEquals(2, invoke(temp, Map.of(), "scan", "dir", "-o", "missing.json"));
+        assertEquals(2, invoke(temp, Map.of(), "scan", "bad-command"));
+        assertFalse(Files.exists(temp.resolve("missing.json")));
     }
 
     @Test

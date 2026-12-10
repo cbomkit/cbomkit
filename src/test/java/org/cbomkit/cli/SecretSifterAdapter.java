@@ -1,5 +1,8 @@
 package org.cbomkit.cli;
 
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonToken;
 import com.secretscanner.Patterns;
@@ -7,20 +10,18 @@ import com.secretscanner.ScanSettings;
 import com.secretscanner.SecretFinding;
 import com.secretscanner.SecretScanner;
 
-import org.cyclonedx.model.Component;
-import org.cyclonedx.model.component.crypto.enums.RelatedCryptoMaterialType;
-
 import java.io.IOException;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 final class SecretSifterAdapter {
-    private static final JsonFactory JSON = new JsonFactory();
+    @Nonnull private static final JsonFactory JSON = new JsonFactory();
 
-    Set<String> scan(String path, String content, Assets assets, boolean redactConfig)
-            throws IOException {
+    record Finding(@Nonnull String rule, int line) {}
+
+    @Nonnull
+    static List<Finding> scan(@Nonnull String path, @Nonnull String content) throws IOException {
         // Scope the engine's request deduplication to one file.
         SecretScanner scanner = new SecretScanner(new ScanSettings(), null);
         String lowerPath = path.toLowerCase(Locale.ROOT);
@@ -32,26 +33,15 @@ final class SecretSifterAdapter {
                                 : lowerPath.endsWith(".html") ? "text/html" : "text/plain";
 
         // Only rule metadata and the occurrence cross the reporting boundary.
-        Set<String> sensitive = new HashSet<>();
+        List<Finding> findings = new ArrayList<>();
         for (SecretFinding finding : scanner.scanText(content, contentType, path)) {
-            // Upstream display names can contain JSON keys taken from the scanned document.
-            Component asset =
-                    assets.material(
-                            RelatedCryptoMaterialType.CREDENTIAL,
-                            finding.ruleId(),
-                            path,
-                            lineNumber(path, content, finding));
-            Assets.property(asset, "cbomkit:secretsifter:rule", finding.ruleId());
-            if (redactConfig
-                    && finding.matchedValue() != null
-                    && !finding.matchedValue().isEmpty()) {
-                sensitive.add(finding.matchedValue());
-            }
+            findings.add(new Finding(finding.ruleId(), lineNumber(path, content, finding)));
         }
-        return sensitive;
+        return findings;
     }
 
-    private static int lineNumber(String path, String content, SecretFinding finding)
+    private static int lineNumber(
+            @Nonnull String path, @Nonnull String content, @Nonnull SecretFinding finding)
             throws IOException {
         // The text scanner numbers lines directly. Embedded script and JSON walkers use local or
         // zero lines.
@@ -63,7 +53,7 @@ final class SecretSifterAdapter {
         String value = finding.matchedValue();
         String trimmed = content.stripLeading();
         if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-            Integer line = jsonLine(content, value);
+            @Nullable Integer line = jsonLine(content, value);
             if (line != null) {
                 return line;
             }
@@ -82,7 +72,7 @@ final class SecretSifterAdapter {
                         Patterns.GENERIC_WINDOW_CONFIG)) {
             var blocks = pattern.matcher(content);
             while (blocks.find()) {
-                Integer local = jsonLine(blocks.group(1), value);
+                @Nullable Integer local = jsonLine(blocks.group(1), value);
                 if (local != null) {
                     return lineAt(content, blocks.start(1)) + local - 1;
                 }
@@ -92,11 +82,12 @@ final class SecretSifterAdapter {
                 "Unable to resolve source line for " + finding.ruleId() + " in " + path);
     }
 
-    private static int lineAt(String content, int offset) {
+    private static int lineAt(@Nonnull String content, int offset) {
         return 1 + (int) content.chars().limit(offset).filter(c -> c == '\n').count();
     }
 
-    private static Integer jsonLine(String document, String value) {
+    @Nullable
+    private static Integer jsonLine(@Nonnull String document, @Nonnull String value) {
         try (var parser = JSON.createParser(document)) {
             while (parser.nextToken() != null) {
                 if (parser.currentToken() == JsonToken.VALUE_STRING

@@ -1,4 +1,7 @@
-package org.cbomkit.cli;
+package org.cbomkit.cli.scan.source;
+
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import com.sonarsource.scanner.engine.sensor.test.fixtures.TestInputFileBuilder;
 
@@ -31,19 +34,26 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-final class SourceScanner {
-    static Bom scan(Path root) throws Exception {
+public final class SourceScanner {
+    @Nonnull
+    public static Bom scan(@Nonnull Path root) throws Exception {
         // The upstream engine uses this property as its evidence base even when given an absolute
         // checkout.
-        String previous = System.setProperty("user.dir", root.toString());
+        @Nullable String previous = System.setProperty("user.dir", root.toString());
         try {
             return scanCheckout(root);
         } finally {
-            System.setProperty("user.dir", previous);
+            // Restore the original property state, including an absent value.
+            if (previous == null) {
+                System.clearProperty("user.dir");
+            } else {
+                System.setProperty("user.dir", previous);
+            }
         }
     }
 
-    private static Bom scanCheckout(Path root) throws Exception {
+    @Nonnull
+    private static Bom scanCheckout(@Nonnull Path root) throws Exception {
         // Scan local sources directly. Existing bytecode and dependency jars can aid Java type
         // resolution.
         File checkout = root.toFile();
@@ -52,7 +62,8 @@ final class SourceScanner {
         java.addJavaClassDir(root.toString());
         java.addJavaDependencyJar(root.toString());
 
-        // Merge each language's full module scan before serializing anything.
+        // TODO Collect mapper nodes across analyzers when the library exposes them.
+        // https://github.com/n1ckl0sk0rtge/cbomkit-cli/blob/main/docs/sonar-library-todos.md#source-scan-results
         CBOM report = new CBOM(new Bom());
         scanLanguage(report, root, "java", ".java", new JavaIndexService(checkout), java);
         scanLanguage(
@@ -73,12 +84,12 @@ final class SourceScanner {
     }
 
     private static void scanLanguage(
-            CBOM report,
-            Path root,
-            String language,
-            String extension,
-            IndexingService indexer,
-            ScannerService scanner)
+            @Nonnull CBOM report,
+            @Nonnull Path root,
+            @Nonnull String language,
+            @Nonnull String extension,
+            @Nonnull IndexingService indexer,
+            @Nonnull ScannerService scanner)
             throws Exception {
         // Assign every source to its nearest upstream-recognized module, including loose files at
         // the root.
@@ -87,8 +98,10 @@ final class SourceScanner {
         Files.walkFileTree(
                 root,
                 new SimpleFileVisitor<>() {
+                    @Nonnull
                     @Override
-                    public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                    public FileVisitResult preVisitDirectory(
+                            @Nonnull Path dir, @Nonnull BasicFileAttributes attrs) {
                         if (dir.getFileName() != null
                                 && dir.getFileName().toString().equals(".git")) {
                             return FileVisitResult.SKIP_SUBTREE;
@@ -101,8 +114,10 @@ final class SourceScanner {
                         return FileVisitResult.CONTINUE;
                     }
 
+                    @Nonnull
                     @Override
-                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs)
+                    public FileVisitResult visitFile(
+                            @Nonnull Path file, @Nonnull BasicFileAttributes attrs)
                             throws IOException {
                         if (attrs.isRegularFile()
                                 && file.getFileName().toString().endsWith(extension)) {
@@ -129,7 +144,9 @@ final class SourceScanner {
         }
     }
 
-    private static InputFile input(Path root, Path file, String language) throws IOException {
+    @Nonnull
+    private static InputFile input(@Nonnull Path root, @Nonnull Path file, @Nonnull String language)
+            throws IOException {
         // Match the source library's fallback for repositories with older encodings.
         Charset charset = StandardCharsets.UTF_8;
         String contents;

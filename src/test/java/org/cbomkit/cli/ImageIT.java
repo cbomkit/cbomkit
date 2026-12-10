@@ -3,6 +3,8 @@ package org.cbomkit.cli;
 import static org.cbomkit.cli.PackagedCliIT.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import jakarta.annotation.Nonnull;
+
 import com.fasterxml.jackson.databind.JsonNode;
 
 import land.oras.Config;
@@ -34,9 +36,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPOutputStream;
 
 class ImageIT {
-    @TempDir Path temp;
-    private static final String KEY = "etc/keys/survivor.pem";
-    private static final byte[] EMPTY = new byte[0];
+    @Nonnull @TempDir Path temp;
+    @Nonnull private static final String KEY = "etc/keys/survivor.pem";
+    @Nonnull private static final byte[] EMPTY = new byte[0];
 
     @Test
     void layoutMatchesDirectoryAfterWhiteoutsAndReplacements() throws Exception {
@@ -59,7 +61,7 @@ class ImageIT {
         Files.writeString(root.resolve("etc/replaced.pem"), "ordinary text");
         JsonNode directory = scan(temp, "dir", root.toString(), "directory.json");
 
-        // Overlay removal, replacement, and an opaque directory all remove lower certificates.
+        // Whiteouts, an opaque directory, and replacement must hide each lower-layer key.
         Path path = temp.resolve("layout");
         OCILayout layout = buildImage(path, key);
         JsonNode local = scan(temp, "image", path.toString(), "layout.json");
@@ -95,7 +97,7 @@ class ImageIT {
         }
     }
 
-    private static void waitForRegistry(String address) throws Exception {
+    private static void waitForRegistry(@Nonnull String address) throws Exception {
         var request =
                 java.net.http.HttpRequest.newBuilder(
                                 java.net.URI.create("http://" + address + "/v2/"))
@@ -116,7 +118,8 @@ class ImageIT {
         fail("Disposable registry did not become ready");
     }
 
-    private static String docker(String... args) throws Exception {
+    @Nonnull
+    private static String docker(@Nonnull String... args) throws Exception {
         var command = new ArrayList<>(List.of("docker"));
         command.addAll(List.of(args));
         var process = new ProcessBuilder(command).redirectErrorStream(true).start();
@@ -127,21 +130,24 @@ class ImageIT {
         return output.lines().reduce((first, last) -> last).orElse("");
     }
 
-    private static OCILayout buildImage(Path path, byte[] key) throws Exception {
-        // Put the opaque marker after the new key and replace a different certificate with plain
-        // text.
+    @Nonnull
+    private static OCILayout buildImage(@Nonnull Path path, @Nonnull byte[] key) throws Exception {
+        // Include detectable keys under each removal so an overlay regression changes the report.
         byte[] cert = Files.readAllBytes(FILE_FIXTURES.resolve("certificate/cert.pem"));
+        byte[] stale = Files.readAllBytes(FILE_FIXTURES.resolve("private_key/rsa.pem"));
         byte[] lower =
                 tar(
                         List.of(
-                                new Member("etc/old.pem", cert),
-                                new Member("etc/keys/stale.pem", cert),
-                                new Member("etc/replaced.pem", cert)));
+                                new Member("etc/deleted-cert.pem", cert),
+                                new Member("etc/old.pem", stale),
+                                new Member("etc/keys/stale.pem", stale),
+                                new Member("etc/replaced.pem", stale)));
         byte[] upper =
                 tar(
                         List.of(
                                 new Member(KEY, key),
                                 new Member("etc/.wh.old.pem", EMPTY),
+                                new Member("etc/.wh.deleted-cert.pem", EMPTY),
                                 new Member("etc/keys/.wh..wh..opq", EMPTY),
                                 new Member(
                                         "etc/replaced.pem",
@@ -183,14 +189,16 @@ class ImageIT {
         return layout;
     }
 
-    private static String hash(byte[] bytes) throws Exception {
+    @Nonnull
+    private static String hash(@Nonnull byte[] bytes) throws Exception {
         return "sha256:"
                 + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    private record Member(String path, byte[] contents) {}
+    private record Member(@Nonnull String path, @Nonnull byte[] contents) {}
 
-    private static byte[] tar(List<Member> files) throws Exception {
+    @Nonnull
+    private static byte[] tar(@Nonnull List<Member> files) throws Exception {
         var bytes = new ByteArrayOutputStream();
         try (var tar = new TarArchiveOutputStream(bytes)) {
             for (Member file : files) {
@@ -204,7 +212,8 @@ class ImageIT {
         return bytes.toByteArray();
     }
 
-    private static void assertEquivalent(JsonNode expected, JsonNode actual) throws Exception {
+    private static void assertEquivalent(@Nonnull JsonNode expected, @Nonnull JsonNode actual)
+            throws Exception {
         // Require an actual key-to-algorithm relationship so graph equivalence cannot pass
         // vacuously.
         List<String> expectedGraph = graph(expected);
@@ -221,14 +230,24 @@ class ImageIT {
                         .findFirst()
                         .orElseThrow();
         assertEquals(KEY, key.at("/evidence/occurrences/0/location").asText());
-        String algorithm =
-                key.at("/cryptoProperties/relatedCryptoMaterialProperties/algorithmRef").asText();
-        assertEquals("ML-KEM-768", byReference(actual).get(algorithm).get("name").asText());
         assertEquals(1, actual.path("dependencies").size());
+        JsonNode edge = actual.at("/dependencies/0");
+        assertEquals(key.path("bom-ref"), edge.path("ref"));
+        assertEquals(1, edge.path("dependsOn").size());
+        JsonNode algorithm = byReference(actual).get(edge.at("/dependsOn/0").asText());
+        assertEquals("ML-KEM-768", algorithm.path("name").asText());
+        assertEquals(
+                "kem", algorithm.at("/cryptoProperties/algorithmProperties/primitive").asText());
+        assertEquals(
+                "768",
+                algorithm
+                        .at("/cryptoProperties/algorithmProperties/parameterSetIdentifier")
+                        .asText());
         assertFalse(actual.toString().contains("certificateProperties"));
     }
 
-    private static List<String> graph(JsonNode report) throws Exception {
+    @Nonnull
+    private static List<String> graph(@Nonnull JsonNode report) throws Exception {
         // Identify fixture components by their type, name, and location, independently of generated
         // references.
         Map<String, String> refs = new HashMap<>();
@@ -237,7 +256,7 @@ class ImageIT {
                         (ref, c) ->
                                 refs.put(
                                         ref,
-                                        c.get("name").asText()
+                                        c.get("name").asText().replace("@" + ref, "")
                                                 + "@"
                                                 + c.at("/cryptoProperties/assetType").asText()
                                                 + "@"
@@ -251,10 +270,7 @@ class ImageIT {
             for (JsonNode node : report.path(field)) {
                 String record = JSON.writeValueAsString(node);
                 for (var entry : refs.entrySet()) {
-                    record =
-                            record.replace(
-                                    JSON.writeValueAsString(entry.getKey()),
-                                    JSON.writeValueAsString(entry.getValue()));
+                    record = record.replace(entry.getKey(), entry.getValue());
                 }
                 values.add(record);
             }

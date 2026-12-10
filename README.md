@@ -14,6 +14,7 @@ From the root of this repository, build and add the packaged launcher to your sh
 mvn clean verify
 export PATH="$PWD/target/cbomkit-dist/cbomkit:$PATH"
 
+cbomkit scan --help
 cbomkit scan code ./checkout -o code.json
 cbomkit scan dir ./rootfs -o dir.json
 cbomkit scan image registry.example.org/app:1.0 -o image.json
@@ -27,16 +28,29 @@ A successful scan replaces any previous report at the specified path. An empty t
 ## What the commands inspect
 
 - `scan code` analyzes Java, Python, and C# source in one local checkout. It groups files under the nearest module recognized by the upstream indexers and includes loose sources. Findings from all modules share one CBOM. Evidence paths are relative to the checkout. The command can scan unbuilt Java sources. Available bytecode and dependency jars in the checkout can improve Java type resolution. [Source scanner](https://github.com/cbomkit/sonar-cryptography/tree/1.8.0/sonar-cryptography-lib)
-- `scan dir` inspects regular files for X.509 certificates, public and private keys, declared OpenSSL settings, and secrets. Certificate components reference the public key and signature algorithm. The OpenSSL detector records the section and recognized directive, including protocol bounds, cipher suites and groups. It reports configuration text as declared and does not expand includes or evaluate the host OpenSSL policy.
+- `scan dir` reports decodable public and private keys in UTF-8 PEM and OpenSSH files. It records the path and opening line and links each key to its algorithm through a dependency. Algorithms, parameter sets and recognized EC curves use the same Sonar mapper model as source scans.
 - `scan image` resolves a registry tag, digest, or local OCI layout with ORAS Java. For a layout with several named images you can use `./layout:tag` or `./layout@sha256:…`. A platform index defaults to its sole entry or the unique Linux entry for the host CPU. Registry scans first try an anonymous pull. If the registry requires authentication, hides the image, or limits anonymous pulls, the CLI retries with ORAS's configured credentials. Public images such as `nginx` can be scanned without a Docker login. An explicit `http://` reference stays anonymous. [ORAS Java](https://github.com/oras-project/oras-java)
 
-The image scanner applies plain, gzip, or zstd tar layers in manifest order, including replacements, whiteouts, opaque directories, and regular-file hard links. It spools file bodies to temporary storage and gives the directory detectors only the surviving files. Both commands report paths from the scanned root and skip symbolic links and special devices. Scanning an image needs temporary disk space for layer contents. SecretSifter inspects complete UTF-8 text files in memory. [OCI layer specification](https://github.com/opencontainers/image-spec/blob/main/layer.md)
+The image scanner applies plain, gzip, or zstd tar layers in manifest order, including replacements, whiteouts, opaque directories, and regular-file hard links. It spools file bodies to temporary storage and gives the directory detectors only the surviving files. Both commands report paths from the scanned root and skip symbolic links and special devices. Scanning an image needs temporary disk space for layer contents. [OCI layer specification](https://github.com/opencontainers/image-spec/blob/main/layer.md)
 
-## Secret findings
+X.509 certificates, binary DER keys, opaque encrypted keys, SecretSifter credential findings, and OpenSSL configuration declarations are deferred pending shared model and output support. A directory or image containing only these inputs produces an empty CBOM. [Sonar library TODOs](docs/sonar-library-todos.md)
 
-The build verifies the SHA-256 of the `zap-v1.0.0` release and packages its Java scanner classes and rule files. The shared adapter records the rule ID, relative path, and one-based source line. It omits matched values, source excerpts, and engine display names that can contain input text. A finding whose line cannot be resolved produces a scan error. The upstream add-on is alpha. Its packaging and Java API need review before a production release. [Pinned SecretSifter release](https://github.com/OWASP/SecretSifter/releases/tag/zap-v1.0.0)
+## Code layout
 
-The acceptance suite pins results on seven public Theia secret fixtures. Gitleaks 8.30.1 serves as a comparison during dependency upgrades. [Theia v1.3.0 fixtures](https://github.com/cbomkit/cbomkit-theia/tree/v1.3.0/testdata/secrets/dir)
+The Java packages live under `src/main/java/org/cbomkit/cli/`.
+
+| Package | Responsibility |
+| --- | --- |
+| `command` | Picocli scan commands, target arguments, and the shared output option |
+| `scan.source` | Source indexing and multi-language scan orchestration |
+| `scan.filesystem` | Directory traversal and the shared file scanner |
+| `scan.filesystem.detector` | Conversion of file contents into Sonar mapper nodes |
+| `scan.image` | Registry and OCI layout resolution, layer application, and iteration over surviving paths |
+| `output` | Atomic publication of the final CycloneDX 1.6 JSON report |
+
+## SecretSifter coverage baseline
+
+The integration tests exercise the pinned SecretSifter 1.0.0 Java engine while credential reporting is deferred. The build verifies the add-on's SHA-256 and extracts its engine and rules into the test classpath. The adapter retains the rule ID and one-based line for each match. These results cover seven public Theia fixtures and preserve the comparison with Gitleaks 8.30.1 for dependency upgrades. [Pinned SecretSifter release](https://github.com/OWASP/SecretSifter/releases/tag/zap-v1.0.0) · [Theia fixtures](https://github.com/cbomkit/cbomkit-theia/tree/v1.3.0/testdata/secrets/dir)
 
 | Fixture | SecretSifter 1.0.0 | Gitleaks 8.30.1 |
 | --- | --- | --- |
@@ -48,6 +62,6 @@ The acceptance suite pins results on seven public Theia secret fixtures. Gitleak
 
 ## Verification
 
-`mvn verify` runs the packaged CLI against a multi-module, three-language checkout, Theia fixtures, and a two-layer OCI image. It validates each generated report against the CycloneDX 1.6 schema and checks the referenced components, source locations, and credential redaction.
+`mvn verify` runs the packaged CLI against a multi-module, three-language checkout, Theia fixtures, and a two-layer OCI image. It validates each generated report against the CycloneDX 1.6 schema and checks the key-to-algorithm dependencies, source locations, and omission of deferred findings and credential values.
 
 With Docker running, use `mvn clean verify -DregistryIT=true` to include a disposable `registry:3.0.0` on a loopback port. The test copies the fixture image, verifies its manifest digest, and compares directory, layout, and registry reports by findings and resolved relationships. It removes the container when the test finishes.
