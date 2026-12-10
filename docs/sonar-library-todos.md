@@ -6,6 +6,8 @@ These six issues target `cbomkit/sonar-cryptography`. Each heading is a proposed
 
 ## Allow file evidence with a path and optional source coordinates
 
+Implemented in [sonar-cryptography PR #633](https://github.com/cbomkit/sonar-cryptography/pull/633).
+
 A DER public key has a location such as `etc/keys/public.der`. A credential detector can also provide a line number. In 1.8.0, `DetectionLocation` requires a line, offset, keywords and rule bundle in both cases. The CLI currently omits DER findings because it cannot supply truthful coordinates. [DetectionLocation](https://github.com/cbomkit/sonar-cryptography/blob/1.8.0/mapper/src/main/java/com/ibm/mapper/utils/DetectionLocation.java)
 
 **Scope**
@@ -14,9 +16,9 @@ Let mapper callers provide a root-relative path, optionally a one-based line, an
 
 **Acceptance criteria**
 
-- [ ] A DER key with only a path produces a CycloneDX 1.6 occurrence whose `location` is exactly `etc/keys/public.der`. The `line`, `offset` and `additionalContext` fields are absent.
-- [ ] A path and line produce those two fields. A text key beginning on line 3 at column 0 retains both `line: 3` and `offset: 0`. Existing source-scanner occurrence tests still pass.
-- [ ] The same logical path produces the same evidence for a directory file and a file read from an OCI layer. The temporary path used to store the layer contents never appears in the JSON.
+- [x] A DER key with only a path produces a CycloneDX 1.6 occurrence whose `location` is exactly `etc/keys/public.der`. The `line`, `offset` and `additionalContext` fields are absent.
+- [x] A path and line produce those two fields. A text key beginning on line 3 at column 0 retains both `line: 3` and `offset: 0`. Existing source-scanner occurrence tests still pass.
+- [x] The same logical path produces the same evidence for a directory file and a file read from an OCI layer. The temporary path used to store the layer contents never appears in the JSON.
 
 <a name="key-metadata"></a>
 
