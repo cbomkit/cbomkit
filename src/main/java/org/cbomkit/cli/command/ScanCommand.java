@@ -1,81 +1,65 @@
 package org.cbomkit.cli.command;
 
 import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
 
 import org.cbomkit.cli.output.CbomWriter;
-import org.cbomkit.cli.scan.filesystem.DirectoryScanner;
-import org.cbomkit.cli.scan.image.ImageScanner;
-import org.cbomkit.cli.scan.source.SourceScanner;
-import org.cyclonedx.model.Bom;
+import org.cbomkit.cli.scan.ScanRequest;
+import org.cbomkit.cli.scan.ScannerPlugin;
 
-import picocli.CommandLine.Command;
-import picocli.CommandLine.Mixin;
-import picocli.CommandLine.Option;
-import picocli.CommandLine.Parameters;
+import picocli.CommandLine;
+import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Model.OptionSpec;
+import picocli.CommandLine.Model.PositionalParamSpec;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Objects;
+import java.util.ServiceLoader;
+import java.util.concurrent.Callable;
 
-@Command(name = "scan", description = "Scan one target and write a new CBOM.")
 public final class ScanCommand {
-    @Command(name = "code", description = "Scan Java, Python, and C# source in a checkout.")
-    void code(
-            @Nonnull @Parameters(paramLabel = "CHECKOUT") Path target,
-            @Nonnull @Mixin OutputOptions output)
-            throws Exception {
-        output.write(SourceScanner.scan(directory(target)));
-    }
+    private ScanCommand() {}
 
-    @Command(name = "dir", description = "Scan files under a local directory.")
-    void dir(
-            @Nonnull @Parameters(paramLabel = "DIRECTORY") Path target,
-            @Nonnull @Mixin OutputOptions output)
-            throws Exception {
-        output.write(DirectoryScanner.scan(directory(target), output.path()));
-    }
+    public static void register(@Nonnull CommandLine root) {
+        // Attach the group first so its children inherit the root help option.
+        CommandSpec scan = CommandSpec.create().name("scan");
+        scan.usageMessage().description("Scan one target and write a new CBOM.");
+        root.addSubcommand(scan);
 
-    @Command(
-            name = "image",
-            description = "Scan the final filesystem of a registry image or OCI layout.")
-    void image(
-            @Nonnull @Parameters(paramLabel = "IMAGE") String target,
-            @Nonnull @Mixin OutputOptions output)
-            throws Exception {
-        output.write(ImageScanner.scan(target));
+        // Each classpath provider contributes its own command name and help.
+        for (ScannerPlugin plugin : ServiceLoader.load(ScannerPlugin.class)) {
+            scan.addSubcommand(plugin.commandName(), commandFor(plugin));
+        }
     }
 
     @Nonnull
-    private static Path directory(@Nonnull Path target) throws IOException {
-        Path path = target.toRealPath();
-        if (!Files.isDirectory(path)) {
-            throw new IOException("Expected a directory: " + target);
-        }
-        return path;
-    }
+    private static CommandSpec commandFor(@Nonnull ScannerPlugin plugin) {
+        // Every scanner accepts one target and one report destination.
+        PositionalParamSpec target =
+                PositionalParamSpec.builder()
+                        .index("0")
+                        .arity("1")
+                        .required(true)
+                        .type(String.class)
+                        .paramLabel(plugin.targetLabel())
+                        .build();
+        OptionSpec output =
+                OptionSpec.builder("-o", "--output")
+                        .required(true)
+                        .type(Path.class)
+                        .paramLabel("FILE")
+                        .description("Write the CycloneDX 1.6 JSON CBOM to FILE.")
+                        .build();
 
-    static final class OutputOptions {
-        @Nullable
-        @Option(
-                names = {"-o", "--output"},
-                required = true,
-                paramLabel = "FILE",
-                description = "Write the CycloneDX 1.6 JSON CBOM to FILE.")
-        private Path output;
-
-        @Nonnull
-        Path path() {
-            return Objects.requireNonNull(output, "Missing required output path")
-                    .toAbsolutePath()
-                    .normalize();
-        }
-
-        void write(@Nonnull Bom bom) throws Exception {
-            Path destination = path();
-            CbomWriter.write(bom, destination);
-            System.err.println("Wrote CBOM to " + destination);
-        }
+        // Publish only after the selected scanner has returned a complete report.
+        Callable<Integer> run =
+                () -> {
+                    ScanRequest request = new ScanRequest(target.getValue(), output.getValue());
+                    CbomWriter.write(plugin.scan(request), request.output());
+                    System.err.println("Wrote CBOM to " + request.output());
+                    return CommandLine.ExitCode.OK;
+                };
+        CommandSpec command = CommandSpec.wrapWithoutInspection(run);
+        command.addPositional(target).addOption(output);
+        command.usageMessage().description(plugin.description());
+        return command;
     }
 }

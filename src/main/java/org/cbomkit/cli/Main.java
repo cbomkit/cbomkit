@@ -9,10 +9,9 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.ScopeType;
 
-@Command(
-        name = "cbomkit",
-        description = "Create a CycloneDX 1.6 cryptography bill of materials.",
-        subcommands = ScanCommand.class)
+import java.util.ServiceConfigurationError;
+
+@Command(name = "cbomkit", description = "Create a CycloneDX 1.6 cryptography bill of materials.")
 public final class Main {
     @Option(
             names = {"-h", "--help"},
@@ -22,8 +21,17 @@ public final class Main {
     private boolean help;
 
     public static void main(@Nonnull String[] args) {
-        // Keep operational errors concise. Picocli handles invalid arguments and usage help.
+        // Discover the available scanners before picocli parses commands or renders help.
         CommandLine cli = new CommandLine(new Main());
+        try {
+            ScanCommand.register(cli);
+        } catch (ServiceConfigurationError | CommandLine.InitializationException error) {
+            cli.getErr().println("cbomkit: " + error.getMessage());
+            System.exit(CommandLine.ExitCode.SOFTWARE);
+            return;
+        }
+
+        // Keep scan failures concise. Picocli handles invalid arguments and usage help.
         cli.setExecutionExceptionHandler(
                 (error, command, parsed) -> {
                     command.getErr().println("cbomkit: " + error.getMessage());

@@ -16,6 +16,8 @@ import land.oras.Registry;
 import land.oras.exception.OrasException;
 import land.oras.utils.Const;
 
+import org.cbomkit.cli.scan.ScanRequest;
+import org.cbomkit.cli.scan.ScannerPlugin;
 import org.cbomkit.cli.scan.filesystem.FileScanner;
 import org.cyclonedx.model.Bom;
 
@@ -30,10 +32,34 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-public final class ImageScanner {
+public final class ImageScanner implements ScannerPlugin {
     @Nonnull
     private static final Pattern DIGEST =
             Pattern.compile("sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}");
+
+    @Override
+    @Nonnull
+    public String commandName() {
+        return "image";
+    }
+
+    @Override
+    @Nonnull
+    public String description() {
+        return "Scan the final filesystem of a registry image or OCI layout.";
+    }
+
+    @Override
+    @Nonnull
+    public String targetLabel() {
+        return "IMAGE";
+    }
+
+    @Override
+    @Nonnull
+    public Bom scan(@Nonnull ScanRequest request) throws IOException {
+        return scan(request.target());
+    }
 
     @Nonnull
     public static Bom scan(@Nonnull String target) throws IOException {

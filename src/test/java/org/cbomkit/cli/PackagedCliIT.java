@@ -2,10 +2,10 @@ package org.cbomkit.cli;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import jakarta.annotation.Nonnull;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import jakarta.annotation.Nonnull;
 
 import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
@@ -30,7 +30,7 @@ class PackagedCliIT {
     @Nonnull static final ObjectMapper JSON = new ObjectMapper();
 
     @Nonnull
-    private static final Path CLI = Path.of("target/cbomkit-dist/cbomkit/cbomkit").toAbsolutePath();
+    static final Path CLI = Path.of("target/cbomkit-dist/cbomkit/cbomkit").toAbsolutePath();
 
     @Nonnull @TempDir Path temp;
 
@@ -55,8 +55,17 @@ class PackagedCliIT {
 
     static int invoke(@Nonnull Path cwd, @Nonnull Map<String, String> env, @Nonnull String... args)
             throws Exception {
+        return invokeLauncher(CLI, cwd, env, args);
+    }
+
+    static int invokeLauncher(
+            @Nonnull Path launcher,
+            @Nonnull Path cwd,
+            @Nonnull Map<String, String> env,
+            @Nonnull String... args)
+            throws Exception {
         // Run the assembled launcher outside the source tree and without the action environment.
-        var command = new ArrayList<>(List.of(CLI.toString()));
+        var command = new ArrayList<>(List.of(launcher.toString()));
         command.addAll(List.of(args));
         ProcessBuilder builder =
                 new ProcessBuilder(command)
@@ -105,7 +114,7 @@ class PackagedCliIT {
     }
 
     @Nonnull
-    private static String log(@Nonnull Path cwd) {
+    static String log(@Nonnull Path cwd) {
         try {
             return Files.readString(cwd.resolve("cli.log"));
         } catch (Exception error) {
@@ -277,6 +286,14 @@ class PackagedCliIT {
                             .path("components")
                             .isEmpty());
         }
+
+        // The directory plugin excludes the output even when its previous contents are scannable.
+        Files.copy(
+                FILE_FIXTURES.resolve("pqc_key/mlkem768_public.pem"), empty.resolve("report.json"));
+        assertTrue(
+                scan(temp, "dir", empty.toString(), "empty/report.json")
+                        .path("components")
+                        .isEmpty());
 
         // A failure leaves a previous complete report available to its caller.
         String before = Files.readString(temp.resolve("empty.json"));

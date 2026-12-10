@@ -5,6 +5,8 @@ import jakarta.annotation.Nullable;
 
 import com.sonarsource.scanner.engine.sensor.test.fixtures.TestInputFileBuilder;
 
+import org.cbomkit.cli.scan.ScanRequest;
+import org.cbomkit.cli.scan.ScannerPlugin;
 import org.cyclonedx.model.Bom;
 import org.pqca.indexing.IndexingService;
 import org.pqca.indexing.ProjectModule;
@@ -34,7 +36,31 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class SourceScanner {
+public final class SourceScanner implements ScannerPlugin {
+    @Override
+    @Nonnull
+    public String commandName() {
+        return "code";
+    }
+
+    @Override
+    @Nonnull
+    public String description() {
+        return "Scan Java, Python, and C# source in a checkout.";
+    }
+
+    @Override
+    @Nonnull
+    public String targetLabel() {
+        return "CHECKOUT";
+    }
+
+    @Override
+    @Nonnull
+    public Bom scan(@Nonnull ScanRequest request) throws Exception {
+        return scan(request.targetDirectory());
+    }
+
     @Nonnull
     public static Bom scan(@Nonnull Path root) throws Exception {
         // The upstream engine uses this property as its evidence base even when given an absolute

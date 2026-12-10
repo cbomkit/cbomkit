@@ -21,7 +21,7 @@ cbomkit scan image registry.example.org/app:1.0 -o image.json
 cbomkit scan image ./oci-layout -o layout.json
 ```
 
-To move the CLI to another machine, unpack `target/cbomkit-dist.tar.gz` and keep its `cbomkit` launcher, JAR, and `lib/` directory together. The destination needs Java 21. The launcher uses `JAVA_HOME` when set. You can also run `java -jar cbomkit.jar` with the same arguments from the distribution directory.
+To move the CLI to another machine, unpack `target/cbomkit-dist.tar.gz` and keep its `cbomkit` launcher, JAR, and `lib/` directory together. The destination needs Java 21. The launcher uses `JAVA_HOME` when set. For the bundled scanners, you can also run `java -jar cbomkit.jar` with the same arguments from the distribution directory.
 
 A successful scan replaces any previous report at the specified path. An empty target produces a valid empty CBOM. A scan failure exits with a nonzero status and preserves the previous report.
 
@@ -42,11 +42,18 @@ The Java packages live under `src/main/java/org/cbomkit/cli/`.
 | Package | Responsibility |
 | --- | --- |
 | `command` | Picocli scan commands, target arguments, and the shared output option |
+| `scan` | Scanner plugin interface and scan request |
 | `scan.source` | Source indexing and multi-language scan orchestration |
 | `scan.filesystem` | Directory traversal and the shared file scanner |
 | `scan.filesystem.detector` | Conversion of file contents into Sonar mapper nodes |
 | `scan.image` | Registry and OCI layout resolution, layer application, and iteration over surviving paths |
 | `output` | Atomic publication of the final CycloneDX 1.6 JSON report |
+
+## Adding a scanner
+
+Implement `org.cbomkit.cli.scan.ScannerPlugin` in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. The request carries the original target string and the absolute, normalized output path. Local scanners can call `request.targetDirectory()` to resolve and validate the target. Return a CycloneDX `Bom`. The CLI handles `-o` and writes it after a successful scan.
+
+Register the fully qualified class name on its own line in `META-INF/services/org.cbomkit.cli.scan.ScannerPlugin`. For a built-in scanner, add it to the existing service file and rebuild. For a separately packaged scanner, include the service file in its JAR and place the JAR and any additional dependencies in the distribution's `lib/` directory. Run the packaged `cbomkit scan --help` launcher to see the new command. [Plugin interface](src/main/java/org/cbomkit/cli/scan/ScannerPlugin.java) · [Built-in providers](src/main/resources/META-INF/services/org.cbomkit.cli.scan.ScannerPlugin)
 
 ## SecretSifter coverage baseline
 

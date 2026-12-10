@@ -1,0 +1,3 @@
+org.cbomkit.cli.scan.source.SourceScanner
+org.cbomkit.cli.scan.filesystem.DirectoryScanner
+org.cbomkit.cli.scan.image.ImageScanner
