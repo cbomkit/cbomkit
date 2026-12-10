@@ -1,0 +1,264 @@
+package org.cbomkit.cli;
+
+import static org.cbomkit.cli.PackagedCliIT.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import land.oras.Config;
+import land.oras.ContainerRef;
+import land.oras.CopyUtils;
+import land.oras.Layer;
+import land.oras.LayoutRef;
+import land.oras.Manifest;
+import land.oras.OCILayout;
+import land.oras.Registry;
+
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPOutputStream;
+
+class ImageIT {
+    @TempDir Path temp;
+    private static final String KEY = "etc/keys/survivor.pem";
+    private static final byte[] EMPTY = new byte[0];
+
+    @Test
+    void layoutMatchesDirectoryAfterWhiteoutsAndReplacements() throws Exception {
+        compare(false);
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "registryIT", matches = "true")
+    void registryLayoutAndDirectoryAgree() throws Exception {
+        compare(true);
+    }
+
+    private void compare(boolean includeRegistry) throws Exception {
+        // Start with an independently constructed final directory containing only the surviving
+        // key.
+        byte[] key = Files.readAllBytes(FILE_FIXTURES.resolve("pqc_key/mlkem768_public.pem"));
+        Path root = temp.resolve("root");
+        Files.createDirectories(root.resolve(KEY).getParent());
+        Files.write(root.resolve(KEY), key);
+        Files.writeString(root.resolve("etc/replaced.pem"), "ordinary text");
+        JsonNode directory = scan(temp, "dir", root.toString(), "directory.json");
+
+        // Overlay removal, replacement, and an opaque directory all remove lower certificates.
+        Path path = temp.resolve("layout");
+        OCILayout layout = buildImage(path, key);
+        JsonNode local = scan(temp, "image", path.toString(), "layout.json");
+        assertEquivalent(directory, local);
+        if (!includeRegistry) {
+            return;
+        }
+
+        // Copy the same manifest to a real, disposable OCI distribution registry bound to loopback.
+        String container = docker("run", "--rm", "-d", "-p", "127.0.0.1::5000", "registry:3.0.0");
+        try {
+            String address = docker("port", container, "5000/tcp");
+            waitForRegistry(address);
+            Registry registry = Registry.builder().insecure().withTransportLocked(true).build();
+            ContainerRef remote = ContainerRef.parse(address + "/fixtures/overlay:v1");
+            LayoutRef source = LayoutRef.of(layout).withTag("v1");
+            CopyUtils.copy(layout, source, registry, remote, CopyUtils.CopyOptions.shallow());
+            assertEquals(
+                    layout.getDescriptor(source).getDigest(),
+                    registry.getDescriptor(remote).getDigest());
+
+            // Scan by tag through ORAS, then resolve relationship endpoints independently in each
+            // report.
+            JsonNode pulled =
+                    scan(
+                            temp,
+                            "image",
+                            "http://" + address + "/fixtures/overlay:v1",
+                            "registry.json");
+            assertEquivalent(directory, pulled);
+        } finally {
+            docker("rm", "-f", container);
+        }
+    }
+
+    private static void waitForRegistry(String address) throws Exception {
+        var request =
+                java.net.http.HttpRequest.newBuilder(
+                                java.net.URI.create("http://" + address + "/v2/"))
+                        .build();
+        var client = java.net.http.HttpClient.newHttpClient();
+        for (int attempt = 0; attempt < 50; attempt++) {
+            try {
+                if (client.send(request, java.net.http.HttpResponse.BodyHandlers.discarding())
+                                .statusCode()
+                        == 200) {
+                    return;
+                }
+            } catch (java.io.IOException starting) {
+                // A bound Docker port can precede registry readiness.
+            }
+            Thread.sleep(100);
+        }
+        fail("Disposable registry did not become ready");
+    }
+
+    private static String docker(String... args) throws Exception {
+        var command = new ArrayList<>(List.of("docker"));
+        command.addAll(List.of(args));
+        var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        String output =
+                new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+        assertTrue(process.waitFor(90, TimeUnit.SECONDS));
+        assertEquals(0, process.exitValue(), output);
+        return output.lines().reduce((first, last) -> last).orElse("");
+    }
+
+    private static OCILayout buildImage(Path path, byte[] key) throws Exception {
+        // Put the opaque marker after the new key and replace a different certificate with plain
+        // text.
+        byte[] cert = Files.readAllBytes(FILE_FIXTURES.resolve("certificate/cert.pem"));
+        byte[] lower =
+                tar(
+                        List.of(
+                                new Member("etc/old.pem", cert),
+                                new Member("etc/keys/stale.pem", cert),
+                                new Member("etc/replaced.pem", cert)));
+        byte[] upper =
+                tar(
+                        List.of(
+                                new Member(KEY, key),
+                                new Member("etc/.wh.old.pem", EMPTY),
+                                new Member("etc/keys/.wh..wh..opq", EMPTY),
+                                new Member(
+                                        "etc/replaced.pem",
+                                        "ordinary text".getBytes(StandardCharsets.UTF_8))));
+
+        // Produce an OCI image config with uncompressed diff IDs and one gzip-compressed layer.
+        OCILayout layout = OCILayout.Builder.builder().defaults(path).build();
+        LayoutRef ref = LayoutRef.of(layout).withTag("v1");
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(compressed)) {
+            gzip.write(upper);
+        }
+        byte[] gzipLayer = compressed.toByteArray();
+        Layer first =
+                layout.pushBlob(ref.withDigest(hash(lower)), lower)
+                        .withMediaType("application/vnd.oci.image.layer.v1.tar");
+        Layer second =
+                layout.pushBlob(ref.withDigest(hash(gzipLayer)), gzipLayer)
+                        .withMediaType("application/vnd.oci.image.layer.v1.tar+gzip");
+        byte[] config =
+                JSON.writeValueAsBytes(
+                        Map.of(
+                                "architecture",
+                                "amd64",
+                                "os",
+                                "linux",
+                                "rootfs",
+                                Map.of(
+                                        "type",
+                                        "layers",
+                                        "diff_ids",
+                                        List.of(hash(lower), hash(upper)))));
+        Config descriptor =
+                Config.fromBlob(
+                        "application/vnd.oci.image.config.v1+json",
+                        layout.pushBlob(ref.withDigest(hash(config)), config));
+        layout.pushManifest(
+                ref, Manifest.empty().withConfig(descriptor).withLayers(List.of(first, second)));
+        return layout;
+    }
+
+    private static String hash(byte[] bytes) throws Exception {
+        return "sha256:"
+                + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    private record Member(String path, byte[] contents) {}
+
+    private static byte[] tar(List<Member> files) throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        try (var tar = new TarArchiveOutputStream(bytes)) {
+            for (Member file : files) {
+                var member = new TarArchiveEntry(file.path());
+                member.setSize(file.contents().length);
+                tar.putArchiveEntry(member);
+                tar.write(file.contents());
+                tar.closeArchiveEntry();
+            }
+        }
+        return bytes.toByteArray();
+    }
+
+    private static void assertEquivalent(JsonNode expected, JsonNode actual) throws Exception {
+        // Require an actual key-to-algorithm relationship so graph equivalence cannot pass
+        // vacuously.
+        List<String> expectedGraph = graph(expected);
+        assertEquals(expectedGraph, graph(actual));
+        assertEquals(2, actual.path("components").size());
+        JsonNode key =
+                byReference(actual).values().stream()
+                        .filter(
+                                c ->
+                                        c.at(
+                                                        "/cryptoProperties/relatedCryptoMaterialProperties/type")
+                                                .asText()
+                                                .equals("public-key"))
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(KEY, key.at("/evidence/occurrences/0/location").asText());
+        String algorithm =
+                key.at("/cryptoProperties/relatedCryptoMaterialProperties/algorithmRef").asText();
+        assertEquals("ML-KEM-768", byReference(actual).get(algorithm).get("name").asText());
+        assertEquals(1, actual.path("dependencies").size());
+        assertFalse(actual.toString().contains("certificateProperties"));
+    }
+
+    private static List<String> graph(JsonNode report) throws Exception {
+        // Identify fixture components by their type, name, and location, independently of generated
+        // references.
+        Map<String, String> refs = new HashMap<>();
+        byReference(report)
+                .forEach(
+                        (ref, c) ->
+                                refs.put(
+                                        ref,
+                                        c.get("name").asText()
+                                                + "@"
+                                                + c.at("/cryptoProperties/assetType").asText()
+                                                + "@"
+                                                + c.at("/evidence/occurrences/0/location")
+                                                        .asText()));
+
+        // Compare every component field and relationship, without including document metadata or
+        // ordering.
+        List<String> values = new ArrayList<>();
+        for (String field : List.of("components", "dependencies")) {
+            for (JsonNode node : report.path(field)) {
+                String record = JSON.writeValueAsString(node);
+                for (var entry : refs.entrySet()) {
+                    record =
+                            record.replace(
+                                    JSON.writeValueAsString(entry.getKey()),
+                                    JSON.writeValueAsString(entry.getValue()));
+                }
+                values.add(record);
+            }
+        }
+        return values.stream().sorted().toList();
+    }
+}

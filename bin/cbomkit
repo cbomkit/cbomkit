@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+dist=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$dist/cbomkit.jar" "$@"

@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>org.cbomkit</groupId>
+    <artifactId>cbomkit-cli</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <secretsifter.version>1.0.0</secretsifter.version>
+        <secretsifter.sha256>cbf88a571a568e381a5f54bfff9a01f3d83471f29232235079bd394ba1efe98f</secretsifter.sha256>
+        <!-- cbomkit-theia v1.3.0 acceptance fixtures -->
+        <theia.revision>387eaa419b7c810c34677c7e7ea2f0ae5623eb25</theia.revision>
+        <theia.sha256>9a88db8b5514d60cbc4177e81f74d125660dded6479df6bd9d3c3e02216118d5</theia.sha256>
+    </properties>
+    <repositories>
+        <repository>
+            <id>central</id>
+            <url>https://repo.maven.apache.org/maven2</url>
+        </repository>
+        <repository>
+            <id>github</id>
+            <url>https://maven.pkg.github.com/cbomkit/sonar-cryptography</url>
+        </repository>
+    </repositories>
+    <dependencies>
+        <dependency>
+            <groupId>com.ibm</groupId>
+            <artifactId>sonar-cryptography-lib</artifactId>
+            <version>1.8.0</version>
+        </dependency>
+        <!-- The source scanner and ORAS use different Jackson majors but share the annotations jar. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+            <version>2.21</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+            <version>4.36.2</version>
+        </dependency>
+        <dependency>
+            <groupId>land.oras</groupId>
+            <artifactId>oras-java-sdk</artifactId>
+            <version>0.10.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-jdk18on</artifactId>
+            <version>1.86</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+            <version>2.13.2</version>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>2.0.18</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.13.4</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+    <build>
+        <finalName>cbomkit</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.16.0</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.2.0</version>
+                <executions>
+                    <execution>
+                        <id>extract-secretsifter-engine</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target>
+                                <property name="addon" location="${project.build.directory}/upstream/secretsifter-${secretsifter.version}.zap"/>
+                                <mkdir dir="${project.build.directory}/upstream"/>
+                                <get src="https://github.com/OWASP/SecretSifter/releases/download/zap-v${secretsifter.version}/zap-secretsifter-alpha-${secretsifter.version}.zap"
+                                     dest="${addon}" skipexisting="true"/>
+                                <checksum file="${addon}" algorithm="SHA-256" property="${secretsifter.sha256}" verifyproperty="addon.verified"/>
+                                <fail message="SecretSifter checksum mismatch. Run mvn clean to fetch the add-on again.">
+                                    <condition><isfalse value="${addon.verified}"/></condition>
+                                </fail>
+                                <unzip src="${addon}" dest="${project.build.outputDirectory}">
+                                    <patternset includes="com/secretscanner/**,rules/**"/>
+                                </unzip>
+                            </target>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>prepare-theia-fixtures</id>
+                        <phase>pre-integration-test</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target>
+                                <property name="fixtures.archive" location="${project.build.directory}/upstream/theia-${theia.revision}.zip"/>
+                                <mkdir dir="${project.build.directory}/upstream"/>
+                                <get src="https://codeload.github.com/cbomkit/cbomkit-theia/zip/${theia.revision}"
+                                     dest="${fixtures.archive}" skipexisting="true"/>
+                                <checksum file="${fixtures.archive}" algorithm="SHA-256" property="${theia.sha256}" verifyproperty="fixtures.verified"/>
+                                <fail message="Theia fixture checksum mismatch. Run mvn clean to fetch the archive again.">
+                                    <condition><isfalse value="${fixtures.verified}"/></condition>
+                                </fail>
+                                <unzip src="${fixtures.archive}" dest="${project.build.directory}/theia-fixtures">
+                                    <patternset includesfile="src/test/fixtures/theia-files.txt"/>
+                                    <regexpmapper from="^[^/]+/testdata/([^/]+)/dir/(.+)$" to="\1/\2"/>
+                                </unzip>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <archive><manifest>
+                        <mainClass>org.cbomkit.cli.Main</mainClass>
+                        <addClasspath>true</addClasspath>
+                        <classpathPrefix>lib/</classpathPrefix>
+                    </manifest></archive>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <version>3.8.0</version>
+                <configuration>
+                    <descriptors><descriptor>src/assembly/distribution.xml</descriptor></descriptors>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>package-cli</id><phase>package</phase><goals><goal>single</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.5.4</version>
+                <executions>
+                    <execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

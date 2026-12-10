@@ -1,0 +1,11 @@
+*/testdata/certificate/dir/cert.pem
+*/testdata/openssl/dir/openssl.cnf
+*/testdata/pqc_key/dir/mlkem768_public.pem
+*/testdata/private_key/dir/rsa.pem
+*/testdata/secrets/dir/generic/uuids.txt
+*/testdata/secrets/dir/jwt/test_jwt.txt
+*/testdata/secrets/dir/rsa/ssh_rsa
+*/testdata/secrets/dir/rsa/ssh_rsa.pub
+*/testdata/secrets/dir/vendors/datadog.txt
+*/testdata/secrets/dir/vendors/not_okta.txt
+*/testdata/secrets/dir/vendors/sendgrid.py

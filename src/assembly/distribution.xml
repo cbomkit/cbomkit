@@ -1,0 +1,12 @@
+<assembly xmlns="http://maven.apache.org/ASSEMBLY/2.2.0">
+    <id>dist</id>
+    <formats><format>dir</format><format>tar.gz</format></formats>
+    <baseDirectory>cbomkit</baseDirectory>
+    <files>
+        <file><source>bin/cbomkit</source><outputDirectory>/</outputDirectory><fileMode>0755</fileMode></file>
+        <file><source>${project.build.directory}/cbomkit.jar</source><outputDirectory>/</outputDirectory></file>
+    </files>
+    <dependencySets>
+        <dependencySet><outputDirectory>lib</outputDirectory><useProjectArtifact>false</useProjectArtifact></dependencySet>
+    </dependencySets>
+</assembly>
