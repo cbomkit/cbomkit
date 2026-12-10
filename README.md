@@ -114,10 +114,34 @@ CBOMkit scans Java, Python, and C# repositories.[^go-support]
 
 [^1]: We only cover the BouncyCastle *light-weight API* according to [this specification](https://javadoc.io/static/org.bouncycastle/bctls-jdk14/1.80/specifications.html)
 [^2]: C# support uses an [ANTLR grammar for C# 7](https://github.com/antlr/grammars-v4/tree/master/csharp). See the [Sonar Cryptography release notes](https://github.com/cbomkit/sonar-cryptography/releases/tag/1.8.0) for details on C# detection.
-[^go-support]: Go scanning is excluded from the standalone library to avoid redistributing the
-    SSAL-licensed SonarGo analyzer. Existing Go CBOMs remain available to view.
+[^go-support]: Official CBOMkit builds ship without the SSAL-licensed SonarGo analyzer. Existing Go
+    CBOMs remain available to view. See [Enable Go scanning locally](#enable-go-scanning-locally).
 
 CBOMkit scans source code with the standalone [Sonar Cryptography library](https://github.com/cbomkit/sonar-cryptography/packages/3449565). For container images and directories, use [CBOMkit-theia](https://github.com/cbomkit/cbomkit-theia).
+
+### Enable Go scanning locally
+
+Build and install an all-language library from a Sonar Cryptography checkout that includes the
+Go packaging fix. The Go profile includes the SSAL-licensed SonarGo analyzer for local use.
+[Go packaging fix](https://github.com/cbomkit/sonar-cryptography/pull/624) · [Standalone library build guide](https://github.com/cbomkit/sonar-cryptography/blob/main/sonar-cryptography-lib/README.md)
+
+```sh
+mvn clean install -Psonar-cryptography-lib,assemble,java,python,csharp,go \
+  -pl :sonar-cryptography-lib -am
+```
+
+In the CBOMkit repository, package the backend using the version you installed. Use the Maven
+project version from the Sonar Cryptography checkout, such as `2.0.0-SNAPSHOT`.
+
+```sh
+./mvnw -Dsonar-cryptography-lib.version=2.0.0-SNAPSHOT clean package
+java -jar target/quarkus-app/quarkus-run.jar
+```
+
+CBOMkit enables Go when the installed library contains both its Go indexer and scanner. To scan
+only Go, select `-Psonar-cryptography-lib,assemble,go` when building the library. You can also build a
+local backend image from the packaged application with
+`docker build -f src/main/docker/Dockerfile.jvm -t cbomkit:local-go .`.
 
 ## Contributing and support
 
