@@ -64,20 +64,13 @@ import java.util.Optional;
 import org.apache.commons.io.FileUtils;
 import org.pqca.errors.CBOMSerializationFailed;
 import org.pqca.errors.ClientDisconnected;
-import org.pqca.indexing.IndexingService;
 import org.pqca.indexing.ProjectModule;
-import org.pqca.indexing.csharp.CSharpIndexService;
-import org.pqca.indexing.java.JavaIndexService;
-import org.pqca.indexing.python.PythonIndexService;
 import org.pqca.progress.IProgressDispatcher;
 import org.pqca.progress.ProgressMessage;
 import org.pqca.progress.ProgressMessageType;
 import org.pqca.scanning.Language;
 import org.pqca.scanning.ScanResultDTO;
 import org.pqca.scanning.ScannerService;
-import org.pqca.scanning.csharp.CSharpScannerService;
-import org.pqca.scanning.java.JavaScannerService;
-import org.pqca.scanning.python.PythonScannerService;
 
 public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
 
@@ -86,8 +79,11 @@ public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
     @Nonnull private final String baseCloneDirPath;
 
     @Nullable private File projectDirectory;
-    @Nonnull private final Map<Language, List<ProjectModule>> index;
+    @Nonnull private final Map<Language, IndexedLanguage> index;
     @Nullable private final String javaJarsDirPath;
+
+    private record IndexedLanguage(
+            @Nonnull ScannerService scanner, @Nonnull List<ProjectModule> modules) {}
 
     public ScanProcessManager(
             @Nonnull ScanId scanId,
@@ -273,28 +269,34 @@ public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
         }
 
         try {
+            // Load the scan and the local working copy created by JGit.
             final Optional<Scan> possibleScan = this.repository.read(command.id());
             final Scan scan = possibleScan.orElseThrow(() -> new EntityNotFoundById(command.id()));
             final File projectDir =
                     Optional.ofNullable(this.projectDirectory)
                             .orElseThrow(GitCloneResultNotAvailable::new);
 
-            // Register the indexers provided by the standalone library.
-            final Map<Language, IndexingService> indexers = new EnumMap<>(Language.class);
-            indexers.put(Language.JAVA, new JavaIndexService(this.progressDispatcher, projectDir));
-            indexers.put(
-                    Language.PYTHON, new PythonIndexService(this.progressDispatcher, projectDir));
-            indexers.put(
-                    Language.CSHARP, new CSharpIndexService(this.progressDispatcher, projectDir));
-
-            // Index the modules each scanner will receive.
-            for (Map.Entry<Language, IndexingService> entry : indexers.entrySet()) {
+            // Pair each installed scanner with the modules from its own indexer.
+            @Nullable final Path packageFolder = scan.getPackageFolder().orElse(null);
+            for (Language language : Language.values()) {
+                final var optionalLanguageScanService =
+                        LanguageScanServices.load(
+                                language,
+                                this.progressDispatcher,
+                                projectDir,
+                                this.javaJarsDirPath);
+                if (optionalLanguageScanService.isEmpty()) {
+                    // Skip languages omitted from the installed library.
+                    continue;
+                }
+                final LanguageScanServices languageServices = optionalLanguageScanService.get();
                 final List<ProjectModule> languageIndex =
-                        entry.getValue().index(scan.getPackageFolder().orElse(null));
-                this.index.put(entry.getKey(), languageIndex);
+                        languageServices.indexer().index(packageFolder);
+                this.index.put(
+                        language, new IndexedLanguage(languageServices.scanner(), languageIndex));
             }
 
-            // continue with scan
+            // Dispatch the scan once all installed languages have been indexed.
             this.commandBus.send(new ScanCommand(command.id()));
         } catch (Exception e) {
             this.progressDispatcher.send(
@@ -331,33 +333,12 @@ public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
             int numberOfScannedLine = 0;
             int numberOfScannedFiles = 0;
 
-            // Scan only languages selected during indexing.
-            for (Map.Entry<Language, List<ProjectModule>> entry : this.index.entrySet()) {
+            // Run each scanner with the modules collected during indexing.
+            for (Map.Entry<Language, IndexedLanguage> entry : this.index.entrySet()) {
                 final Language language = entry.getKey();
-                final ScannerService scanner;
-                switch (language) {
-                    case Language.JAVA -> {
-                        final JavaScannerService javaScannerService =
-                                new JavaScannerService(
-                                        this.progressDispatcher, this.projectDirectory);
-                        javaScannerService.setRequireBuild(false);
-                        javaScannerService.addJavaDependencyJar(this.javaJarsDirPath);
-                        scanner = javaScannerService;
-                    }
-                    case Language.PYTHON ->
-                            scanner =
-                                    new PythonScannerService(
-                                            this.progressDispatcher, this.projectDirectory);
-                    case Language.CSHARP ->
-                            scanner =
-                                    new CSharpScannerService(
-                                            this.progressDispatcher, this.projectDirectory);
-                    default -> {
-                        continue;
-                    }
-                }
-
-                final ScanResultDTO scanResultDTO = scanner.scan(entry.getValue());
+                final IndexedLanguage indexedLanguage = entry.getValue();
+                final ScanResultDTO scanResultDTO =
+                        indexedLanguage.scanner().scan(indexedLanguage.modules());
 
                 // update statistics
                 numberOfScannedLine += scanResultDTO.numberOfScannedLines();
