@@ -1,0 +1,177 @@
+CBOMkit ${project.version} Third-Party Notices
+
+Independently authored CBOMkit code is licensed under the Apache License 2.0.
+See META-INF/LICENSE.txt. Third-party components retain their own licences;
+the Apache licence does not relicense their code.
+
+The CBOMkit backend image ships its dependency JARs in /deployments/lib/
+without modification. Each JAR keeps the LICENSE and NOTICE files its authors
+included. This file lists the components that are not licensed solely under
+the Apache License 2.0. Where a JAR has no licence text, a copy is included
+under META-INF/third-party/ in the CBOMkit application JAR and under
+/deployments/licenses/third-party/ in the image.
+
+Sonar Cryptography Library ${sonar-cryptography-lib.version}
+  Maven coordinate: com.ibm:sonar-cryptography-lib:${sonar-cryptography-lib.version}
+  Licence: Apache-2.0
+  Notices: META-INF/THIRD-PARTY-NOTICES.txt in
+    /deployments/lib/main/com.ibm.sonar-cryptography-lib-${sonar-cryptography-lib.version}.jar
+  The library includes the SonarJava and SonarPython frontends, which are
+  licensed under the GNU LGPL version 3, together with their licence texts and
+  Maven source JARs. Its notices file describes these components.
+
+Bouncy Castle Crypto APIs
+  Maven coordinate: org.bouncycastle:bcprov-jdk18on:1.85.2
+  Scan classpath JARs: bcprov-jdk18on-1.79.jar and bcprov-jdk18on-1.80.jar in
+    java/scan/ in the application JAR and /deployments/java/scan/ in the
+    image. CBOMkit passes these JARs to the Java scanner to resolve Bouncy
+    Castle symbols in scanned code. It does not load them.
+  Licence: MIT. See META-INF/third-party/bouncycastle/LICENSE.txt.
+
+Components licensed under the GNU LGPL version 3
+
+The GNU LGPL version 3 is included at META-INF/third-party/LGPL-3.0.txt and
+the GNU GPL version 3 at META-INF/third-party/GPL-3.0.txt. CBOMkit uses these
+libraries unmodified, as separate JARs in /deployments/lib/main/. Their source
+code is available from Maven Central at the URLs below.
+
+  org.sonarsource.analyzer-commons:sonar-analyzer-commons:2.14.0.3087
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/analyzer-commons/sonar-analyzer-commons/2.14.0.3087/sonar-analyzer-commons-2.14.0.3087-sources.jar
+  org.sonarsource.analyzer-commons:sonar-performance-measure:2.14.0.3087
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/analyzer-commons/sonar-performance-measure/2.14.0.3087/sonar-performance-measure-2.14.0.3087-sources.jar
+  org.sonarsource.analyzer-commons:sonar-regex-parsing:2.14.0.3087
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/analyzer-commons/sonar-regex-parsing/2.14.0.3087/sonar-regex-parsing-2.14.0.3087-sources.jar
+  org.sonarsource.api.plugin:sonar-plugin-api:13.11.0.4459
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/api/plugin/sonar-plugin-api/13.11.0.4459/sonar-plugin-api-13.11.0.4459-sources.jar
+  org.sonarsource.scanner.engine:plugin-api-scanner-impl:13.23.0.7057
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/plugin-api-scanner-impl/13.23.0.7057/plugin-api-scanner-impl-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:scanner-http:13.23.0.7057
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/scanner-http/13.23.0.7057/scanner-http-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:sensor-test-fixtures:13.23.0.7057
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/sensor-test-fixtures/13.23.0.7057/sensor-test-fixtures-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:sonar-channel:13.23.0.7057
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/sonar-channel/13.23.0.7057/sonar-channel-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:sonar-duplications:13.23.0.7057
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/sonar-duplications/13.23.0.7057/sonar-duplications-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:sonar-scanner-extension-framework:13.23.0.7057
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/sonar-scanner-extension-framework/13.23.0.7057/sonar-scanner-extension-framework-13.23.0.7057-sources.jar
+  org.sonarsource.sslr:sslr-core:1.24.0.633
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/sslr/sslr-core/1.24.0.633/sslr-core-1.24.0.633-sources.jar
+
+Components licensed under the Eclipse Public License 2.0
+
+  io.github.fynnth:cbomkit-csharp-parser:0.1.3
+    Licence: EPL-2.0
+    Licence text: META-INF/third-party/cbomkit-csharp-parser/LICENSE.txt
+    Source: https://repo.maven.apache.org/maven2/io/github/fynnth/cbomkit-csharp-parser/0.1.3/cbomkit-csharp-parser-0.1.3-sources.jar
+  org.sonarsource.java:jdt-package:1.3.0.89
+    Licence: EPL-2.0
+    Licence text: META-INF/third-party/jdt-package/LICENSE.txt
+    Source: https://repo.maven.apache.org/maven2/org/sonarsource/java/jdt-package/1.3.0.89/jdt-package-1.3.0.89-sources.jar
+
+The following components are licensed under EPL-2.0 or GPL-2.0 with the
+Classpath Exception. Each JAR includes the licence text in
+META-INF/LICENSE.md.
+
+  jakarta.annotation:jakarta.annotation-api:3.0.0
+    Source: https://repo.maven.apache.org/maven2/jakarta/annotation/jakarta.annotation-api/3.0.0/jakarta.annotation-api-3.0.0-sources.jar
+  jakarta.el:jakarta.el-api:6.0.1
+    Source: https://repo.maven.apache.org/maven2/jakarta/el/jakarta.el-api/6.0.1/jakarta.el-api-6.0.1-sources.jar
+  jakarta.interceptor:jakarta.interceptor-api:2.2.0
+    Source: https://repo.maven.apache.org/maven2/jakarta/interceptor/jakarta.interceptor-api/2.2.0/jakarta.interceptor-api-2.2.0-sources.jar
+  jakarta.json:jakarta.json-api:2.1.3
+    Source: https://repo.maven.apache.org/maven2/jakarta/json/jakarta.json-api/2.1.3/jakarta.json-api-2.1.3-sources.jar
+  jakarta.resource:jakarta.resource-api:2.1.0
+    Source: https://repo.maven.apache.org/maven2/jakarta/resource/jakarta.resource-api/2.1.0/jakarta.resource-api-2.1.0-sources.jar
+  jakarta.transaction:jakarta.transaction-api:2.0.1
+    Source: https://repo.maven.apache.org/maven2/jakarta/transaction/jakarta.transaction-api/2.0.1/jakarta.transaction-api-2.0.1-sources.jar
+  jakarta.websocket:jakarta.websocket-api:2.1.1
+    Source: https://repo.maven.apache.org/maven2/jakarta/websocket/jakarta.websocket-api/2.1.1/jakarta.websocket-api-2.1.1-sources.jar
+  jakarta.websocket:jakarta.websocket-client-api:2.1.0
+    Source: https://repo.maven.apache.org/maven2/jakarta/websocket/jakarta.websocket-client-api/2.1.0/jakarta.websocket-client-api-2.1.0-sources.jar
+  jakarta.ws.rs:jakarta.ws.rs-api:3.1.0
+    Source: https://repo.maven.apache.org/maven2/jakarta/ws/rs/jakarta.ws.rs-api/3.1.0/jakarta.ws.rs-api-3.1.0-sources.jar
+  org.eclipse.parsson:parsson:1.1.9
+    Source: https://repo.maven.apache.org/maven2/org/eclipse/parsson/parsson/1.1.9/parsson-1.1.9-sources.jar
+
+  jakarta.persistence:jakarta.persistence-api:3.2.0
+    Licence: EPL-2.0 or EDL-1.0 (BSD-3-Clause)
+    Licence text: META-INF/LICENSE.md in the JAR
+    Source: https://repo.maven.apache.org/maven2/jakarta/persistence/jakarta.persistence-api/3.2.0/jakarta.persistence-api-3.2.0-sources.jar
+
+Components licensed under the Eclipse Distribution License 1.0 (BSD-3-Clause)
+
+  com.sun.istack:istack-commons-runtime:4.1.2
+    Licence text: META-INF/third-party/istack-commons/LICENSE.txt
+  jakarta.activation:jakarta.activation-api:2.1.4
+    Licence text: META-INF/LICENSE.md in the JAR
+  jakarta.xml.bind:jakarta.xml.bind-api:4.0.5
+    Licence text: META-INF/LICENSE.md in the JAR
+  org.eclipse.angus:angus-activation:2.0.3
+    Licence text: META-INF/LICENSE.md in the JAR
+  org.glassfish.jaxb:jaxb-core:4.0.9
+    Licence text: META-INF/LICENSE.md in the JAR
+  org.glassfish.jaxb:jaxb-runtime:4.0.9
+    Licence text: META-INF/LICENSE.md in the JAR
+  org.glassfish.jaxb:txw2:4.0.9
+    Licence text: META-INF/LICENSE.md in the JAR
+  org.eclipse.jgit:org.eclipse.jgit:${jgit.version}
+    Licence text: META-INF/third-party/jgit/LICENSE.txt
+
+Components licensed under BSD licences
+
+  com.google.protobuf:protobuf-java:${protobuf-java.version}
+    Licence: BSD-3-Clause
+    Licence text: META-INF/third-party/protobuf-java/LICENSE.txt
+  org.antlr:antlr4-runtime:4.13.2
+    Licence: BSD-3-Clause
+    Licence text: META-INF/third-party/antlr4-runtime/LICENSE.txt
+  org.ow2.asm:asm:9.10.1
+    Licence: BSD-3-Clause
+    Licence text: META-INF/third-party/asm/LICENSE.txt
+  org.codehaus.woodstox:stax2-api:4.2.2
+    Licence: BSD-2-Clause
+    Licence text: META-INF/LICENSE in the JAR
+  org.crac:crac:1.5.0
+    Licence: BSD-2-Clause
+    Licence text: META-INF/third-party/crac/LICENSE.txt
+  org.postgresql:postgresql:42.7.13
+    Licence: BSD-2-Clause
+    Licence text: META-INF/LICENSE in the JAR. Licences of the components it
+      bundles are in META-INF/licenses/ in the JAR.
+
+Components licensed under MIT licences
+
+  com.github.package-url:packageurl-java:1.5.0
+    Licence: MIT
+    Licence text: META-INF/third-party/packageurl-java/LICENSE.txt
+  org.slf4j:slf4j-api:2.0.18
+    Licence: MIT
+    Licence text: META-INF/LICENSE.txt in the JAR
+  org.reactivestreams:reactive-streams:1.0.4
+    Licence: MIT-0
+    Licence text: META-INF/third-party/reactive-streams/LICENSE.txt
+
+Components in the public domain
+
+  org.jboss:jboss-transaction-spi:8.0.0.Final
+
+Components licensed under EPL or Apache-2.0
+
+The following Vert.x components are dual-licensed under the Eclipse Public
+License and the Apache License 2.0. CBOMkit uses them under the Apache
+License 2.0. See META-INF/LICENSE.txt.
+
+  io.vertx:vertx-auth-common:4.5.33
+  io.vertx:vertx-bridge-common:4.5.33
+  io.vertx:vertx-core:4.5.33
+  io.vertx:vertx-uri-template:4.5.33
+  io.vertx:vertx-web:4.5.33
+  io.vertx:vertx-web-client:4.5.33
+  io.vertx:vertx-web-common:4.5.33
+
+Components licensed under the Apache License 2.0
+
+All other JARs in /deployments/lib/ are licensed under the Apache License
+2.0, which is included at META-INF/LICENSE.txt. They are shipped unmodified,
+and the NOTICE files they provide are kept in their JARs.

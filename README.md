@@ -125,4 +125,10 @@ See the [contribution guidelines](CONTRIBUTING.md) and [code of conduct](CODE_OF
 
 ## License
 
-[Apache License 2.0](LICENSE.txt)
+The independently authored code in this repository is licensed under the
+[Apache License 2.0](LICENSE.txt). Third-party components keep their own
+licences. The backend JAR includes `META-INF/THIRD-PARTY-NOTICES.txt` and the
+licence texts under `META-INF/third-party/`. The backend container image
+contains the same files in `/deployments/licenses/`. The Sonar Cryptography
+library includes its own notices for the LGPL-licensed SonarJava and
+SonarPython frontends.

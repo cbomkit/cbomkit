@@ -88,6 +88,9 @@ COPY --chown=185 target/quarkus-app/app/ /deployments/app/
 COPY --chown=185 target/quarkus-app/quarkus/ /deployments/quarkus/
 # copy the crypto lib dependecies for java into the image
 COPY --chown=185 src/main/resources/java/scan/*.jar /deployments/java/scan/
+# copy the licence and third-party notices into the image
+COPY --chown=185 LICENSE.txt target/classes/META-INF/THIRD-PARTY-NOTICES.txt /deployments/licenses/
+COPY --chown=185 src/main/resources/META-INF/third-party/ /deployments/licenses/third-party/
 
 EXPOSE 8080
 USER 185
