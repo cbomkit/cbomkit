@@ -24,17 +24,18 @@ Let mapper callers provide a root-relative path, optionally a one-based line, an
 
 ## Preserve key encoding and support keys with an unknown algorithm
 
-The mapper currently constructs a `Key` from an algorithm. For a known key, the output contains a dependency on that algorithm but omits the key format and `algorithmRef`. For an encrypted private-key envelope, a detector can identify the key type and encoding even when the underlying key algorithm is unavailable. [Key model](https://github.com/cbomkit/sonar-cryptography/blob/1.8.0/mapper/src/main/java/com/ibm/mapper/model/Key.java)
+Implemented in [sonar-cryptography PR #644](https://github.com/cbomkit/sonar-cryptography/pull/644), which closed [issue #634](https://github.com/cbomkit/sonar-cryptography/issues/634).
 
 **Scope**
 
-Allow public and private key nodes to carry an encoding and an optional algorithm. Map the encoding to `relatedCryptoMaterialProperties.format`. When an algorithm is present, use the emitted algorithm component's `bom-ref` for both `algorithmRef` and the key's dependency. Existing callers that supply only an algorithm should continue to work.
+Callers can supply a key's type, occurrence and format even when the algorithm is unknown. For public keys, the caller can also supply bytes and their matching format. The mapper Base64-encodes those bytes in `relatedCryptoMaterialProperties.value` and preserves the supplied `format`. The existing algorithm-only API remains supported.
 
 **Acceptance criteria**
 
-- [ ] The ML-KEM-768 public-key fixture produces a `public-key` with format `PEM`. Its `algorithmRef` and dependency resolve to the same ML-KEM-768 component with parameter set `768`. [ML-KEM fixture](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/testdata/pqc_key/dir/mlkem768_public.pem)
-- [ ] The PBES2 fixture produces a `private-key` with format `PEM` and its file occurrence. The underlying key algorithm is unknown, so the output omits its `algorithmRef` and key-algorithm dependency. [Encrypted-key fixture](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/testdata/encrypted_key/dir/pbes2.pem)
-- [ ] Mapper tests also pass explicit `DER` and `OpenSSH` encodings and verify their serialized values. Both the known- and unknown-algorithm reports validate against CycloneDX 1.6.
+- [x] For an ML-KEM-768 public key, `algorithmRef` and the key's dependency resolve to the same algorithm component with parameter set `768`. [ML-KEM fixture](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/testdata/pqc_key/dir/mlkem768_public.pem)
+- [x] When the caller supplies the same DER-encoded `SubjectPublicKeyInfo` bytes from PEM and DER inputs, both public keys report format `DER` and the same Base64 value.
+- [x] An encrypted private key with an unknown key algorithm retains its supplied format and occurrence. It omits `value`, `algorithmRef` and the key-algorithm dependency. [Encrypted-key fixture](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/testdata/encrypted_key/dir/pbes2.pem)
+- [x] Metadata-only keys preserve supplied formats such as `PEM`, `DER` and `OpenSSH` and omit `value`. The output tests validate known- and unknown-algorithm reports against CycloneDX 1.6.
 
 <a name="x509-certificates"></a>
 
