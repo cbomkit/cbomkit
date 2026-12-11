@@ -41,17 +41,17 @@ Callers can supply a key's type, occurrence and format even when the algorithm i
 
 ## Emit X.509 certificates with resolvable public-key and signature references
 
-An X.509 certificate contains the subject's public key and identifies the algorithm the issuer used to sign it. The existing mapper can represent the key and algorithms, but has no certificate node to connect them. The CLI currently omits the certificate and its embedded key. [Theia certificate mapping](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/provider/cyclonedx/mapper/certificate.go)
+Implemented in [sonar-cryptography PR #646](https://github.com/cbomkit/sonar-cryptography/pull/646), which closed [issue #645](https://github.com/cbomkit/sonar-cryptography/issues/645).
 
 **Scope**
 
-Accept decoded certificate fields and references to mapper nodes for the subject public key and signature algorithm. Emit a CycloneDX 1.6 certificate asset with subject, issuer, validity interval and encoding. Resolve both references inside the output module, where component identifiers are assigned. Path-only evidence is needed for the DER case.
+Callers can supply decoded certificate metadata and mapper nodes for the subject's public key and the issuer's signature algorithm. The CycloneDX output module resolves each relationship to the emitted component's `bom-ref`.
 
 **Acceptance criteria**
 
-- [ ] For Theia's CA certificate, `certificateProperties` contains the decoded subject and issuer names, the validity interval from `2015-09-14T08:50:19Z` to `2025-09-11T08:50:19Z`, and format `PEM`. [Certificate fixture](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/testdata/certificate/dir/cert.pem)
-- [ ] `subjectPublicKeyRef` resolves to a public-key component associated with RSA. `signatureAlgorithmRef` resolves to the SHA-256 with RSA signature algorithm and preserves its OID, `1.2.840.113549.1.1.11`.
-- [ ] The DER encoding of the same certificate produces the same certificate facts and resolved relationships, with format `DER` and a path-only occurrence. Validate both reports against CycloneDX 1.6 and compare their relationships by following the generated references.
+- [x] PEM and DER encodings of the same certificate preserve the decoded subject, issuer and validity interval. Each report records its input encoding in `certificateFormat`.
+- [x] For an EC subject key in a certificate signed with SHA-256 with RSA, `subjectPublicKeyRef` resolves to the public key and its algorithm remains ECDSA. `signatureAlgorithmRef` resolves to the issuer's signature algorithm with OID `1.2.840.113549.1.1.11`.
+- [x] The upstream tests validate both reports against CycloneDX 1.6, follow the references in each report and verify that a path-only DER occurrence contains just `location`.
 
 <a name="credential-findings"></a>
 
