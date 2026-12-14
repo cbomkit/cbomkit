@@ -25,8 +25,8 @@ sealed interface DecodedMaterial {
      *
      * @param keyType the key type a legacy PEM label names, e.g. {@code RSA}, or {@code null}
      */
-    // TODO(sonar-cryptography) Report the envelope's cipher and KDF as securedBy (cbomkit-cli#2).
-    //  The key node has no field for the algorithms that protect it.
+    // TODO(sonar-cryptography) Report the envelope's cipher and KDF as securedBy once the key node
+    //  can carry them (cbomkit/sonar-cryptography#690, cbomkit-cli#2).
     record EncryptedPrivateKey(@Nonnull String format, @Nullable String keyType)
             implements DecodedMaterial {}
 
