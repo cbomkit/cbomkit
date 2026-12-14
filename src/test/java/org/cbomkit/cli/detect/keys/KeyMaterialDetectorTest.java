@@ -139,6 +139,7 @@ class KeyMaterialDetectorTest {
 
     private static byte[] resource(String name) throws Exception {
         try (var input = KeyMaterialDetectorTest.class.getResourceAsStream("/fixtures/" + name)) {
+            assertNotNull(input, "Missing test fixture: " + name);
             return input.readAllBytes();
         }
     }

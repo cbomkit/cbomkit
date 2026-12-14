@@ -33,7 +33,8 @@ public final class OpenSslConfigDetector implements Detector {
         List<Setting> settings = new ArrayList<>();
         List<INode> assets = new ArrayList<>();
         for (Setting setting : OpenSslConfigParser.settings(file.lines())) {
-            if (!findings.claimed(setting.line())) {
+            Integer line = setting.line();
+            if (line != null && !findings.claimed(line)) {
                 settings.add(setting);
                 assets.addAll(
                         TlsSettingResolver.resolve(setting, setting.locationIn(file.path())));

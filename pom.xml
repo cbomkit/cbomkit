@@ -9,10 +9,15 @@
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <sonar-cryptography.version>2.0.0-SNAPSHOT</sonar-cryptography.version>
+        <bouncycastle.version>1.87</bouncycastle.version>
         <secretsifter.version>1.0.0</secretsifter.version>
+        <secretsifter.addon>${project.build.directory}/upstream/secretsifter-${secretsifter.version}.zap</secretsifter.addon>
+        <secretsifter.engine>${project.build.directory}/upstream/secretsifter-engine-${secretsifter.version}.jar</secretsifter.engine>
+        <secretsifter.includes>com/secretscanner/**,rules/**</secretsifter.includes>
         <secretsifter.sha256>cbf88a571a568e381a5f54bfff9a01f3d83471f29232235079bd394ba1efe98f</secretsifter.sha256>
         <!-- cbomkit-theia v1.3.0 acceptance fixtures -->
         <theia.revision>387eaa419b7c810c34677c7e7ea2f0ae5623eb25</theia.revision>
+        <theia.archive>${project.build.directory}/upstream/theia-${theia.revision}.zip</theia.archive>
         <theia.sha256>9a88db8b5514d60cbc4177e81f74d125660dded6479df6bd9d3c3e02216118d5</theia.sha256>
     </properties>
     <repositories>
@@ -25,6 +30,15 @@
             <url>https://maven.pkg.github.com/cbomkit/sonar-cryptography</url>
         </repository>
     </repositories>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>33.8.0-jre</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <dependencies>
         <dependency>
             <groupId>jakarta.annotation</groupId>
@@ -57,10 +71,16 @@
             <artifactId>oras-java-sdk</artifactId>
             <version>0.10.0</version>
         </dependency>
+        <!-- Keep the provider used by ORAS and the source scanner aligned with PKIX. -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcpkix-jdk18on</artifactId>
-            <version>1.86</version>
+            <version>${bouncycastle.version}</version>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
@@ -75,6 +95,23 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+    <profiles>
+        <!-- IntelliJ indexes dependency JARs, but not the classes unpacked into target/classes. -->
+        <profile>
+            <id>intellij-secretsifter</id>
+            <activation>
+                <property><name>idea.maven.embedder.version</name></property>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>org.cbomkit.thirdparty</groupId>
+                    <artifactId>secretsifter-engine</artifactId>
+                    <version>${secretsifter.version}</version>
+                    <scope>provided</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
     <build>
         <finalName>cbomkit</finalName>
         <plugins>
@@ -94,18 +131,21 @@
                         <goals><goal>run</goal></goals>
                         <configuration>
                             <target>
-                                <property name="addon" location="${project.build.directory}/upstream/secretsifter-${secretsifter.version}.zap"/>
                                 <mkdir dir="${project.build.directory}/upstream"/>
                                 <get src="https://github.com/OWASP/SecretSifter/releases/download/zap-v${secretsifter.version}/zap-secretsifter-alpha-${secretsifter.version}.zap"
-                                     dest="${addon}" skipexisting="true"/>
-                                <checksum file="${addon}" algorithm="SHA-256" property="${secretsifter.sha256}" verifyproperty="addon.verified"/>
+                                     dest="${secretsifter.addon}" skipexisting="true"/>
                                 <fail message="SecretSifter checksum mismatch. Run mvn clean to fetch the add-on again.">
-                                    <condition><isfalse value="${addon.verified}"/></condition>
+                                    <condition><not>
+                                        <checksum file="${secretsifter.addon}" algorithm="SHA-256" property="${secretsifter.sha256}"/>
+                                    </not></condition>
                                 </fail>
                                 <!-- The add-on also bundles Gson and SnakeYAML, which the library supplies. -->
-                                <unzip src="${addon}" dest="${project.build.outputDirectory}">
-                                    <patternset includes="com/secretscanner/**,rules/**"/>
+                                <unzip src="${secretsifter.addon}" dest="${project.build.outputDirectory}">
+                                    <patternset includes="${secretsifter.includes}"/>
                                 </unzip>
+                                <jar destfile="${secretsifter.engine}">
+                                    <zipfileset src="${secretsifter.addon}" includes="${secretsifter.includes}"/>
+                                </jar>
                             </target>
                         </configuration>
                     </execution>
@@ -115,19 +155,37 @@
                         <goals><goal>run</goal></goals>
                         <configuration>
                             <target>
-                                <property name="fixtures.archive" location="${project.build.directory}/upstream/theia-${theia.revision}.zip"/>
                                 <mkdir dir="${project.build.directory}/upstream"/>
                                 <get src="https://codeload.github.com/cbomkit/cbomkit-theia/zip/${theia.revision}"
-                                     dest="${fixtures.archive}" skipexisting="true"/>
-                                <checksum file="${fixtures.archive}" algorithm="SHA-256" property="${theia.sha256}" verifyproperty="fixtures.verified"/>
+                                     dest="${theia.archive}" skipexisting="true"/>
                                 <fail message="Theia fixture checksum mismatch. Run mvn clean to fetch the archive again.">
-                                    <condition><isfalse value="${fixtures.verified}"/></condition>
+                                    <condition><not>
+                                        <checksum file="${theia.archive}" algorithm="SHA-256" property="${theia.sha256}"/>
+                                    </not></condition>
                                 </fail>
-                                <unzip src="${fixtures.archive}" dest="${project.build.directory}/theia-fixtures">
+                                <unzip src="${theia.archive}" dest="${project.build.directory}/theia-fixtures">
                                     <patternset includesfile="src/test/fixtures/theia-files.txt"/>
                                     <regexpmapper from="^[^/]+/testdata/([^/]+)/dir/(.+)$" to="\1/\2"/>
                                 </unzip>
                             </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-install-plugin</artifactId>
+                <version>3.1.4</version>
+                <executions>
+                    <execution>
+                        <id>secretsifter</id>
+                        <goals><goal>install-file</goal></goals>
+                        <configuration>
+                            <file>${secretsifter.engine}</file>
+                            <groupId>org.cbomkit.thirdparty</groupId>
+                            <artifactId>secretsifter-engine</artifactId>
+                            <version>${secretsifter.version}</version>
+                            <packaging>jar</packaging>
                         </configuration>
                     </execution>
                 </executions>
@@ -153,7 +211,17 @@
                 </configuration>
                 <executions>
                     <execution>
+                        <id>stage-cli</id><phase>package</phase><goals><goal>single</goal></goals>
+                        <configuration>
+                            <formats><format>dir</format></formats>
+                            <attach>false</attach>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>package-cli</id><phase>package</phase><goals><goal>single</goal></goals>
+                        <configuration>
+                            <formats><format>tar.gz</format></formats>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

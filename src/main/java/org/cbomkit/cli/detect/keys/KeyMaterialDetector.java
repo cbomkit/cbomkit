@@ -11,6 +11,7 @@ import org.cbomkit.cli.files.FileContent;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /** Reports keys and certificates in PEM, OpenSSH and binary DER files. */
@@ -32,8 +33,10 @@ public final class KeyMaterialDetector implements Detector {
         for (EncodedObject object : EncodedObjects.inText(file)) {
             List<INode> nodes = decode(object);
             if (!nodes.isEmpty()) {
+                int firstLine =
+                        Objects.requireNonNull(object.location().lineNumber(), "Missing text location");
                 nodes.forEach(findings::add);
-                findings.claim(object.location().lineNumber(), object.lastLine());
+                findings.claim(firstLine, object.lastLine());
             }
         }
     }

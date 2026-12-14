@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 class SecretSifterIT {
@@ -87,7 +88,8 @@ class SecretSifterIT {
                         .anyMatch(
                                 c ->
                                         c.asString().equals("Secret in JSON Value")
-                                                && c.getDetectionContext().lineNumber() == 3),
+                                                && Objects.equals(
+                                                        c.getDetectionContext().lineNumber(), 3)),
                 findings::toString);
         for (Credential finding : findings) {
             assertFalse(finding.asString().contains(token));

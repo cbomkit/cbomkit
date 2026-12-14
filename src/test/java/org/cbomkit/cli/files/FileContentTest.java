@@ -23,12 +23,12 @@ class FileContentTest {
     void nulBytesAndInvalidUtf8AreBinary() {
         assertTrue(FileContent.ofBytes("a", new byte[] {'a', 0, 'b'}).text().isEmpty());
         assertTrue(
-                FileContent.ofBytes("a", "caf\u00e9".getBytes(StandardCharsets.ISO_8859_1))
+                FileContent.ofBytes("a", "café".getBytes(StandardCharsets.ISO_8859_1))
                         .text()
                         .isEmpty());
         assertEquals(
-                "caf\u00e9",
-                FileContent.ofBytes("a", "caf\u00e9".getBytes(StandardCharsets.UTF_8))
+                "café",
+                FileContent.ofBytes("a", "café".getBytes(StandardCharsets.UTF_8))
                         .text()
                         .orElseThrow());
     }

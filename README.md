@@ -6,6 +6,8 @@ A standalone Java 21 proof of concept for creating a CycloneDX 1.6 JSON cryptogr
 
 Use Maven 3.9 or newer with JDK 21. Check `mvn -version` to see which Java installation Maven uses. The CLI currently builds against an unreleased `com.ibm:sonar-cryptography-lib:2.0.0-SNAPSHOT` from your local Maven repository. Install it from a checkout of `cbomkit/sonar-cryptography` at `main` with `mvn -Psonar-cryptography-lib -pl sonar-cryptography-lib -am -DskipTests install`. Switch `sonar-cryptography.version` in `pom.xml` to the release that includes PRs #633, #644, #646, #663, #674 and #676 once it is published to GitHub Packages. That registry needs a Maven server with the ID `github` and package-read credentials. [GitHub Packages Maven setup](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) · [Upstream build workflow](https://github.com/cbomkit/sonar-cryptography/blob/main/.github/workflows/maven-publish.yml)
 
+For IntelliJ IDEA, run `mvn generate-resources install:install-file@secretsifter` once per SecretSifter version, then reload the Maven project. This installs the verified engine and rules in your local Maven repository so IntelliJ can resolve `com.secretscanner`.
+
 From the root of this repository, build and add the packaged launcher to your shell's path.
 
 ```sh

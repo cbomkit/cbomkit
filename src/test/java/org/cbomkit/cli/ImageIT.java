@@ -23,6 +23,11 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -81,7 +86,8 @@ class ImageIT {
         String container = docker("run", "--rm", "-d", "-p", "127.0.0.1::5000", "registry:3.0.0");
         try {
             String address = docker("port", container, "5000/tcp");
-            waitForRegistry(address);
+            URI endpoint = new URI("http", address, "/", null, null);
+            waitForRegistry(endpoint);
             Registry registry = Registry.builder().insecure().withTransportLocked(true).build();
             ContainerRef remote = ContainerRef.parse(address + "/fixtures/overlay:v1");
             LayoutRef source = LayoutRef.of(layout).withTag("v1");
@@ -96,7 +102,7 @@ class ImageIT {
                     scan(
                             temp,
                             "image",
-                            "http://" + address + "/fixtures/overlay:v1",
+                            endpoint.resolve("/fixtures/overlay:v1").toString(),
                             "registry.json");
             assertEquivalent(directory, pulled);
         } finally {
@@ -104,23 +110,20 @@ class ImageIT {
         }
     }
 
-    private static void waitForRegistry(@Nonnull String address) throws Exception {
-        var request =
-                java.net.http.HttpRequest.newBuilder(
-                                java.net.URI.create("http://" + address + "/v2/"))
-                        .build();
-        var client = java.net.http.HttpClient.newHttpClient();
-        for (int attempt = 0; attempt < 50; attempt++) {
-            try {
-                if (client.send(request, java.net.http.HttpResponse.BodyHandlers.discarding())
-                                .statusCode()
-                        == 200) {
-                    return;
+    private static void waitForRegistry(@Nonnull URI endpoint) throws InterruptedException {
+        var request = HttpRequest.newBuilder(endpoint.resolve("/v2/")).build();
+        try (var client = HttpClient.newHttpClient()) {
+            for (int attempt = 0; attempt < 50; attempt++) {
+                try {
+                    if (client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+                            == 200) {
+                        return;
+                    }
+                } catch (IOException starting) {
+                    // A bound Docker port can precede registry readiness.
                 }
-            } catch (java.io.IOException starting) {
-                // A bound Docker port can precede registry readiness.
+                Thread.sleep(100);
             }
-            Thread.sleep(100);
         }
         fail("Disposable registry did not become ready");
     }

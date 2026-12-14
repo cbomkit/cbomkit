@@ -58,7 +58,7 @@ class ImageReferenceTest {
     }
 
     @Test
-    void rejectsUnsupportedDigestsAndIndexCycles() throws Exception {
+    void rejectsUnsupportedDigestsAndIndexCycles() {
         assertThrows(IOException.class, () -> ManifestSelector.digest("md5:abc"));
         assertThrows(IOException.class, () -> ManifestSelector.digest(null));
         String digest = "sha256:" + "b".repeat(64);

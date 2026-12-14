@@ -10,9 +10,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** What an image target names: a local OCI layout or a registry image. */
 sealed interface ImageReference {
+    @Nonnull Pattern REGISTRY_SCHEME = Pattern.compile("^(https?)://");
+
     /**
      * An OCI layout directory.
      *
@@ -30,25 +34,28 @@ sealed interface ImageReference {
 
     @Nonnull
     static ImageReference parse(@Nonnull String target) throws IOException {
-        // A directory, optionally qualified by tag or digest, names an on-disk OCI layout.
-        if (!target.startsWith("http://") && !target.startsWith("https://")) {
-            try {
-                if (Files.isDirectory(Path.of(target))) {
-                    return new Layout(Path.of(target), null);
-                }
-                LayoutRef local = LayoutRef.parse(target);
-                if (Files.isDirectory(local.getFolder())) {
-                    return new Layout(local.getFolder(), local.getTag());
-                }
-            } catch (InvalidPathException ignored) {
-                // A registry with a port can be an invalid host filesystem path.
-            }
-            if (target.startsWith("/") || target.startsWith("./") || target.startsWith("../")) {
-                throw new IOException("OCI layout directory does not exist: " + target);
-            }
+        Matcher scheme = REGISTRY_SCHEME.matcher(target);
+        if (scheme.find()) {
+            return new Remote(
+                    ContainerRef.parse(target.substring(scheme.end())), scheme.group(1).equals("http"));
         }
-        return new Remote(
-                ContainerRef.parse(target.replaceFirst("^https?://", "")),
-                target.startsWith("http://"));
+
+        // A directory, optionally qualified by tag or digest, names an on-disk OCI layout.
+        try {
+            Path folder = Path.of(target);
+            if (Files.isDirectory(folder)) {
+                return new Layout(folder, null);
+            }
+            LayoutRef local = LayoutRef.parse(target);
+            if (Files.isDirectory(local.getFolder())) {
+                return new Layout(local.getFolder(), local.getTag());
+            }
+        } catch (InvalidPathException ignored) {
+            // A registry with a port can be an invalid host filesystem path.
+        }
+        if (target.startsWith("/") || target.startsWith("./") || target.startsWith("../")) {
+            throw new IOException("OCI layout directory does not exist: " + target);
+        }
+        return new Remote(ContainerRef.parse(target), false);
     }
 }

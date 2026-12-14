@@ -33,7 +33,7 @@ final class OpenSslConfigParser {
                     Map.entry("capath", "CApath"),
                     Map.entry("default_md", "default_md"));
 
-    @Nonnull private static final Pattern SECTION = Pattern.compile("\\[\\s*([^\\]]+?)\\s*]");
+    @Nonnull private static final Pattern SECTION = Pattern.compile("\\[\\s*([^]]+?)\\s*]");
 
     @Nonnull
     private static final Pattern DIRECTIVE = Pattern.compile("([A-Za-z0-9_.;$]+)\\s*=\\s*(.*?)\\s*");

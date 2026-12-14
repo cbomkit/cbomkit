@@ -74,9 +74,9 @@ final class MaterialDecoder {
                 case PEMKeyPair pair -> List.of(new DecodedPrivateKey(pair.getPrivateKeyInfo(), "PEM"));
                 case PrivateKeyInfo info -> List.of(new DecodedPrivateKey(info, "PEM"));
                 case SubjectPublicKeyInfo info -> List.of(new DecodedPublicKey(info));
-                case PKCS8EncryptedPrivateKeyInfo encrypted ->
+                case PKCS8EncryptedPrivateKeyInfo ignored ->
                         List.of(new EncryptedPrivateKey("PEM", null));
-                case PEMEncryptedKeyPair encrypted ->
+                case PEMEncryptedKeyPair ignored ->
                         List.of(new EncryptedPrivateKey("PEM", legacyKeyType(label)));
                 case null, default -> List.of();
             };
