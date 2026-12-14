@@ -7,6 +7,8 @@ import com.github.luben.zstd.ZstdInputStream;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.cbomkit.cli.files.FileTree;
+import org.cbomkit.cli.files.ScanFile;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,7 +23,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.zip.GZIPInputStream;
 
-final class LayerFilesystem implements AutoCloseable {
+final class LayerFilesystem implements FileTree, AutoCloseable {
     private enum Kind {
         FILE,
         DIRECTORY,
@@ -207,15 +209,12 @@ final class LayerFilesystem implements AutoCloseable {
         }
     }
 
-    @FunctionalInterface
-    interface FileVisitor {
-        void visit(@Nonnull String location, @Nonnull Path contents) throws IOException;
-    }
-
-    void forEachFile(@Nonnull FileVisitor visitor) throws IOException {
+    /** Visits the regular files that survive every layer, by their path in the image. */
+    @Override
+    public void forEach(@Nonnull Visitor visitor) throws IOException {
         for (Entry entry : visible.values()) {
             if (entry.body != null) {
-                visitor.visit(entry.name, entry.body);
+                visitor.visit(new ScanFile(entry.name, entry.body));
             }
         }
     }

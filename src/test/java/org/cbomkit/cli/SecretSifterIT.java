@@ -5,19 +5,39 @@ import static org.junit.jupiter.api.Assertions.*;
 import jakarta.annotation.Nonnull;
 
 import com.ibm.mapper.model.Credential;
+import com.ibm.mapper.model.INode;
 
-import org.cbomkit.cli.scan.filesystem.detector.CredentialDetector;
+import org.cbomkit.cli.detect.Findings;
+import org.cbomkit.cli.detect.credentials.CredentialDetector;
+import org.cbomkit.cli.files.FileContent;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
 class SecretSifterIT {
     @Nonnull private static final Path SECRETS = PackagedCliIT.FILE_FIXTURES.resolve("secrets");
+
+    @Nonnull
+    private static List<Credential> credentials(@Nonnull String path, @Nonnull String text) {
+        return credentials(path, text, new Findings());
+    }
+
+    @Nonnull
+    private static List<Credential> credentials(
+            @Nonnull String path, @Nonnull String text, @Nonnull Findings findings) {
+        new CredentialDetector().detect(FileContent.ofText(path, text), findings);
+        List<Credential> credentials = new ArrayList<>();
+        for (INode node : findings.nodes()) {
+            if (node instanceof Credential credential) {
+                credentials.add(credential);
+            }
+        }
+        return credentials;
+    }
 
     @Test
     void pinnedEngineRetainsSevenFileCoverageBaseline() throws Exception {
@@ -31,8 +51,7 @@ class SecretSifterIT {
                         SECRETS.relativize(file)
                                 .toString()
                                 .replace(file.getFileSystem().getSeparator(), "/");
-                for (Credential hit :
-                        CredentialDetector.scan(path, Files.readString(file), new BitSet())) {
+                for (Credential hit : credentials(path, Files.readString(file))) {
                     hits.add(
                             path + ":" + hit.getDetectionContext().lineNumber() + " " + hit.asString());
                 }
@@ -62,7 +81,7 @@ class SecretSifterIT {
                 "{\n  \"" + token + "\": {\n    \"access_token\": \"" + token + "\"\n  }\n}\n";
 
         // The type comes from the rule table, never from the field name in the document.
-        var findings = CredentialDetector.scan("settings.json", document, new BitSet());
+        var findings = credentials("settings.json", document);
         assertTrue(
                 findings.stream()
                         .anyMatch(
@@ -78,11 +97,9 @@ class SecretSifterIT {
     @Test
     void decodedKeyLinesAreNotReportedAgain() throws Exception {
         // The key detector owns lines 1 through 39 of the OpenSSH private key.
-        BitSet key = new BitSet();
-        key.set(1, 40);
-        var hits =
-                CredentialDetector.scan(
-                        "rsa/ssh_rsa", Files.readString(SECRETS.resolve("rsa/ssh_rsa")), key);
-        assertEquals(List.of(), hits);
+        Findings claimed = new Findings();
+        claimed.claim(1, 39);
+        String key = Files.readString(SECRETS.resolve("rsa/ssh_rsa"));
+        assertEquals(List.of(), credentials("rsa/ssh_rsa", key, claimed));
     }
 }

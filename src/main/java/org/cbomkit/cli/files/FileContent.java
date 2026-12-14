@@ -1,0 +1,156 @@
+package org.cbomkit.cli.files;
+
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+
+import com.ibm.mapper.utils.DetectionLocation;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The contents of one scanned file, read once and classified as binary or UTF-8 text.
+ *
+ * <p>Evidence from a text file records the path and, when known, the line. Evidence from a binary
+ * file records only the path, because a binary file has no source coordinates.
+ */
+public final class FileContent {
+    // Larger files are rarely configuration or key material and would dominate scan time.
+    private static final long MAX_SIZE = 4L * 1024 * 1024;
+
+    // A NUL byte this early marks a binary file. Text detectors never see such a file.
+    private static final int BINARY_PROBE = 8192;
+
+    @Nonnull private final String path;
+    @Nonnull private final byte[] bytes;
+    @Nullable private final String text;
+    @Nullable private int[] lineStarts;
+
+    private FileContent(@Nonnull String path, @Nonnull byte[] bytes, @Nullable String text) {
+        this.path = path;
+        this.bytes = bytes;
+        this.text = text;
+    }
+
+    /** Reads a file that a detector can analyze, or nothing for empty and oversized files. */
+    @Nonnull
+    public static Optional<FileContent> read(@Nonnull ScanFile file) throws IOException {
+        long size = Files.size(file.contents());
+        if (size == 0 || size > MAX_SIZE) {
+            return Optional.empty();
+        }
+        byte[] bytes;
+        try (InputStream input = Files.newInputStream(file.contents())) {
+            bytes = input.readAllBytes();
+        }
+        return Optional.of(new FileContent(file.path(), bytes, decode(bytes)));
+    }
+
+    @Nonnull
+    public static FileContent ofText(@Nonnull String path, @Nonnull String text) {
+        return new FileContent(path, text.getBytes(StandardCharsets.UTF_8), text);
+    }
+
+    @Nonnull
+    public static FileContent ofBytes(@Nonnull String path, @Nonnull byte[] bytes) {
+        return new FileContent(path, bytes.clone(), decode(bytes));
+    }
+
+    @Nullable
+    private static String decode(@Nonnull byte[] bytes) {
+        for (int i = 0; i < Math.min(bytes.length, BINARY_PROBE); i++) {
+            if (bytes[i] == 0) {
+                return null;
+            }
+        }
+        try {
+            String text =
+                    StandardCharsets.UTF_8
+                            .newDecoder()
+                            .decode(ByteBuffer.wrap(bytes))
+                            .toString();
+            return text.indexOf('\0') >= 0 ? null : text;
+        } catch (CharacterCodingException binary) {
+            return null;
+        }
+    }
+
+    /** The slash-separated path from the scan root. */
+    @Nonnull
+    public String path() {
+        return path;
+    }
+
+    @Nonnull
+    public byte[] bytes() {
+        return bytes;
+    }
+
+    /** The decoded text, or nothing for a binary file. */
+    @Nonnull
+    public Optional<String> text() {
+        return Optional.ofNullable(text);
+    }
+
+    /** The file name in lower case, for detectors that select files by name. */
+    @Nonnull
+    public String lowerCaseName() {
+        return path.substring(path.lastIndexOf('/') + 1).toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Evidence for the whole file. */
+    @Nonnull
+    public DetectionLocation location() {
+        return new DetectionLocation(path);
+    }
+
+    /** Evidence at the start of a one-based line. */
+    @Nonnull
+    public DetectionLocation location(int line) {
+        return new DetectionLocation(path, line, 0);
+    }
+
+    /** The lines of the text, without their terminators. */
+    @Nonnull
+    public List<String> lines() {
+        return text == null ? List.of() : text.lines().toList();
+    }
+
+    /** The one-based line that contains a character offset of the text. */
+    public int lineAt(int offset) {
+        int[] starts = lineStarts();
+        int low = 0;
+        int high = starts.length - 1;
+        while (low < high) {
+            int middle = (low + high + 1) >>> 1;
+            if (starts[middle] <= offset) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return low + 1;
+    }
+
+    @Nonnull
+    private int[] lineStarts() {
+        if (lineStarts == null) {
+            List<Integer> starts = new ArrayList<>(List.of(0));
+            String content = text == null ? "" : text;
+            for (int i = 0; i < content.length(); i++) {
+                if (content.charAt(i) == '\n') {
+                    starts.add(i + 1);
+                }
+            }
+            lineStarts = starts.stream().mapToInt(Integer::intValue).toArray();
+        }
+        return lineStarts;
+    }
+}

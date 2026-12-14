@@ -25,8 +25,8 @@ A successful scan replaces any previous report at the specified path. An empty t
 
 ## What the commands inspect
 
-- `scan code` analyzes Java, Python, and C# source in one local checkout. It groups files under the nearest module recognized by the upstream indexers and includes loose sources. All three analyzers send their findings to one collector, so an asset found in several languages is one component with every occurrence. Evidence paths are relative to the checkout. The command can scan unbuilt Java sources. Available bytecode and dependency jars in the checkout can improve Java type resolution. [Source scanner](https://github.com/cbomkit/sonar-cryptography/tree/main/sonar-cryptography-lib)
-- `scan dir` reports X.509 certificates and public and private keys in PEM, OpenSSH and binary DER files. A text finding records the path and opening line. A binary DER finding records only the path. Each key links to its algorithm, and each certificate links to its subject key and its issuer's signature algorithm. Public keys carry their DER `SubjectPublicKeyInfo` as the value. An encrypted private key keeps its format and occurrence but not a guessed algorithm. Algorithms, parameter sets and recognized EC curves use the same Sonar mapper model as source scans.
+- `scan code` analyzes Java, Python, and C# code in one local checkout. It groups files under the nearest module recognized by the upstream indexers and includes loose files. All three analyzers send their findings to one collector, so an asset found in several languages is one component with every occurrence. Evidence paths are relative to the checkout. The command can scan unbuilt Java code. Available bytecode and dependency jars in the checkout can improve Java type resolution. [Upstream analyzers](https://github.com/cbomkit/sonar-cryptography/tree/main/sonar-cryptography-lib)
+- `scan dir` reports X.509 certificates and public and private keys in PEM, OpenSSH and binary DER files. A text finding records the path and opening line. A binary DER finding records only the path. Each key links to its algorithm, and each certificate links to its subject key and its issuer's signature algorithm. Public keys carry their DER `SubjectPublicKeyInfo` as the value. An encrypted private key keeps its format and occurrence but not a guessed algorithm. Algorithms, parameter sets and recognized EC curves use the same Sonar mapper model as code scans.
 - `scan dir` also reports SecretSifter credential matches by credential type and line, without the matched value. It also reports the TLS and digest settings of OpenSSL configuration files, each in its section, together with the protocols, cipher suites, groups and digests they resolve to.
 - `scan image` resolves a registry tag, digest, or local OCI layout with ORAS Java. For a layout with several named images you can use `./layout:tag` or `./layout@sha256:…`. A platform index defaults to its sole entry or the unique Linux entry for the host CPU. Registry scans first try an anonymous pull. If the registry requires authentication, hides the image, or limits anonymous pulls, the CLI retries with ORAS's configured credentials. Public images such as `nginx` can be scanned without a Docker login. An explicit `http://` reference stays anonymous. [ORAS Java](https://github.com/oras-project/oras-java)
 
@@ -36,17 +36,24 @@ Expressions such as `CipherString = DEFAULT` and hybrid groups such as `X25519ML
 
 ## Code layout
 
-The Java packages live under `src/main/java/org/cbomkit/cli/`.
+The Java packages live under `src/main/java/org/cbomkit/cli/`. A scan obtains a tree of files, runs the file detectors over each file in a fixed order and collects one CycloneDX report. Code scans pass the same tree to the upstream language analyzers instead.
 
 | Package | Responsibility |
 | --- | --- |
 | `command` | Picocli scan commands, target arguments, and the shared output option |
 | `scan` | Scanner plugin interface and scan request |
-| `scan.source` | Source indexing and multi-language scan orchestration |
-| `scan.filesystem` | Directory traversal and the shared file scanner |
-| `scan.filesystem.detector` | Conversion of keys, certificates, credentials, and OpenSSL settings into Sonar mapper nodes |
-| `scan.image` | Registry and OCI layout resolution, layer application, and iteration over surviving paths |
+| `scan.code` | Language table and one-walk module assignment for the upstream analyzers |
+| `scan.directory` | Directory scanner |
+| `scan.image` | Image references, manifest selection, layer application, and the final filesystem |
+| `files` | File trees, path filters, and file content read once and classified as text or binary |
+| `detect` | Detector interface, per-file findings and claimed lines, and the analyzer that runs the detectors |
+| `detect.keys` | Locating, decoding, and mapping keys and certificates |
+| `detect.credentials` | SecretSifter adapter, match line recovery, and credential reporting |
+| `detect.config` | OpenSSL configuration parsing and TLS setting resolution |
+| `detect.mapping` | Algorithm identifier mapping shared by the detectors |
 | `output` | Atomic publication of the final CycloneDX 1.6 JSON report |
+
+Each detector claims the lines of every finding it reports. A later detector leaves claimed lines alone, so a decoded key block is not reported again as a credential, and a credential is never copied into a configuration setting. Code that belongs in `sonar-cryptography` is marked `TODO(sonar-cryptography)`.
 
 ## Adding a scanner
 
@@ -70,6 +77,6 @@ A directory scan reports a decoded key such as `rsa/ssh_rsa` as a key rather tha
 
 ## Verification
 
-`mvn verify` runs the packaged CLI against a multi-module, three-language checkout, Theia fixtures, and a two-layer OCI image. It validates each generated report against the CycloneDX 1.6 schema and checks the key, certificate and configuration relationships, source locations, path-only DER evidence, and omission of credential values.
+`mvn test` runs the unit tests for the file, detector, configuration, and image-reference classes without the packaged CLI. `mvn verify` also runs the packaged CLI against a multi-module, three-language checkout, Theia fixtures, and a two-layer OCI image. It validates each generated report against the CycloneDX 1.6 schema and checks the key, certificate and configuration relationships, evidence locations, path-only DER evidence, and omission of credential values.
 
 With Docker running, use `mvn clean verify -DregistryIT=true` to include a disposable `registry:3.0.0` on a loopback port. The test copies the fixture image, verifies its manifest digest, and compares directory, layout, and registry reports by findings and resolved relationships. It removes the container when the test finishes.

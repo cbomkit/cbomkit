@@ -1,0 +1,64 @@
+package org.cbomkit.cli.detect.config;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.ibm.mapper.model.CipherSuite;
+import com.ibm.mapper.model.Configuration.Setting;
+import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.collections.CipherSuiteCollection;
+import com.ibm.mapper.model.protocol.TLS;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+class TlsSettingResolverTest {
+    private static List<INode> resolve(String key, String value) {
+        Setting setting = new Setting(List.of("sect"), key, value, 1);
+        return TlsSettingResolver.resolve(setting, setting.locationIn("openssl.cnf"));
+    }
+
+    private static List<String> suites(INode protocol) {
+        return ((CipherSuiteCollection) protocol.getChildren().get(CipherSuiteCollection.class))
+                .getCollection().stream()
+                .map(CipherSuite::asString)
+                .toList();
+    }
+
+    @Test
+    void protocolBoundsNameTheirVersion() {
+        assertEquals("TLSv1.2", resolve("MinProtocol", "TLSv1.2").getFirst().asString());
+        assertEquals("TLSv1.0", resolve("MinProtocol", "TLSv1").getFirst().asString());
+        assertEquals(List.of(), resolve("MaxProtocol", "None"));
+    }
+
+    @Test
+    void cipherListsResolveNamedSuitesOnly() {
+        List<INode> tls = resolve("CipherString", "ECDHE-ECDSA-AES256-GCM-SHA384:!aNULL:DEFAULT");
+        assertEquals("TLS", tls.getFirst().asString());
+        assertEquals(List.of("TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"), suites(tls.getFirst()));
+        assertEquals(List.of(), resolve("CipherString", "DEFAULT@SECLEVEL=2"));
+    }
+
+    @Test
+    void tls13SuitesBelongToTls13() {
+        List<INode> tls = resolve("Ciphersuites", "TLS_AES_128_GCM_SHA256");
+        assertEquals("TLSv1.3", tls.getFirst().asString());
+        assertInstanceOf(TLS.class, tls.getFirst());
+    }
+
+    @Test
+    void groupsMapToKeyAgreementsAndSkipHybrids() {
+        assertEquals(
+                List.of("x25519", "ECDH-secp256r1", "ECDH-secp384r1"),
+                resolve("Groups", "X25519MLKEM768:X25519:P-256:?secp384r1").stream()
+                        .map(INode::asString)
+                        .toList());
+    }
+
+    @Test
+    void defaultDigestMapsThroughTheOpenSslMapper() {
+        assertEquals("SHA-256", resolve("default_md", "sha256").getFirst().asString());
+        assertEquals(List.of(), resolve("default_md", "default"));
+    }
+}
