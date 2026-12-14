@@ -73,9 +73,9 @@ final class MaterialMapper {
             @Nonnull String format,
             @Nonnull DetectionLocation location)
             throws IOException {
-        // TODO(sonar-cryptography) Identify certificates by fingerprint in the output module. A
-        //  certificate's identity is a random UUID, so the same certificate in two files is
-        //  reported as two components.
+        // TODO(sonar-cryptography) Supply the certificate's fingerprint as its identity once the
+        //  output module merges certificates by it (cbomkit/sonar-cryptography#693). Until then the
+        //  same certificate in two files is reported as two components.
         // The subject key and the issuer's signature algorithm can belong to different families.
         return new Certificate(
                 location,

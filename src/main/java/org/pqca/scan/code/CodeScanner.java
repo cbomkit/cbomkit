@@ -56,9 +56,9 @@ public final class CodeScanner implements ScannerPlugin {
     public Bom scan(@Nonnull ScanRequest request) throws Exception {
         Path root = request.targetDirectory();
 
-        // TODO(sonar-cryptography) Make evidence paths relative to the scanned project. The engine
-        //  relativizes every location against the user.dir system property, so a caller has to
-        //  point that process-wide property at the checkout for the duration of a scan.
+        // TODO(sonar-cryptography) Remove once evidence paths are relative to the scanned project
+        //  (cbomkit/sonar-cryptography#694). The engine relativizes every location against the
+        //  user.dir system property, so it is pointed at the checkout for the duration of a scan.
         @Nullable String previous = System.setProperty("user.dir", root.toString());
         try {
             return scanCheckout(root);
@@ -103,9 +103,9 @@ public final class CodeScanner implements ScannerPlugin {
      * Assigns every code file to the nearest module its language's indexer recognizes, or to the
      * checkout root for loose files, in one walk of the checkout.
      */
-    // TODO(sonar-cryptography) Let IndexingService index a caller-supplied file list. Its own walk
-    //  drops loose files once any module exists and keys files by the module directory rather
-    //  than the checkout, so the CLI walks the tree and builds the InputFiles itself.
+    // TODO(sonar-cryptography) Use IndexingService.index once it keeps files outside a module
+    //  (cbomkit/sonar-cryptography#695). Its walk drops them once the checkout has a module, so the
+    //  CLI walks the tree and builds the InputFiles itself.
     @Nonnull
     private static Map<Language, Map<Path, List<InputFile>>> modules(@Nonnull Path root)
             throws IOException {

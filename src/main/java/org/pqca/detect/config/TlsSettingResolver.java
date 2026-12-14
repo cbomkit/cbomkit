@@ -24,12 +24,10 @@ import java.util.List;
 
 /**
  * Resolves the assets an OpenSSL TLS setting configures with the shared mappers, so they merge with
- * the same assets found by source scans.
+ * the same assets found by code scans.
  */
-// TODO(sonar-cryptography) Move OpenSSL setting resolution into the mapper module, e.g. as an
-//  OpenSslConfigurationMapper. Which directives configure which protocol, how cipher lists and
-//  group lists are tokenized and how a group names a key agreement is format knowledge that every
-//  scanner of openssl.cnf would otherwise repeat.
+// TODO(sonar-cryptography) Use the shared OpenSSL TLS value mapper once it exists
+//  (cbomkit/sonar-cryptography#692). The C# OpenSSL translator holds the other copy of these rules.
 final class TlsSettingResolver {
     @Nonnull private static final CipherSuiteMapper SUITES = new CipherSuiteMapper();
     @Nonnull private static final SSLVersionMapper VERSIONS = new SSLVersionMapper();
@@ -83,9 +81,9 @@ final class TlsSettingResolver {
 
     @Nonnull
     private static List<INode> groups(@Nonnull String value, @Nonnull DetectionLocation location) {
-        // TODO(sonar-cryptography) Map TLS named groups, including hybrid groups such as
-        //  X25519MLKEM768. JcaCurveMapper only knows curve names, so a hybrid group stays in the
-        //  setting's value without an asset.
+        // TODO(sonar-cryptography) Map TLS groups, including hybrid groups such as X25519MLKEM768,
+        //  through the shared mapper (cbomkit/sonar-cryptography#692). JcaCurveMapper only knows
+        //  curve names, so a hybrid group stays in the setting's value without an asset.
         List<INode> groups = new ArrayList<>();
         for (String token : tokens(value)) {
             // A leading '?' marks a group OpenSSL may ignore if unsupported.

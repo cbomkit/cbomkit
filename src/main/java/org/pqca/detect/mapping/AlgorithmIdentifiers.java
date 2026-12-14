@@ -28,9 +28,9 @@ import java.util.Optional;
  * <p>The shared mappers take JCA-style names, so an identifier is first named by Bouncy Castle.
  * Every mapping returned here carries the identifier's OID.
  */
-// TODO(sonar-cryptography) Map ASN.1 algorithm identifiers in the mapper module. A mapper keyed by
-//  OID would serve every caller that decodes keys or certificates, instead of each translating OIDs
-//  to JCA names through Bouncy Castle first.
+// TODO(sonar-cryptography) Pass OIDs to the JCA mappers directly once they accept them, as
+//  JcaKemMapper does for ML-KEM (cbomkit/sonar-cryptography#691). Until then each identifier is
+//  named by Bouncy Castle first.
 public final class AlgorithmIdentifiers {
     @Nonnull
     private static final DefaultAlgorithmNameFinder NAMES = new DefaultAlgorithmNameFinder();
@@ -116,9 +116,9 @@ public final class AlgorithmIdentifiers {
     @Nonnull
     private static Optional<IAlgorithm> slhDsa(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
-        // TODO(sonar-cryptography) Map SLH-DSA in the JCA mappers. JcaAlgorithmMapper and
-        //  JcaSignatureMapper know neither its names nor its OIDs, so the twelve FIPS 205
-        //  parameter sets are mapped here.
+        // TODO(sonar-cryptography) Remove once the JCA mappers map SLH-DSA names and OIDs
+        //  (cbomkit/sonar-cryptography#691). Until then the twelve FIPS 205 parameter sets are
+        //  mapped here.
         String oid = id.getAlgorithm().getId();
         if (!oid.startsWith(SLH_DSA_ARC)) {
             return Optional.empty();
