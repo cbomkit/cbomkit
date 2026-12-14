@@ -1,6 +1,6 @@
 # Feature issues for sonar-cryptography
 
-These six issues target `cbomkit/sonar-cryptography`. Each heading is a proposed issue title. The CLI currently consumes `com.ibm:sonar-cryptography-lib:1.8.0`. Library tests can supply the decoded fixture data directly to the mapper and validate the generated CycloneDX 1.6 JSON. The CLI can connect its detectors after a library release. [Mapper model](https://github.com/cbomkit/sonar-cryptography/tree/1.8.0/mapper/src/main/java/com/ibm/mapper/model) · [CycloneDX output module](https://github.com/cbomkit/sonar-cryptography/tree/1.8.0/output/src/main/java/com/ibm/output)
+All six features tracked here have merged in `cbomkit/sonar-cryptography`. The CLI currently consumes `com.ibm:sonar-cryptography-lib:1.8.0`. [Mapper model](https://github.com/cbomkit/sonar-cryptography/tree/1.8.0/mapper/src/main/java/com/ibm/mapper/model) · [CycloneDX output module](https://github.com/cbomkit/sonar-cryptography/tree/1.8.0/output/src/main/java/com/ibm/output)
 
 <a name="file-evidence"></a>
 
@@ -55,50 +55,63 @@ Callers can supply decoded certificate metadata and mapper nodes for the subject
 
 <a name="credential-findings"></a>
 
-## Represent redacted credential findings by rule and occurrence
+## Represent redacted credential findings by type and file occurrence
 
-SecretSifter can report two rules for the same token. Its display name can also include a JSON field name copied from the input. The CLI's test adapter already extracts a static rule ID and a physical line, but the shared mapper has no credential-finding node. [SecretSifter release](https://github.com/OWASP/SecretSifter/releases/tag/zap-v1.0.0) · [CLI adapter tests](https://github.com/n1ckl0sk0rtge/cbomkit-cli/blob/8ae941cb1560d6d8eea0e0e49e2e437d42f0da89/src/test/java/org/cbomkit/cli/SecretSifterIT.java)
+Implemented in [sonar-cryptography PR #663](https://github.com/cbomkit/sonar-cryptography/pull/663), which closed [issue #648](https://github.com/cbomkit/sonar-cryptography/issues/648).
 
 **Scope**
 
-Add a detector-independent node for a credential finding. Accept the credential type, static rule ID, root-relative path and one-based line. Emit related cryptographic material of type `credential` and preserve each rule's occurrences. Keep matched values, source excerpts and detector display names outside the node's API. This uses the path-and-line evidence feature.
+The `Credential` node accepts a credential type supplied by the detection rule, a scan-root-relative path and a one-based line number. Each type gets one component with its distinct file occurrences. The merged design omits the separate rule ID proposed in the issue.
 
 **Acceptance criteria**
 
-- [ ] Two `JWT_TOKEN_001` findings in `jwt/test_jwt.txt` retain lines 1 and 2. The `GENERIC_KV` and `SENDGRID_KEY_001` findings in `vendors/sendgrid.py` both survive at line 1. [Theia secret fixtures](https://github.com/cbomkit/cbomkit-theia/tree/v1.3.0/testdata/secrets/dir)
-- [ ] For the structured JSON fixture, the report contains `JSON_WALK` at the value's physical line 3. Searching the entire serialized JSON finds neither the matched token nor the input field name containing it.
-- [ ] The serialized report validates against CycloneDX 1.6, identifies the material as a credential and omits the material’s optional `value` field.
+- [x] In `app.conf`, the API token retains lines 2 and 5, and the password retains line 5. Reporting the API token twice on line 2 produces one occurrence there.
+- [x] The structured JSON finding records `config/settings.json` and line 3. The serialized report omits the matched value, input field name and source excerpt.
+- [x] The report validates against CycloneDX 1.6 and identifies the component as `related-crypto-material` of type `credential`, with the optional `value` field omitted.
 
-After a library release, the CLI can reconnect its adapter and rerun the seven-file baseline against the packaged scanner. The alpha add-on’s packaging and API still need review before production use. [Coverage baseline](https://github.com/n1ckl0sk0rtge/cbomkit-cli/blob/8ae941cb1560d6d8eea0e0e49e2e437d42f0da89/README.md#secretsifter-coverage-baseline)
+**CLI follow-up**
+
+- [ ] After upgrading to a library release that includes #663, reconnect the SecretSifter adapter and rerun the seven-file baseline against the packaged scanner. Review the alpha add-on’s packaging and API before production use. [Coverage baseline](https://github.com/n1ckl0sk0rtge/cbomkit-cli/blob/8ae941cb1560d6d8eea0e0e49e2e437d42f0da89/README.md#secretsifter-coverage-baseline)
 
 <a name="openssl-configuration"></a>
 
-## Preserve section-scoped TLS settings from OpenSSL configuration
+## Preserve scoped settings and resolved assets from configuration files
 
-An OpenSSL file can declare protocol bounds, cipher lists and groups for a named profile. The mapper can describe TLS protocols and cipher suites, but the output cannot identify which file, section and directive declared a setting. The CLI currently omits these declarations. [Theia OpenSSL detector](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/scanner/plugins/opensslconf/opensslconf.go)
+Implemented in [sonar-cryptography PR #674](https://github.com/cbomkit/sonar-cryptography/pull/674), which closed [issue #667](https://github.com/cbomkit/sonar-cryptography/issues/667).
 
 **Scope**
 
-Accept a configuration file's logical path and the recognized settings selected by a detector. Emit a file component with section-qualified properties and reuse the existing protocol, cipher-suite and curve mappings for recognized values. The CLI owns parsing and filtering. Only reportable values should cross the mapper boundary.
+The scanner parses the file, selects reportable settings and resolves their cryptographic assets using the shared mappers. It passes a `Configuration` node the format label, scan-root-relative path, settings and resolved assets. Each setting carries its enclosing sections in outermost-first order, its key, its value as written and an optional one-based line. The scanner reports secrets as `Credential` assets because setting values appear verbatim in the CBOM.
+
+The output emits a CycloneDX 1.6 `data` component named for the path. Its `data` entry has type `configuration`, uses the format as its name and stores the settings in `contents.properties`. Dependencies link the configuration to the resolved assets. A scanner can use `Setting.locationIn(path)` to give an asset occurrence the path, the line when known and the qualified setting key as `additionalContext`.
 
 **Acceptance criteria**
 
-- [ ] For the `system_default_sect` fixture, the file retains `MinProtocol = TLSv1.2` and `MaxProtocol = TLSv1.3` as distinct bounds. The two entries in `CipherString` and the two TLS 1.3 entries in `Ciphersuites` stay associated with their respective directives. [OpenSSL fixture](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/testdata/openssl/dir/openssl.cnf)
-- [ ] The `Groups` declaration retains `X25519MLKEM768:X25519:P-256`, including names the curve mapper does not recognize. A `CipherString` expression such as `DEFAULT` remains a declaration and produces no individual suite named `DEFAULT`.
-- [ ] A test with the same directive in two sections preserves both section/value pairs. The report validates against CycloneDX 1.6 and every emitted reference to a mapped asset resolves within it.
+- [x] The OpenSSL fixture retains both protocol bounds under `system_default_sect` and both pairs of cipher suites under their respective directives. The same directive in two sections retains both qualified keys and values. [OpenSSL fixture](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/testdata/openssl/dir/openssl.cnf)
+- [x] The report preserves the full ordered value `X25519MLKEM768:X25519:P-256`, including unresolved groups. With `CipherString = DEFAULT` and no resolved suite, the report preserves the expression and emits no cipher-suite component.
+- [x] Flat settings use the key alone. Nested scopes produce names such as `http:server:ssl_protocols`. Escaping literal colons and backslashes keeps a section such as `VirtualHost *:443` distinct from two nested sections.
+- [x] The upstream output tests validate the serialized report against CycloneDX 1.6, check that asset references resolve and verify the setting location on a resolved TLS asset.
+
+**CLI follow-up**
+
+- [ ] After upgrading to a library release that includes #674, parse the OpenSSL settings in the CLI, resolve their assets and verify the packaged scanner's report against the fixture.
 
 <a name="source-scan-results"></a>
 
 ## Collect mapper findings across Java, Python and C# scans
 
-`ScannerService.accept(List<INode>)` already receives mapper nodes, but each language service writes them to its own output collector. The public scan result exposes an assembled CBOM. A caller scanning a multilingual checkout therefore has to merge per-language reports after component identifiers have been assigned. [ScannerService](https://github.com/cbomkit/sonar-cryptography/blob/1.8.0/sonar-cryptography-lib/src/main/java/org/pqca/scanning/ScannerService.java)
+Implemented in [sonar-cryptography PR #676](https://github.com/cbomkit/sonar-cryptography/pull/676), which closed [issue #675](https://github.com/cbomkit/sonar-cryptography/issues/675).
 
 **Scope**
 
-Expose mapper findings to a caller, for example through a caller-supplied collector, so one `CBOMOutputFile` can receive findings from all three analyzers. Preserve the existing scan entry point and per-scan CBOM for callers that use them. This change can ship independently of filesystem scanning.
+`IScannerService.scan(modules, collector)` sends each finding's mapper nodes to the caller. The caller can pass the same `sharedOutput::add` to each language scanner and call `sharedOutput.getBom()` after the last scan. This overload returns timing and file counts with `cbom()` set to `null`. The existing `scan(modules)` entry point returns its per-scan CBOM.
 
 **Acceptance criteria**
 
-- [ ] A caller scans both Java modules, the Python file and the C# file in the fixture checkout through one collector and generates one schema-valid CycloneDX 1.6 report. [Multi-language checkout](https://github.com/n1ckl0sk0rtge/cbomkit-cli/tree/8ae941cb1560d6d8eea0e0e49e2e437d42f0da89/src/test/fixtures/checkout)
-- [ ] The report retains SHA-256 at `first/src/Hash.java:5`, SHA-384 at `second/src/Hash.java:5`, Fernet at `python/keys.py:3`, and SHA-512 at `dotnet/Hash.cs:4`. The two Java files with the same basename have distinct occurrences.
-- [ ] All emitted dependency endpoints resolve in the combined report. A test using the existing scan API still receives its per-scan CBOM.
+- [x] One collector receives findings from both Java modules, the Python file and the C# file and produces one schema-valid CycloneDX 1.6 report. [Upstream collector test](https://github.com/cbomkit/sonar-cryptography/blob/c081160fb12189a77d6eefbbc1ca20e174e65eb1/sonar-cryptography-lib/src/test/java/org/pqca/scanning/multilanguage/SharedCollectorTest.java)
+- [x] The indexer distinguishes `first/src/Hash.java:5` (SHA-256) from `second/src/Hash.java:5` (SHA-384). The report also retains Fernet at `python/keys.py:3` and SHA-512 at `dotnet/Hash.cs:4`. One SHA-256 component records both the Java occurrence and the Python occurrence from Fernet.
+- [x] Every dependency endpoint resolves to a component in the combined report. A separate test checks that `scan(modules)` still returns the per-scan CBOM.
+
+**CLI follow-up**
+
+- [ ] After upgrading to a release that includes #676, pass one collector to all three language scans and verify checkout-relative occurrences in the packaged CLI report.
