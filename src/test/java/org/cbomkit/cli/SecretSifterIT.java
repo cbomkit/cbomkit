@@ -4,11 +4,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import jakarta.annotation.Nonnull;
 
+import com.ibm.mapper.model.Credential;
+
+import org.cbomkit.cli.scan.filesystem.detector.CredentialDetector;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -17,7 +21,7 @@ class SecretSifterIT {
 
     @Test
     void pinnedEngineRetainsSevenFileCoverageBaseline() throws Exception {
-        // Record only the rule and physical line from each public fixture.
+        // Record only the credential type and physical line from each public fixture.
         var hits = new ArrayList<String>();
         try (var files = Files.walk(SECRETS)) {
             var fixtures = files.filter(Files::isRegularFile).toList();
@@ -27,24 +31,28 @@ class SecretSifterIT {
                         SECRETS.relativize(file)
                                 .toString()
                                 .replace(file.getFileSystem().getSeparator(), "/");
-                for (var hit : SecretSifterAdapter.scan(path, Files.readString(file))) {
-                    hits.add(path + ":" + hit.line() + " " + hit.rule());
+                for (Credential hit :
+                        CredentialDetector.scan(path, Files.readString(file), new BitSet())) {
+                    hits.add(
+                            path + ":" + hit.getDetectionContext().lineNumber() + " " + hit.asString());
                 }
             }
         }
 
-        // Retain duplicate rules and known false positives when comparing a future engine release.
+        // Retain duplicate rules when comparing a future engine release. The Square pattern also
+        // matches inside the OpenSSH key body, which the private-key match already covers.
         assertEquals(
                 List.of(
-                        "jwt/test_jwt.txt:1 JWT_TOKEN_001", "jwt/test_jwt.txt:2 JWT_TOKEN_001",
-                        "rsa/ssh_rsa:1 PEM_PRIVKEY_001", "rsa/ssh_rsa:11 SQUARE_KEY_001",
-                        "vendors/sendgrid.py:1 GENERIC_KV",
-                                "vendors/sendgrid.py:1 SENDGRID_KEY_001"),
+                        "jwt/test_jwt.txt:1 JSON Web Token (JWT)",
+                        "jwt/test_jwt.txt:2 JSON Web Token (JWT)",
+                        "rsa/ssh_rsa:1 PEM Private Key",
+                        "vendors/sendgrid.py:1 Secret in Key-Value Pair",
+                        "vendors/sendgrid.py:1 SendGrid API Key"),
                 hits.stream().sorted().toList());
     }
 
     @Test
-    void structuredFindingUsesTheValueLineAndStaticRuleId() throws Exception {
+    void structuredFindingUsesTheValueLineAndAStaticType() throws Exception {
         // A dynamic field name can contain the same token as the value on the next line.
         String line = Files.readAllLines(SECRETS.resolve("jwt/test_jwt.txt")).getFirst();
         var match = Pattern.compile("eyJ[A-Za-z0-9._-]+").matcher(line);
@@ -53,9 +61,28 @@ class SecretSifterIT {
         String document =
                 "{\n  \"" + token + "\": {\n    \"access_token\": \"" + token + "\"\n  }\n}\n";
 
-        // The adapter retains the rule identifier and physical line for future credential nodes.
-        var findings = SecretSifterAdapter.scan("settings.json", document);
-        assertTrue(findings.contains(new SecretSifterAdapter.Finding("JSON_WALK", 3)));
-        assertFalse(findings.toString().contains(token));
+        // The type comes from the rule table, never from the field name in the document.
+        var findings = CredentialDetector.scan("settings.json", document, new BitSet());
+        assertTrue(
+                findings.stream()
+                        .anyMatch(
+                                c ->
+                                        c.asString().equals("Secret in JSON Value")
+                                                && c.getDetectionContext().lineNumber() == 3),
+                findings::toString);
+        for (Credential finding : findings) {
+            assertFalse(finding.asString().contains(token));
+        }
+    }
+
+    @Test
+    void decodedKeyLinesAreNotReportedAgain() throws Exception {
+        // The key detector owns lines 1 through 39 of the OpenSSH private key.
+        BitSet key = new BitSet();
+        key.set(1, 40);
+        var hits =
+                CredentialDetector.scan(
+                        "rsa/ssh_rsa", Files.readString(SECRETS.resolve("rsa/ssh_rsa")), key);
+        assertEquals(List.of(), hits);
     }
 }

@@ -1,6 +1,6 @@
 # Feature issues for sonar-cryptography
 
-All six features tracked here have merged in `cbomkit/sonar-cryptography`. The CLI currently consumes `com.ibm:sonar-cryptography-lib:1.8.0`. [Mapper model](https://github.com/cbomkit/sonar-cryptography/tree/1.8.0/mapper/src/main/java/com/ibm/mapper/model) · [CycloneDX output module](https://github.com/cbomkit/sonar-cryptography/tree/1.8.0/output/src/main/java/com/ibm/output)
+All six features tracked here have merged in `cbomkit/sonar-cryptography`. The CLI builds against an unreleased local `com.ibm:sonar-cryptography-lib:2.0.0-SNAPSHOT` from upstream `main` until a release includes them. [Mapper model](https://github.com/cbomkit/sonar-cryptography/tree/main/mapper/src/main/java/com/ibm/mapper/model) · [CycloneDX output module](https://github.com/cbomkit/sonar-cryptography/tree/main/output/src/main/java/com/ibm/output)
 
 <a name="file-evidence"></a>
 
@@ -71,7 +71,8 @@ The `Credential` node accepts a credential type supplied by the detection rule, 
 
 **CLI follow-up**
 
-- [ ] After upgrading to a library release that includes #663, reconnect the SecretSifter adapter and rerun the seven-file baseline against the packaged scanner. Review the alpha add-on’s packaging and API before production use. [Coverage baseline](https://github.com/n1ckl0sk0rtge/cbomkit-cli/blob/8ae941cb1560d6d8eea0e0e49e2e437d42f0da89/README.md#secretsifter-coverage-baseline)
+- [x] Reconnect the SecretSifter adapter and rerun the seven-file baseline against the packaged scanner. The adapter emits `Credential` nodes typed by rule name and drops a vendor match inside a reported private-key block. [Coverage baseline](../README.md#secretsifter-coverage-baseline)
+- [ ] Review the alpha add-on's packaging and API before production use. The engine is extracted from the ZAP add-on because it is not published as a library.
 
 <a name="openssl-configuration"></a>
 
@@ -94,7 +95,7 @@ The output emits a CycloneDX 1.6 `data` component named for the path. Its `data`
 
 **CLI follow-up**
 
-- [ ] After upgrading to a library release that includes #674, parse the OpenSSL settings in the CLI, resolve their assets and verify the packaged scanner's report against the fixture.
+- [x] Parse the OpenSSL settings in the CLI, resolve their assets and verify the packaged scanner's report against the fixture.
 
 <a name="source-scan-results"></a>
 
@@ -114,4 +115,10 @@ Implemented in [sonar-cryptography PR #676](https://github.com/cbomkit/sonar-cry
 
 **CLI follow-up**
 
-- [ ] After upgrading to a release that includes #676, pass one collector to all three language scans and verify checkout-relative occurrences in the packaged CLI report.
+- [x] Pass one collector to all three language scans and verify checkout-relative occurrences in the packaged CLI report.
+
+## Remaining gaps
+
+- [ ] Publish a release containing PRs #633 through #676 and replace the `2.0.0-SNAPSHOT` dependency.
+- [ ] Map SLH-DSA identifiers in the shared mappers. The CLI maps the twelve FIPS 205 OIDs itself.
+- [ ] Model the algorithms that protect an encrypted private key, such as PBES2 or the OpenSSH cipher and KDF. CycloneDX 1.6 has `securedBy` for this, but the key node has no field for it.

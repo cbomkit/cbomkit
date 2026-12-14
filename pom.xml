@@ -8,6 +8,7 @@
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <sonar-cryptography.version>2.0.0-SNAPSHOT</sonar-cryptography.version>
         <secretsifter.version>1.0.0</secretsifter.version>
         <secretsifter.sha256>cbf88a571a568e381a5f54bfff9a01f3d83471f29232235079bd394ba1efe98f</secretsifter.sha256>
         <!-- cbomkit-theia v1.3.0 acceptance fixtures -->
@@ -38,13 +39,13 @@
         <dependency>
             <groupId>com.ibm</groupId>
             <artifactId>sonar-cryptography-lib</artifactId>
-            <version>1.8.0</version>
+            <version>${sonar-cryptography.version}</version>
         </dependency>
         <!-- The source scanner and ORAS use different Jackson majors but share the annotations jar. -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-annotations</artifactId>
-            <version>2.21</version>
+            <version>2.23</version>
         </dependency>
         <dependency>
             <groupId>com.google.protobuf</groupId>
@@ -89,7 +90,7 @@
                 <executions>
                     <execution>
                         <id>extract-secretsifter-engine</id>
-                        <phase>generate-test-resources</phase>
+                        <phase>generate-resources</phase>
                         <goals><goal>run</goal></goals>
                         <configuration>
                             <target>
@@ -101,7 +102,8 @@
                                 <fail message="SecretSifter checksum mismatch. Run mvn clean to fetch the add-on again.">
                                     <condition><isfalse value="${addon.verified}"/></condition>
                                 </fail>
-                                <unzip src="${addon}" dest="${project.build.testOutputDirectory}">
+                                <!-- The add-on also bundles Gson and SnakeYAML, which the library supplies. -->
+                                <unzip src="${addon}" dest="${project.build.outputDirectory}">
                                     <patternset includes="com/secretscanner/**,rules/**"/>
                                 </unzip>
                             </target>

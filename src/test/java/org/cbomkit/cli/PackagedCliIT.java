@@ -157,6 +157,14 @@ class PackagedCliIT {
                                 "SHA-512 dotnet/Hash.cs:4")),
                 findings::toString);
 
+        // One collector merges an asset found by several analyzers into a single component.
+        Map<String, Integer> names = new HashMap<>();
+        for (JsonNode component : report.path("components")) {
+            names.merge(component.get("name").asText(), 1, Integer::sum);
+        }
+        assertTrue(names.values().stream().allMatch(count -> count == 1), names::toString);
+        assertTrue(findings.contains("SHA-256 python/keys.py:3"), findings::toString);
+
         // A successful multi-module scan emits exactly the requested output.
         try (var files = Files.list(temp)) {
             assertEquals(
@@ -168,39 +176,131 @@ class PackagedCliIT {
     }
 
     @Test
-    void directoryReportsMappedKeysAndOmitsDeferredFindings() throws Exception {
-        // Check real key occurrences from both a PEM block and an SSH public key.
+    void directoryReportsKeysCertificatesCredentialsAndConfiguration() throws Exception {
         Path files = FILE_FIXTURES;
         JsonNode report = scan(temp, "dir", files.toString(), "dir.json");
         Map<String, JsonNode> components = byReference(report);
-        var keyPaths = new ArrayList<String>();
+
+        // Keys from PEM blocks and SSH lines point at their opening line and resolve an algorithm.
+        var keys = new ArrayList<String>();
         for (JsonNode component : components.values()) {
-            String type =
-                    component.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText();
+            JsonNode material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            String type = material.path("type").asText();
             if (type.equals("public-key") || type.equals("private-key")) {
                 JsonNode occurrence = component.at("/evidence/occurrences/0");
-                keyPaths.add(type + " " + occurrence.path("location").asText());
+                keys.add(
+                        type
+                                + " "
+                                + occurrence.path("location").asText()
+                                + " "
+                                + material.path("format").asText());
                 assertEquals(1, occurrence.path("line").asInt());
             }
         }
         assertTrue(
-                keyPaths.containsAll(
+                keys.containsAll(
                         List.of(
-                                "private-key private_key/rsa.pem",
-                                "public-key secrets/rsa/ssh_rsa.pub",
-                                "public-key pqc_key/mlkem768_public.pem")),
-                keyPaths::toString);
+                                "private-key private_key/rsa.pem PEM",
+                                "private-key encrypted_key/pbes2.pem PEM",
+                                "private-key secrets/rsa/ssh_rsa OpenSSH",
+                                "public-key secrets/rsa/ssh_rsa.pub DER",
+                                "public-key pqc_key/mlkem768_public.pem DER",
+                                "public-key certificate/cert.pem DER")),
+                keys::toString);
 
-        // These inputs have no matching file or credential nodes in the current library.
-        String serialized = Files.readString(temp.resolve("dir.json"));
-        assertFalse(serialized.contains("certificate/cert.pem"));
-        assertFalse(serialized.contains("encrypted_key/pbes2.pem"));
-        assertFalse(serialized.contains("openssl/openssl.cnf"));
-        assertFalse(serialized.contains("secrets/jwt/"));
-        assertFalse(serialized.contains("secrets/vendors/"));
-        assertFalse(serialized.contains("certificateProperties"));
+        // The encrypted key keeps its format and occurrence without a guessed algorithm.
+        JsonNode encrypted =
+                components.values().stream()
+                        .filter(c -> location(c).equals("encrypted_key/pbes2.pem"))
+                        .findFirst()
+                        .orElseThrow();
+        JsonNode material = encrypted.at("/cryptoProperties/relatedCryptoMaterialProperties");
+        assertFalse(material.has("algorithmRef"));
+        assertFalse(material.has("value"));
+
+        // The ML-KEM key's reference and dependency name the same algorithm component.
+        JsonNode mlkem =
+                components.values().stream()
+                        .filter(c -> location(c).equals("pqc_key/mlkem768_public.pem"))
+                        .filter(c -> c.at("/cryptoProperties/assetType").asText().equals("related-crypto-material"))
+                        .findFirst()
+                        .orElseThrow();
+        String algorithmRef =
+                mlkem.at("/cryptoProperties/relatedCryptoMaterialProperties/algorithmRef").asText();
+        assertEquals("ML-KEM-768", components.get(algorithmRef).path("name").asText());
+        assertEquals(List.of(algorithmRef), dependsOn(report, mlkem));
+
+        // The certificate resolves its subject key and its issuer's signature algorithm.
+        JsonNode certificate =
+                components.values().stream()
+                        .filter(c -> c.at("/cryptoProperties/assetType").asText().equals("certificate"))
+                        .findFirst()
+                        .orElseThrow();
+        JsonNode properties = certificate.at("/cryptoProperties/certificateProperties");
+        assertEquals("PEM", properties.path("certificateFormat").asText());
+        assertTrue(properties.path("subjectName").asText().contains("CN=Linagora CA"));
+        JsonNode signature = components.get(properties.path("signatureAlgorithmRef").asText());
+        assertEquals("1.2.840.113549.1.1.11", signature.at("/cryptoProperties/oid").asText());
+        JsonNode subjectKey = components.get(properties.path("subjectPublicKeyRef").asText());
+        assertEquals(
+                "public-key",
+                subjectKey.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText());
+
+        // Credentials appear by type at their physical lines, and never as text from the file.
+        Map<String, List<String>> credentials = new HashMap<>();
+        for (JsonNode component : components.values()) {
+            JsonNode credential = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if (credential.path("type").asText().equals("credential")) {
+                assertEquals(1, credential.size(), credential::toString);
+                var hits = new ArrayList<String>();
+                component.at("/evidence/occurrences")
+                        .forEach(o -> hits.add(o.path("location").asText() + ":" + o.path("line")));
+                credentials.put(component.path("name").asText(), hits.stream().sorted().toList());
+            }
+        }
+        assertEquals(
+                List.of("secrets/jwt/test_jwt.txt:1", "secrets/jwt/test_jwt.txt:2"),
+                credentials.get("credential@JSON Web Token (JWT)"));
+        assertEquals(
+                List.of("secrets/vendors/sendgrid.py:1"),
+                credentials.get("credential@SendGrid API Key"));
+        assertFalse(credentials.containsKey("credential@PEM Private Key"), credentials::toString);
+        assertFalse(credentials.containsKey("credential@Square Access Token"), credentials::toString);
+
+        // The OpenSSL settings keep their section, and the configuration depends on its assets.
+        JsonNode configuration =
+                components.values().stream()
+                        .filter(c -> c.path("type").asText().equals("data"))
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals("openssl/openssl.cnf", configuration.path("name").asText());
+        assertEquals("openssl", configuration.at("/data/0/name").asText());
+        var settings = new HashMap<String, String>();
+        configuration
+                .at("/data/0/contents/properties")
+                .forEach(p -> settings.put(p.path("name").asText(), p.path("value").asText()));
+        assertEquals("TLSv1.2", settings.get("system_default_sect:MinProtocol"));
+        assertEquals("X25519MLKEM768:X25519:P-256", settings.get("system_default_sect:Groups"));
+        var configured = new ArrayList<String>();
+        for (String ref : dependsOn(report, configuration)) {
+            configured.add(components.get(ref).path("name").asText());
+        }
+        assertTrue(
+                configured.containsAll(
+                        List.of("TLSv1.2", "TLSv1.3", "TLS", "x25519", "ECDH-secp256r1", "SHA-256")),
+                configured::toString);
+        JsonNode tls13 =
+                components.values().stream()
+                        .filter(c -> c.path("name").asText().equals("TLSv1.3"))
+                        .findFirst()
+                        .orElseThrow();
+        var suites = new ArrayList<String>();
+        tls13.at("/cryptoProperties/protocolProperties/cipherSuites")
+                .forEach(s -> suites.add(s.path("name").asText()));
+        assertEquals(List.of("TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256"), suites);
 
         // Search the serialized output itself. Failure messages deliberately omit credential text.
+        String serialized = Files.readString(temp.resolve("dir.json"));
         String vendor = Files.readString(files.resolve("secrets/vendors/sendgrid.py"));
         var token = Pattern.compile("SG\\.[A-Za-z0-9._-]+").matcher(vendor);
         assertTrue(token.find());
@@ -217,10 +317,9 @@ class PackagedCliIT {
     }
 
     @Test
-    void namedCurveKeyKeepsItsTextLocationAndOmitsBinaryEvidence() throws Exception {
-        // Encode the same ephemeral public key in both forms so the DER case exercises the location
-        // gap.
-        Path root = Files.createDirectory(temp.resolve("ec"));
+    void derAndPemEncodingsOfOneKeyReportTheSameValue() throws Exception {
+        // Encode the same ephemeral public key in both forms.
+        Path root = Files.createDirectories(temp.resolve("ec/etc/keys"));
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec("secp256r1"));
         byte[] key = generator.generateKeyPair().getPublic().getEncoded();
@@ -231,20 +330,52 @@ class PackagedCliIT {
                         + Base64.getEncoder().encodeToString(key)
                         + "\r\n-----END PUBLIC KEY-----\r\n");
 
-        // Both the key and its curve algorithm should point at the opening PEM line.
-        JsonNode report = scan(temp, "dir", root.toString(), "ec.json");
+        // The text key keeps its line and column. The binary key has only its path.
+        JsonNode report = scan(temp, "dir", temp.resolve("ec").toString(), "ec.json");
         var components = byReference(report);
-        assertEquals(2, components.size());
+        var occurrences = new HashMap<String, JsonNode>();
+        var values = new ArrayList<String>();
         for (JsonNode component : components.values()) {
-            JsonNode occurrences = component.at("/evidence/occurrences");
-            assertEquals(1, occurrences.size());
-            assertEquals("public.pem", occurrences.at("/0/location").asText());
-            assertEquals(3, occurrences.at("/0/line").asInt());
-            assertEquals(0, occurrences.at("/0/offset").asInt(-1));
+            JsonNode material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if (material.path("type").asText().equals("public-key")) {
+                assertEquals("DER", material.path("format").asText());
+                values.add(material.path("value").asText());
+                occurrences.put(location(component), component.at("/evidence/occurrences/0"));
+            }
         }
-        JsonNode algorithm = components.get(report.at("/dependencies/0/dependsOn/0").asText());
+        assertEquals(List.of(Base64.getEncoder().encodeToString(key)), values.stream().distinct().toList());
+        assertEquals(
+                JSON.readTree("{\"location\":\"etc/keys/public.der\"}"),
+                occurrences.get("etc/keys/public.der"));
+        assertEquals(
+                JSON.readTree("{\"location\":\"etc/keys/public.pem\",\"line\":3,\"offset\":0}"),
+                occurrences.get("etc/keys/public.pem"));
+
+        // Both keys share the one curve algorithm.
+        JsonNode algorithm =
+                components.values().stream()
+                        .filter(c -> c.at("/cryptoProperties/assetType").asText().equals("algorithm"))
+                        .findFirst()
+                        .orElseThrow();
         assertEquals(
                 "secp256r1", algorithm.at("/cryptoProperties/algorithmProperties/curve").asText());
+        assertEquals(3, components.size());
+    }
+
+    @Nonnull
+    static String location(@Nonnull JsonNode component) {
+        return component.at("/evidence/occurrences/0/location").asText();
+    }
+
+    @Nonnull
+    static List<String> dependsOn(@Nonnull JsonNode report, @Nonnull JsonNode component) {
+        var refs = new ArrayList<String>();
+        for (JsonNode edge : report.path("dependencies")) {
+            if (edge.path("ref").equals(component.path("bom-ref"))) {
+                edge.path("dependsOn").forEach(ref -> refs.add(ref.asText()));
+            }
+        }
+        return refs;
     }
 
     @Test

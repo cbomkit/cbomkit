@@ -38,6 +38,7 @@ import java.util.zip.GZIPOutputStream;
 class ImageIT {
     @Nonnull @TempDir Path temp;
     @Nonnull private static final String KEY = "etc/keys/survivor.pem";
+    @Nonnull private static final String DER = "etc/certs/survivor.der";
     @Nonnull private static final byte[] EMPTY = new byte[0];
 
     @Test
@@ -53,19 +54,25 @@ class ImageIT {
 
     private void compare(boolean includeRegistry) throws Exception {
         // Start with an independently constructed final directory containing only the surviving
-        // key.
+        // files: a PEM key, a binary DER key and an ordinary replacement.
         byte[] key = Files.readAllBytes(FILE_FIXTURES.resolve("pqc_key/mlkem768_public.pem"));
+        byte[] der = derPublicKey(key);
         Path root = temp.resolve("root");
         Files.createDirectories(root.resolve(KEY).getParent());
+        Files.createDirectories(root.resolve(DER).getParent());
         Files.write(root.resolve(KEY), key);
+        Files.write(root.resolve(DER), der);
         Files.writeString(root.resolve("etc/replaced.pem"), "ordinary text");
         JsonNode directory = scan(temp, "dir", root.toString(), "directory.json");
 
         // Whiteouts, an opaque directory, and replacement must hide each lower-layer key.
         Path path = temp.resolve("layout");
-        OCILayout layout = buildImage(path, key);
+        OCILayout layout = buildImage(path, key, der);
         JsonNode local = scan(temp, "image", path.toString(), "layout.json");
         assertEquivalent(directory, local);
+        assertFalse(
+                Files.readString(temp.resolve("layout.json")).contains("cbomkit-image-"),
+                "Image report contains a spooled layer path");
         if (!includeRegistry) {
             return;
         }
@@ -131,7 +138,18 @@ class ImageIT {
     }
 
     @Nonnull
-    private static OCILayout buildImage(@Nonnull Path path, @Nonnull byte[] key) throws Exception {
+    private static byte[] derPublicKey(@Nonnull byte[] pem) {
+        // Decode the fixture's PEM body to the same SubjectPublicKeyInfo bytes.
+        String body =
+                new String(pem, StandardCharsets.US_ASCII)
+                        .replaceAll("-----[A-Z ]+-----", "")
+                        .replaceAll("\\s", "");
+        return java.util.Base64.getDecoder().decode(body);
+    }
+
+    @Nonnull
+    private static OCILayout buildImage(@Nonnull Path path, @Nonnull byte[] key, @Nonnull byte[] der)
+            throws Exception {
         // Include detectable keys under each removal so an overlay regression changes the report.
         byte[] cert = Files.readAllBytes(FILE_FIXTURES.resolve("certificate/cert.pem"));
         byte[] stale = Files.readAllBytes(FILE_FIXTURES.resolve("private_key/rsa.pem"));
@@ -146,6 +164,7 @@ class ImageIT {
                 tar(
                         List.of(
                                 new Member(KEY, key),
+                                new Member(DER, der),
                                 new Member("etc/.wh.old.pem", EMPTY),
                                 new Member("etc/.wh.deleted-cert.pem", EMPTY),
                                 new Member("etc/keys/.wh..wh..opq", EMPTY),
@@ -218,57 +237,81 @@ class ImageIT {
         // vacuously.
         List<String> expectedGraph = graph(expected);
         assertEquals(expectedGraph, graph(actual));
-        assertEquals(2, actual.path("components").size());
-        JsonNode key =
-                byReference(actual).values().stream()
-                        .filter(
-                                c ->
-                                        c.at(
-                                                        "/cryptoProperties/relatedCryptoMaterialProperties/type")
-                                                .asText()
-                                                .equals("public-key"))
-                        .findFirst()
-                        .orElseThrow();
-        assertEquals(KEY, key.at("/evidence/occurrences/0/location").asText());
-        assertEquals(1, actual.path("dependencies").size());
-        JsonNode edge = actual.at("/dependencies/0");
-        assertEquals(key.path("bom-ref"), edge.path("ref"));
-        assertEquals(1, edge.path("dependsOn").size());
-        JsonNode algorithm = byReference(actual).get(edge.at("/dependsOn/0").asText());
-        assertEquals("ML-KEM-768", algorithm.path("name").asText());
+        assertEquals(3, actual.path("components").size());
+        var keys = new HashMap<String, JsonNode>();
+        for (JsonNode component : byReference(actual).values()) {
+            if (component
+                    .at("/cryptoProperties/relatedCryptoMaterialProperties/type")
+                    .asText()
+                    .equals("public-key")) {
+                keys.put(location(component), component);
+            }
+        }
+        assertEquals(java.util.Set.of(KEY, DER), keys.keySet());
+
+        // The PEM key keeps its line. The DER key reports only its logical path.
+        assertEquals(1, keys.get(KEY).at("/evidence/occurrences/0/line").asInt());
         assertEquals(
-                "kem", algorithm.at("/cryptoProperties/algorithmProperties/primitive").asText());
+                JSON.readTree("[{\"location\":\"" + DER + "\"}]"),
+                keys.get(DER).at("/evidence/occurrences"));
         assertEquals(
-                "768",
-                algorithm
-                        .at("/cryptoProperties/algorithmProperties/parameterSetIdentifier")
-                        .asText());
+                keys.get(KEY).at("/cryptoProperties/relatedCryptoMaterialProperties/value"),
+                keys.get(DER).at("/cryptoProperties/relatedCryptoMaterialProperties/value"));
+
+        // Both keys depend on the one ML-KEM-768 component.
+        assertEquals(2, actual.path("dependencies").size());
+        for (JsonNode key : keys.values()) {
+            List<String> refs = dependsOn(actual, key);
+            assertEquals(1, refs.size());
+            JsonNode algorithm = byReference(actual).get(refs.getFirst());
+            assertEquals("ML-KEM-768", algorithm.path("name").asText());
+            assertEquals(
+                    "kem",
+                    algorithm.at("/cryptoProperties/algorithmProperties/primitive").asText());
+            assertEquals(
+                    "768",
+                    algorithm
+                            .at("/cryptoProperties/algorithmProperties/parameterSetIdentifier")
+                            .asText());
+        }
         assertFalse(actual.toString().contains("certificateProperties"));
     }
 
     @Nonnull
     private static List<String> graph(@Nonnull JsonNode report) throws Exception {
-        // Identify fixture components by their type, name, and location, independently of generated
-        // references.
+        // Identify fixture components by their type, name, and locations, independently of
+        // generated references and occurrence order.
         Map<String, String> refs = new HashMap<>();
         byReference(report)
                 .forEach(
-                        (ref, c) ->
-                                refs.put(
-                                        ref,
-                                        c.get("name").asText().replace("@" + ref, "")
-                                                + "@"
-                                                + c.at("/cryptoProperties/assetType").asText()
-                                                + "@"
-                                                + c.at("/evidence/occurrences/0/location")
-                                                        .asText()));
+                        (ref, c) -> {
+                            var locations = new ArrayList<String>();
+                            c.at("/evidence/occurrences")
+                                    .forEach(o -> locations.add(o.path("location").asText()));
+                            refs.put(
+                                    ref,
+                                    c.get("name").asText().replace("@" + ref, "")
+                                            + "@"
+                                            + c.at("/cryptoProperties/assetType").asText()
+                                            + "@"
+                                            + String.join(",", locations.stream().sorted().toList()));
+                        });
 
         // Compare every component field and relationship, without including document metadata or
         // ordering.
         List<String> values = new ArrayList<>();
         for (String field : List.of("components", "dependencies")) {
             for (JsonNode node : report.path(field)) {
-                String record = JSON.writeValueAsString(node);
+                JsonNode copy = node.deepCopy();
+                if (copy.at("/evidence/occurrences").isArray()) {
+                    var occurrences = new ArrayList<String>();
+                    copy.at("/evidence/occurrences").forEach(o -> occurrences.add(o.toString()));
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) copy.get("evidence"))
+                            .set(
+                                    "occurrences",
+                                    JSON.valueToTree(occurrences.stream().sorted().toList()));
+                }
+                String record = JSON.writeValueAsString(copy);
                 for (var entry : refs.entrySet()) {
                     record = record.replace(entry.getKey(), entry.getValue());
                 }

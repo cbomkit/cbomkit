@@ -3,6 +3,7 @@ package org.cbomkit.cli.scan.source;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.output.cyclondx.CBOMOutputFile;
 import com.sonarsource.scanner.engine.sensor.test.fixtures.TestInputFileBuilder;
 
 import org.cbomkit.cli.scan.ScanRequest;
@@ -13,7 +14,6 @@ import org.pqca.indexing.ProjectModule;
 import org.pqca.indexing.csharp.CSharpIndexService;
 import org.pqca.indexing.java.JavaIndexService;
 import org.pqca.indexing.python.PythonIndexService;
-import org.pqca.scanning.CBOM;
 import org.pqca.scanning.ScannerService;
 import org.pqca.scanning.csharp.CSharpScannerService;
 import org.pqca.scanning.java.JavaScannerService;
@@ -88,9 +88,9 @@ public final class SourceScanner implements ScannerPlugin {
         java.addJavaClassDir(root.toString());
         java.addJavaDependencyJar(root.toString());
 
-        // TODO Collect mapper nodes across analyzers when the library exposes them.
-        // https://github.com/n1ckl0sk0rtge/cbomkit-cli/blob/main/docs/sonar-library-todos.md#source-scan-results
-        CBOM report = new CBOM(new Bom());
+        // Every analyzer sends its findings to one collector, so an asset found in several
+        // languages becomes one component with all of its occurrences.
+        CBOMOutputFile report = new CBOMOutputFile();
         scanLanguage(report, root, "java", ".java", new JavaIndexService(checkout), java);
         scanLanguage(
                 report,
@@ -106,11 +106,13 @@ public final class SourceScanner implements ScannerPlugin {
                 ".cs",
                 new CSharpIndexService(checkout),
                 new CSharpScannerService(checkout));
-        return report.cycloneDXbom();
+        Bom bom = report.getBom();
+        bom.getComponents().forEach(c -> ScannerService.sanitizeOccurrence(checkout, c));
+        return bom;
     }
 
     private static void scanLanguage(
-            @Nonnull CBOM report,
+            @Nonnull CBOMOutputFile report,
             @Nonnull Path root,
             @Nonnull String language,
             @Nonnull String extension,
@@ -166,7 +168,7 @@ public final class SourceScanner implements ScannerPlugin {
                                                 entry.getValue()))
                         .toList();
         if (!modules.isEmpty()) {
-            report.merge(scanner.scan(modules).cbom());
+            scanner.scan(modules, report::add);
         }
     }
 
