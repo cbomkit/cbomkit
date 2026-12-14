@@ -122,7 +122,7 @@ Implemented in [sonar-cryptography PR #676](https://github.com/cbomkit/sonar-cry
 Each gap is marked `TODO(sonar-cryptography)` where the CLI works around it. Run `grep -rn 'TODO(sonar-cryptography)' src` to list them.
 
 - [ ] Publish a release containing PRs #633 through #676 and replace the `2.0.0-SNAPSHOT` dependency. [cbomkit-cli#1](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/1)
-- [ ] Model the algorithms that protect an encrypted private key, such as PBES2 or the OpenSSH cipher and KDF. CycloneDX 1.6 has `securedBy` for this, but the key node has no field for it. [cbomkit-cli#2](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/2) · `detect/keys/DecodedMaterial.java`
+- [ ] Model the algorithms that protect an encrypted private key, such as PBES2 or the OpenSSH cipher and KDF. CycloneDX 1.6 has `securedBy` for this, but the key node has no field for it. [sonar-cryptography#690](https://github.com/cbomkit/sonar-cryptography/issues/690) · [cbomkit-cli#2](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/2) · `detect/keys/DecodedMaterial.java`
 - [ ] Map SLH-DSA names and OIDs in `JcaAlgorithmMapper` and `JcaSignatureMapper`. The CLI maps the twelve FIPS 205 OIDs itself. `detect/mapping/AlgorithmIdentifiers.java`
 - [ ] Map ASN.1 algorithm identifiers by OID. The JCA mappers take names, so each caller that decodes keys or certificates first translates OIDs to names with Bouncy Castle. `detect/mapping/AlgorithmIdentifiers.java`
 - [ ] Resolve OpenSSL settings in the mapper module. Which directive configures which protocol, how cipher and group lists are tokenized, and how a group names a key agreement are format rules every `openssl.cnf` scanner would repeat. `detect/config/TlsSettingResolver.java`
