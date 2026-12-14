@@ -1,0 +1,3 @@
+org.pqca.scan.code.CodeScanner
+org.pqca.scan.directory.DirectoryScanner
+org.pqca.scan.image.ImageScanner

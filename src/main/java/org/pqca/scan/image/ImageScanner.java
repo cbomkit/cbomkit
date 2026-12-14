@@ -1,0 +1,162 @@
+package org.pqca.scan.image;
+
+import jakarta.annotation.Nonnull;
+
+import land.oras.ContainerRef;
+import land.oras.Index;
+import land.oras.Layer;
+import land.oras.LayoutRef;
+import land.oras.Manifest;
+import land.oras.ManifestDescriptor;
+import land.oras.OCI;
+import land.oras.OCILayout;
+import land.oras.Ref;
+import land.oras.Registry;
+import land.oras.exception.OrasException;
+
+import org.pqca.detect.FileAnalyzer;
+import org.pqca.scan.ScanRequest;
+import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.image.ImageReference.Layout;
+import org.pqca.scan.image.ImageReference.Remote;
+import org.cyclonedx.model.Bom;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
+
+public final class ImageScanner implements ScannerPlugin {
+    // Registries conceal private repositories with 404 and limit anonymous pulls with 429.
+    @Nonnull private static final Set<Integer> RETRY_WITH_CREDENTIALS = Set.of(401, 403, 404, 429);
+
+    @Override
+    @Nonnull
+    public String commandName() {
+        return "image";
+    }
+
+    @Override
+    @Nonnull
+    public String description() {
+        return "Scan the final filesystem of a registry image or OCI layout.";
+    }
+
+    @Override
+    @Nonnull
+    public String targetLabel() {
+        return "IMAGE";
+    }
+
+    @Override
+    @Nonnull
+    public Bom scan(@Nonnull ScanRequest request) throws IOException {
+        return switch (ImageReference.parse(request.target())) {
+            case Layout layout -> scanLayout(layout);
+            case Remote remote -> scanRemote(remote);
+        };
+    }
+
+    @Nonnull
+    private static Bom scanRemote(@Nonnull Remote remote) throws IOException {
+        // Public pulls can negotiate anonymous bearer tokens without opening the credential store.
+        Registry.Builder anonymous = Registry.builder();
+        if (remote.insecure()) {
+            anonymous.insecure().withTransportLocked(true);
+        }
+        System.err.println("Resolving image manifest...");
+        try {
+            return scanRegistry(anonymous.build(), remote.ref());
+        } catch (OrasException error) {
+            if (remote.insecure() || !RETRY_WITH_CREDENTIALS.contains(error.getStatusCode())) {
+                throw error;
+            }
+            System.err.println(
+                    "Registry returned HTTP "
+                            + error.getStatusCode()
+                            + ". Retrying with configured credentials...");
+            return scanRegistry(Registry.builder().defaults().build(), remote.ref());
+        }
+    }
+
+    @Nonnull
+    private static Bom scanRegistry(@Nonnull Registry registry, @Nonnull ContainerRef ref)
+            throws IOException {
+        // Resolve any platform index and pin the manifest digest used for the entire scan.
+        ManifestSelector selector = new ManifestSelector();
+        var descriptor = registry.getDescriptor(ref);
+        while (ManifestSelector.isIndex(descriptor.getMediaType())) {
+            ManifestDescriptor selected = ManifestSelector.select(Index.fromJson(descriptor.getJson()));
+            ref = ref.withDigest(selector.next(selected));
+            descriptor = registry.getDescriptor(ref);
+        }
+        if (descriptor.getDigest() != null) {
+            ref = ref.withDigest(ManifestSelector.digest(descriptor.getDigest()));
+        }
+        return scanLayers(registry, ref, registry.getManifest(ref));
+    }
+
+    @Nonnull
+    private static Bom scanLayout(@Nonnull Layout target) throws IOException {
+        // Read existing layout metadata without letting a builder initialize a missing layout.
+        Path folder = target.folder();
+        if (!Files.isRegularFile(folder.resolve("oci-layout"))
+                || !Files.isRegularFile(folder.resolve("index.json"))) {
+            throw new IOException("Expected an OCI image layout at " + folder);
+        }
+        OCILayout layout = OCILayout.fromLayoutIndex(folder);
+        LayoutRef base = LayoutRef.of(layout);
+        Index index = layout.getIndex(base);
+        ManifestDescriptor top =
+                target.selector() == null
+                        ? ManifestSelector.select(index)
+                        : ManifestSelector.tagged(index, target.selector());
+
+        // Nested indexes are content-addressed blobs, distinct from the top-level index.json.
+        ManifestDescriptor manifest =
+                new ManifestSelector()
+                        .resolve(top, digest -> Index.fromJson(blob(layout, base, digest)));
+        if (!ManifestSelector.isImageManifest(manifest.getMediaType())) {
+            throw new IOException(
+                    "Expected an OCI or Docker image manifest: " + manifest.getMediaType());
+        }
+        String digest = ManifestSelector.digest(manifest.getDigest());
+        return scanLayers(layout, base, Manifest.fromJson(blob(layout, base, digest)));
+    }
+
+    @Nonnull
+    private static String blob(
+            @Nonnull OCILayout layout, @Nonnull LayoutRef base, @Nonnull String digest) {
+        return new String(layout.getBlob(base.withDigest(digest)), StandardCharsets.UTF_8);
+    }
+
+    @Nonnull
+    private static <T extends Ref<T>> Bom scanLayers(
+            @Nonnull OCI<T> store, @Nonnull T ref, @Nonnull Manifest manifest) throws IOException {
+        // Spool regular file bodies under generated names. Archive paths only exist in the logical
+        // overlay.
+        try (LayerFilesystem filesystem = new LayerFilesystem()) {
+            System.err.println("Reading " + manifest.getLayers().size() + " image layers...");
+            for (Layer layer : manifest.getLayers()) {
+                // ORAS verifies the complete compressed blob before tar readers skip padding or
+                // members.
+                Path archive = filesystem.archive();
+                try (InputStream download =
+                        store.fetchBlob(ref.withDigest(ManifestSelector.digest(layer.getDigest())))) {
+                    Files.copy(download, archive);
+                }
+                try (InputStream blob = Files.newInputStream(archive)) {
+                    filesystem.apply(layer.getMediaType(), blob);
+                } finally {
+                    Files.deleteIfExists(archive);
+                }
+            }
+
+            // Hand only the surviving paths to the same detectors as a directory scan.
+            System.err.println("Scanning files in the final image filesystem...");
+            return FileAnalyzer.analyze(filesystem);
+        }
+    }
+}

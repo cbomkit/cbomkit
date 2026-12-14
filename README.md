@@ -38,7 +38,7 @@ Expressions such as `CipherString = DEFAULT` and hybrid groups such as `X25519ML
 
 ## Code layout
 
-The Java packages live under `src/main/java/org/cbomkit/cli/`. A scan obtains a tree of files, runs the file detectors over each file in a fixed order and collects one CycloneDX report. Code scans pass the same tree to the upstream language analyzers instead.
+The Java packages live under `src/main/java/org/pqca/`. A scan obtains a tree of files, runs the file detectors over each file in a fixed order and collects one CycloneDX report. Code scans pass the same tree to the upstream language analyzers instead.
 
 | Package | Responsibility |
 | --- | --- |
@@ -59,9 +59,9 @@ Each detector claims the lines of every finding it reports. A later detector lea
 
 ## Adding a scanner
 
-Implement `org.cbomkit.cli.scan.ScannerPlugin` in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. The request carries the original target string and the absolute, normalized output path. Local scanners can call `request.targetDirectory()` to resolve and validate the target. Return a CycloneDX `Bom`. The CLI handles `-o` and writes it after a successful scan.
+Implement `org.pqca.scan.ScannerPlugin` in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. The request carries the original target string and the absolute, normalized output path. Local scanners can call `request.targetDirectory()` to resolve and validate the target. Return a CycloneDX `Bom`. The CLI handles `-o` and writes it after a successful scan.
 
-Register the fully qualified class name on its own line in `META-INF/services/org.cbomkit.cli.scan.ScannerPlugin`. For a built-in scanner, add it to the existing service file and rebuild. For a separately packaged scanner, include the service file in its JAR and place the JAR and any additional dependencies in the distribution's `lib/` directory. Run the packaged `cbomkit scan --help` launcher to see the new command. [Plugin interface](src/main/java/org/cbomkit/cli/scan/ScannerPlugin.java) · [Built-in providers](src/main/resources/META-INF/services/org.cbomkit.cli.scan.ScannerPlugin)
+Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, add it to the existing service file and rebuild. For a separately packaged scanner, include the service file in its JAR and place the JAR and any additional dependencies in the distribution's `lib/` directory. Run the packaged `cbomkit scan --help` launcher to see the new command. [Plugin interface](src/main/java/org/pqca/scan/ScannerPlugin.java) · [Built-in providers](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin)
 
 ## SecretSifter coverage baseline
 
