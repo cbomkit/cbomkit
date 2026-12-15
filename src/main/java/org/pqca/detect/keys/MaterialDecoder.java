@@ -26,7 +26,10 @@ import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPrivateKey;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPublicKey;
 import org.pqca.detect.keys.DecodedMaterial.EncryptedPrivateKey;
+import org.pqca.detect.keys.DecodedMaterial.OpenSshCipher;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshPrivateKey;
+import org.pqca.detect.keys.DecodedMaterial.PemCipher;
+import org.pqca.detect.keys.DecodedMaterial.Pkcs8Scheme;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -74,10 +77,16 @@ final class MaterialDecoder {
                 case PEMKeyPair pair -> List.of(new DecodedPrivateKey(pair.getPrivateKeyInfo(), "PEM"));
                 case PrivateKeyInfo info -> List.of(new DecodedPrivateKey(info, "PEM"));
                 case SubjectPublicKeyInfo info -> List.of(new DecodedPublicKey(info));
-                case PKCS8EncryptedPrivateKeyInfo ignored ->
-                        List.of(new EncryptedPrivateKey("PEM", null));
-                case PEMEncryptedKeyPair ignored ->
-                        List.of(new EncryptedPrivateKey("PEM", legacyKeyType(label)));
+                case PKCS8EncryptedPrivateKeyInfo info ->
+                        List.of(
+                                new EncryptedPrivateKey(
+                                        "PEM", null, new Pkcs8Scheme(info.getEncryptionAlgorithm())));
+                case PEMEncryptedKeyPair pair ->
+                        List.of(
+                                new EncryptedPrivateKey(
+                                        "PEM",
+                                        legacyKeyType(label),
+                                        new PemCipher(pair.getDekAlgName())));
                 case null, default -> List.of();
             };
         }
@@ -108,8 +117,11 @@ final class MaterialDecoder {
                 && first instanceof ASN1Sequence
                 && second instanceof ASN1OctetString) {
             // Other structures pair an identifier with an octet string, e.g. DigestInfo.
-            return isKeyEncryption(EncryptedPrivateKeyInfo.getInstance(sequence))
-                    ? List.of(new EncryptedPrivateKey("DER", null))
+            EncryptedPrivateKeyInfo info = EncryptedPrivateKeyInfo.getInstance(sequence);
+            return isKeyEncryption(info)
+                    ? List.of(
+                            new EncryptedPrivateKey(
+                                    "DER", null, new Pkcs8Scheme(info.getEncryptionAlgorithm())))
                     : List.of();
         }
         if (sequence.size() >= 3
@@ -148,20 +160,22 @@ final class MaterialDecoder {
             throw new IOException("Not an OpenSSH private key");
         }
 
-        // Skip the cipher, KDF and KDF options to reach the first public key.
+        // The cipher and KDF are named in clear before the first public key.
         ByteBuffer buffer = ByteBuffer.wrap(container).position(OPENSSH_MAGIC.length);
-        for (int field = 0; field < 3; field++) {
-            sshString(buffer);
-        }
+        String cipher = new String(sshString(buffer), StandardCharsets.US_ASCII);
+        String kdf = new String(sshString(buffer), StandardCharsets.US_ASCII);
+        sshString(buffer);
+        @Nullable OpenSshCipher protection =
+                cipher.equals("none") ? null : new OpenSshCipher(cipher, kdf);
         if (buffer.getInt() < 1) {
             throw new IOException("OpenSSH private key container without keys");
         }
         byte[] publicBlob = sshString(buffer);
         try {
-            return new OpenSshPrivateKey(sshPublicKey(publicBlob));
+            return new OpenSshPrivateKey(sshPublicKey(publicBlob), protection);
         } catch (IOException | RuntimeException unsupported) {
             // Report the key without an algorithm.
-            return new OpenSshPrivateKey(null);
+            return new OpenSshPrivateKey(null, protection);
         }
     }
 
