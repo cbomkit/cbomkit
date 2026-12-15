@@ -38,8 +38,6 @@ class ResolvePurlCommandTest {
         assertThat(credentials.token()).isEqualTo(secret);
         assertThat(command.toString()).doesNotContain(secret);
         assertThat(credentials.toString()).doesNotContain(secret);
-        assertThat(new FetchDataFromDepsDevCommand(command.id(), credentials).toString())
-                .doesNotContain(secret);
     }
 
     @Test
@@ -53,7 +51,5 @@ class ResolvePurlCommandTest {
         assertThat(credentials.password()).isEqualTo(secret);
         assertThat(command.toString()).doesNotContain(secret);
         assertThat(credentials.toString()).doesNotContain(secret);
-        assertThat(new FetchDataFromDepsDevCommand(command.id(), credentials).toString())
-                .doesNotContain(secret);
     }
 }

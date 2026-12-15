@@ -31,7 +31,6 @@
         </div>
       </div> -->
     </div>
-    <FooterView />
   </div>
 </template>
 
@@ -41,7 +40,6 @@ import HeaderBar from "@/components/global/HeaderBar.vue";
 import HomeView from "@/components/home/HomeView.vue";
 import ResultsView from "@/components/results/ResultsView.vue";
 import NotificationsView from "@/components/global/NotificationsView.vue";
-import FooterView from "@/components/global/FooterView.vue";
 import DebugView from "@/components/DebugView.vue";
 import "@/styles/carbon-both.css"; // This stylesheet contains both light and dark modes
 
@@ -52,7 +50,6 @@ export default {
     HomeView,
     ResultsView,
     NotificationsView,
-    FooterView,
     // eslint-disable-next-line vue/no-unused-components
     DebugView,
   },

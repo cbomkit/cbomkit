@@ -20,10 +20,8 @@
 package com.ibm.usecases.scanning.services.git;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.ibm.domain.scanning.Commit;
 import com.ibm.domain.scanning.GitUrl;
 import com.ibm.domain.scanning.Scan;
 import com.ibm.infrastructure.Configuration;
@@ -31,8 +29,6 @@ import com.ibm.usecases.scanning.errors.GitCloneFailed;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.annotation.Nonnull;
 import java.io.File;
-import org.apache.commons.io.FileUtils;
-import org.eclipse.jgit.api.errors.TransportException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -45,49 +41,19 @@ public class GitServiceTest {
     }
 
     @Test
-    @DisplayName("Test of git clone")
-    void testGitClone() {
+    @DisplayName("Remote hosts outside the allow-list are rejected before any network access")
+    void testRemoteHostRejected() {
         GitUrl gitUrl = new GitUrl("https://github.com/mastercard/client-encryption-java");
-        Commit commit = new Commit("1b27c1d");
-
-        assertThatCode(
-                        () -> {
-                            GitService gitService =
-                                    new GitService(config.getBaseCloneDirPath(), null);
-                            CloneResultDTO git =
-                                    gitService.clone(gitUrl, Scan.REVISION_MAIN, commit);
-                            assertThat(git).isNotNull();
-                            assertThat(git.directory().getParent())
-                                    .isEqualTo(config.getBaseCloneDirPath());
-                            assertThat(git.commit()).isEqualTo(commit);
-
-                            // cleanup
-                            FileUtils.deleteDirectory(git.directory());
-                        })
-                .doesNotThrowAnyException();
-    }
-
-    @Test
-    @DisplayName("Test of git clone fail")
-    void testGitCloneFail() {
-        GitUrl gitUrl = new GitUrl("http://svn.apache.org/viewvc/commons/proper/codec/trunk");
-
         int numCloneDirs = new File(config.getBaseCloneDirPath()).list().length;
-        assertThatThrownBy(
-                        () -> {
-                            GitService gitService =
-                                    new GitService(config.getBaseCloneDirPath(), null);
-                            gitService.clone(gitUrl, Scan.REVISION_MAIN, null);
-                        })
-                .isInstanceOf(GitCloneFailed.class)
-                .hasMessage("Git clone from " + gitUrl.value() + " failed")
-                .hasCauseInstanceOf(TransportException.class)
-                .cause()
-                .hasMessage(
-                        gitUrl.value()
-                                + ": Authentication is required but no CredentialsProvider has been registered");
 
-        // Test that no clone dir was left
+        assertThatThrownBy(
+                        () ->
+                                new GitService(config.getBaseCloneDirPath(), null)
+                                        .clone(gitUrl, Scan.REVISION_MAIN, null))
+                .isInstanceOf(GitCloneFailed.class)
+                .hasMessageContaining("cbomkit.git.allowed-hosts");
+
+        // no clone dir was created
         assertThat(new File(config.getBaseCloneDirPath()).list()).hasSize(numCloneDirs);
     }
 }

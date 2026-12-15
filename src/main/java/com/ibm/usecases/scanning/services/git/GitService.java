@@ -32,6 +32,8 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,6 +47,7 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
+import org.eclipse.microprofile.config.ConfigProvider;
 import org.pqca.errors.ClientDisconnected;
 import org.pqca.progress.IProgressDispatcher;
 import org.pqca.progress.ProgressMessage;
@@ -82,6 +85,7 @@ public final class GitService {
     public CloneResultDTO clone(
             @Nonnull GitUrl gitUrl, @Nonnull Revision revision, @Nullable Commit commit)
             throws GitCloneFailed, ClientDisconnected {
+        checkHostAllowed(gitUrl);
         final File scanCloneFile = createDirectory();
         try {
             final Git clonedRepo =
@@ -181,6 +185,29 @@ public final class GitService {
                                 }
                             });
             throw new GitCloneFailed("Git clone from " + gitUrl.value() + " failed", e);
+        }
+    }
+
+    // local-only guard: file:// is always fine, remote hosts must be explicitly allowed
+    private static void checkHostAllowed(@Nonnull GitUrl gitUrl) throws GitCloneFailed {
+        final String host;
+        try {
+            final URI uri = URI.create(gitUrl.value());
+            if ("file".equalsIgnoreCase(uri.getScheme())) {
+                return;
+            }
+            host = uri.getHost();
+        } catch (IllegalArgumentException e) {
+            throw new GitCloneFailed("Invalid git URL", e);
+        }
+        final String allowed =
+                ConfigProvider.getConfig()
+                        .getOptionalValue("cbomkit.git.allowed-hosts", String.class)
+                        .orElse("");
+        if (host == null
+                || Arrays.stream(allowed.split(",")).noneMatch(h -> h.trim().equalsIgnoreCase(host))) {
+            throw new GitCloneFailed(
+                    "Host '" + host + "' is not in cbomkit.git.allowed-hosts (local-only mode)");
         }
     }
 

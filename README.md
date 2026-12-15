@@ -28,9 +28,7 @@ Open the web app at <http://localhost:8001>. The API status endpoint is at <http
 
 | Deployment | How to start |
 | --- | --- |
-| Development images | Run `make edge` with the same `.env.production` file. |
 | Podman Compose | Install `podman-compose` and run `make production ENGINE=podman`. |
-| OpenShift with Helm | The `make deploy` target uses `CLUSTER_DOMAIN` from `.env.production` and the [Helm chart](chart/). The chart currently rejects its configured legacy PostgreSQL image during rendering. |
 | Docker Compose with Open Policy Agent (OPA) | Follow the [OPA compliance guide](docs/OPA_COMPLIANCE.md#start-cbomkit-with-opa). |
 
 </details>

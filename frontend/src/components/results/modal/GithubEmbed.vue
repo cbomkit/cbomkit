@@ -1,42 +1,20 @@
 <template>
-  <!-- The key below makes vue refresh the component when the link changes -->
-  <div :key="embededLink">
-    <!-- Code snippet -->
-    <component :is="'script'" :src="embededLink" async></component>
-    <!-- Placeholder -->
-    <div v-if="!embededLink" class="placeholder-code">
-      <cv-button kind="ghost" v-on:click="$emit('open-code')">
-        Specify the branch to display a code snippet
-      </cv-button>
-    </div>
+  <!-- Local-only: no third-party embed script is loaded (emgithub.com would receive the file URL) -->
+  <div class="placeholder-code">
+    {{ location }}
   </div>
 </template>
 
 <script>
-import {model} from "@/model.js";
-import {getCodeLink} from "@/helpers";
-
 export default {
   name: "GithubEmbed",
-  data() {
-    return {
-      model,
-      numberOfLinesBeforeAfter: 4,
-    };
-  },
   props: {
     asset: null,
   },
   computed: {
-    embededLink() {
-      let codeUrl = getCodeLink(this.asset, this.numberOfLinesBeforeAfter);
-      if (codeUrl !== undefined && codeUrl !== null && codeUrl.includes("github.com")) {
-        let theme = model.useDarkMode ? "github-dark" : "github";
-          return `https://emgithub.com/embed-v2.js?target=${encodeURIComponent(
-              codeUrl
-          )}&style=${theme}&type=code&showBorder=on&showLineNumbers=on&showFullPath=on`;
-        }
-      return "";
+    location() {
+      const occurrences = this.asset?.evidence?.occurrences || [];
+      return occurrences.map((o) => `${o.location}:${o.line}`).join(", ");
     },
   },
 };

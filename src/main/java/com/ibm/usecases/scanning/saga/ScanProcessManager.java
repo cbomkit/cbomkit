@@ -46,11 +46,11 @@ import com.ibm.usecases.scanning.errors.NoGitUrlSpecifiedForScan;
 import com.ibm.usecases.scanning.errors.NoIndexForProject;
 import com.ibm.usecases.scanning.errors.NoProjectDirectoryProvided;
 import com.ibm.usecases.scanning.errors.NoPurlSpecifiedForScan;
+import com.ibm.usecases.scanning.errors.PurlResolutionFailed;
 import com.ibm.usecases.scanning.services.git.CloneResultDTO;
 import com.ibm.usecases.scanning.services.git.GitService;
 import com.ibm.usecases.scanning.services.pkg.MavenPackageFinderService;
 import com.ibm.usecases.scanning.services.pkg.PypiPackageFinderService;
-import com.ibm.usecases.scanning.services.resolve.DepsDevService;
 import com.ibm.usecases.scanning.services.resolve.GithubPurlResolver;
 import com.ibm.usecases.scanning.services.resolve.PurlResolver;
 import jakarta.annotation.Nonnull;
@@ -131,10 +131,14 @@ public final class ScanProcessManager extends ProcessManager<ScanId, Scan> {
                 scan.getPurl().orElseThrow(() -> new NoPurlSpecifiedForScan(scanId));
 
         try {
-            final PurlResolver resolver =
-                    purl.getType().equals(PackageURL.StandardTypes.GITHUB)
-                            ? new GithubPurlResolver()
-                            : new DepsDevService();
+            // local-only: deps.dev lookup removed, only pkg:github PURLs can be resolved
+            if (!purl.getType().equals(PackageURL.StandardTypes.GITHUB)) {
+                throw new PurlResolutionFailed(
+                        purl.getCoordinates(),
+                        new UnsupportedOperationException(
+                                "Only pkg:github PURLs are supported in local-only mode"));
+            }
+            final PurlResolver resolver = new GithubPurlResolver();
             final GitUrl gitUrl = resolver.resolve(purl);
 
             // update aggregate

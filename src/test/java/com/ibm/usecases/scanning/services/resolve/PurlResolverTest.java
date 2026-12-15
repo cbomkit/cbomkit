@@ -32,42 +32,6 @@ import org.junit.jupiter.api.Test;
 public class PurlResolverTest {
 
     @Test
-    @DisplayName("Test of Maven Purl resolution via deps.dev")
-    void testDepsDevResolve() {
-        assertThatCode(
-                        () -> {
-                            PurlResolver resolver = new DepsDevService();
-                            GitUrl gitUrl =
-                                    resolver.resolve(
-                                            new PackageURL(
-                                                    "pkg:maven/io.quarkus/quarkus-fs-util@0.0.10"));
-                            gitUrl.validate();
-                            assertThat(gitUrl.value())
-                                    .isEqualTo("https://github.com/quarkusio/quarkus-fs-util");
-                        })
-                .doesNotThrowAnyException();
-    }
-
-    @Test
-    @DisplayName("Test of prefix and suffix normalization")
-    void testNormalizeResolve() {
-        assertThatCode(
-                        () -> {
-                            PurlResolver resolver = new DepsDevService();
-                            GitUrl gitUrl =
-                                    resolver.resolve(
-                                            new PackageURL(
-                                                    "pkg:maven/com.jayway.jsonpath/json-path@2.9.0"));
-                            gitUrl.validate();
-                            // normalization result of
-                            // "scm:git:git://github.com/jayway/JsonPath.git"
-                            assertThat(gitUrl.value())
-                                    .isEqualTo("https://github.com/jayway/JsonPath");
-                        })
-                .doesNotThrowAnyException();
-    }
-
-    @Test
     @DisplayName("Test of Github Purl resolution")
     void testGithubResolve() {
         assertThatCode(
