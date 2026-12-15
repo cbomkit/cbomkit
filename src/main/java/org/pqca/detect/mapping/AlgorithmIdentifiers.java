@@ -12,9 +12,13 @@ import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.Signature;
 import com.ibm.mapper.utils.DetectionLocation;
 
+import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x9.ECNamedCurveTable;
+import org.bouncycastle.asn1.x9.X9ECParameters;
+import org.bouncycastle.asn1.x9.X9ECParametersHolder;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.operator.DefaultAlgorithmNameFinder;
 
@@ -82,14 +86,50 @@ public final class AlgorithmIdentifiers {
             return Optional.empty();
         }
 
-        // Map a named curve through the same mapper as source scans. Explicit or unknown curve
-        // parameters still identify an EC key.
+        // Resolve both encodings through the same OID so curve aliases map to one algorithm.
+        @Nullable ASN1ObjectIdentifier oid = curveOid(id.getParameters());
         Optional<IAlgorithm> curve = Optional.empty();
-        if (id.getParameters() instanceof ASN1ObjectIdentifier oid) {
+        if (oid != null) {
             @Nullable String name = ECNamedCurveTable.getName(oid);
             curve = CURVES.parse(name == null ? oid.getId() : name, location).map(IAlgorithm.class::cast);
         }
         return curve.or(() -> byName("EC", location));
+    }
+
+    @Nullable
+    private static ASN1ObjectIdentifier curveOid(@Nullable ASN1Encodable parameters) {
+        if (parameters == null) {
+            return null;
+        }
+        return switch (parameters.toASN1Primitive()) {
+            case ASN1ObjectIdentifier oid -> oid;
+            case ASN1Sequence sequence -> explicitCurveOid(sequence);
+            default -> null;
+        };
+    }
+
+    @Nullable
+    private static ASN1ObjectIdentifier explicitCurveOid(@Nonnull ASN1Sequence sequence) {
+        try {
+            X9ECParameters explicit = X9ECParameters.getInstance(sequence);
+            var names = ECNamedCurveTable.getNames();
+            while (names.hasMoreElements()) {
+                String name = (String) names.nextElement();
+                @Nullable X9ECParametersHolder candidate = ECNamedCurveTable.getByNameLazy(name);
+                if (candidate == null || !candidate.getCurve().equals(explicit.getCurve())) {
+                    continue;
+                }
+                // The same curve equation can have a different generator. Compare points, not
+                // their encodings, since either generator can be compressed.
+                X9ECParameters named = candidate.getParameters();
+                if (named.getN().equals(explicit.getN()) && named.getG().equals(explicit.getG())) {
+                    return ECNamedCurveTable.getOID(name);
+                }
+            }
+        } catch (RuntimeException malformed) {
+            // Unreadable parameters or an invalid generator still identify an EC key.
+        }
+        return null;
     }
 
     @Nonnull
