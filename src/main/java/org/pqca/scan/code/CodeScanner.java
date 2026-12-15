@@ -87,10 +87,11 @@ public final class CodeScanner implements ScannerPlugin {
     /**
      * Assigns every code file to the nearest module its language's indexer recognizes, or to the
      * checkout root for loose files, in one walk of the checkout.
+     *
+     * <p>The CLI walks the tree itself instead of calling {@code IndexingService.index}, so every
+     * code file is scanned. The upstream indexers leave out test sources by default, such as {@code
+     * tests/} and {@code src/test/}, and a single walk is where the CLI's own path filters apply.
      */
-    // TODO(sonar-cryptography) Use IndexingService.index once it keeps files outside a module
-    //  (cbomkit/sonar-cryptography#695). Its walk drops them once the checkout has a module, so the
-    //  CLI walks the tree and builds the InputFiles itself.
     @Nonnull
     private static Map<Language, Map<Path, List<InputFile>>> modules(@Nonnull Path root)
             throws IOException {

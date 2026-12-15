@@ -2,6 +2,7 @@ package org.pqca.detect.keys;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Oid;
@@ -87,7 +88,7 @@ class KeyMaterialDetectorTest {
     }
 
     @Test
-    void encryptedKeysKeepTheirFormatWithoutAnAlgorithm() throws Exception {
+    void encryptedKeysKeepTheirFormatAndProtectionWithoutAnAlgorithm() throws Exception {
         byte[] encrypted = resource("encrypted-key.der");
         PrivateKey pem =
                 (PrivateKey)
@@ -97,8 +98,13 @@ class KeyMaterialDetectorTest {
         PrivateKey der = (PrivateKey) detect(FileContent.ofBytes("k.der", encrypted)).nodes().getFirst();
         assertEquals("PEM", pem.getKeyFormat().orElseThrow());
         assertEquals("DER", der.getKeyFormat().orElseThrow());
-        assertFalse(pem.hasChildren());
-        assertFalse(der.hasChildren());
+        for (PrivateKey key : List.of(pem, der)) {
+            // The envelope's scheme protects the key and is never taken as its algorithm.
+            assertTrue(key.getChildren().values().stream().noneMatch(Algorithm.class::isInstance));
+            assertEquals(
+                    "PBES2-AES-256-CBC",
+                    key.getSecuredBy().orElseThrow().getAlgorithm().orElseThrow().asString());
+        }
     }
 
     @Test

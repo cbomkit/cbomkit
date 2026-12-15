@@ -221,15 +221,25 @@ class PackagedCliIT {
                                 "public-key certificate/cert.pem DER")),
                 keys::toString);
 
-        // The encrypted key keeps its format and occurrence without a guessed algorithm.
+        // The encrypted key keeps its format and occurrence without a guessed algorithm. Its
+        // envelope's scheme is reported as securedBy and references the KDF and the cipher.
         JsonNode encrypted =
                 components.values().stream()
                         .filter(c -> location(c).equals("encrypted_key/pbes2.pem"))
+                        .filter(c -> c.at("/cryptoProperties/assetType").asText().equals("related-crypto-material"))
                         .findFirst()
                         .orElseThrow();
         JsonNode material = encrypted.at("/cryptoProperties/relatedCryptoMaterialProperties");
         assertFalse(material.has("algorithmRef"));
         assertFalse(material.has("value"));
+        JsonNode scheme = components.get(material.at("/securedBy/algorithmRef").asText());
+        assertEquals("PBES2-AES-256-CBC", scheme.path("name").asText());
+        assertEquals(List.of(scheme.path("bom-ref").asText()), dependsOn(report, encrypted));
+        var parts = new ArrayList<String>();
+        for (String ref : dependsOn(report, scheme)) {
+            parts.add(components.get(ref).path("name").asText());
+        }
+        assertEquals(List.of("AES-256-CBC", "PBKDF2-HMAC-SHA-256"), parts.stream().sorted().toList());
 
         // The ML-KEM key's reference and dependency name the same algorithm component.
         JsonNode mlkem =

@@ -1,6 +1,7 @@
 package org.pqca.detect.keys;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
@@ -8,6 +9,7 @@ import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1Encoding;
@@ -65,7 +67,8 @@ final class MaterialMapper {
                             key.keyType() == null
                                     ? null
                                     : AlgorithmIdentifiers.keyAlgorithm(key.keyType(), location)
-                                            .orElse(null));
+                                            .orElse(null),
+                            ProtectionMapper.securedBy(key.protection(), location));
             case OpenSshPrivateKey key -> openSshPrivateKey(key, location);
         };
     }
@@ -145,16 +148,23 @@ final class MaterialMapper {
     @Nonnull
     private static PrivateKey openSshPrivateKey(
             @Nonnull OpenSshPrivateKey key, @Nonnull DetectionLocation location) {
+        // The container's cipher protects the key, whose algorithm its public half names.
+        @Nullable
+        SecuredBy securedBy =
+                key.protection() == null
+                        ? null
+                        : ProtectionMapper.securedBy(key.protection(), location);
         SubjectPublicKeyInfo info = key.publicKey();
         if (info == null) {
-            return new PrivateKey(location, "OpenSSH");
+            return new PrivateKey(location, "OpenSSH", null, securedBy);
         }
         AlgorithmIdentifier id = info.getAlgorithm();
         PrivateKey privateKey =
                 new PrivateKey(
                         location,
                         "OpenSSH",
-                        AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null));
+                        AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
+                        securedBy);
         return withRsaLength(privateKey, id, () -> rsaModulus(info), location);
     }
 
