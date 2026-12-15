@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import jakarta.annotation.Nonnull;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 
 import land.oras.Config;
 import land.oras.ContainerRef;
@@ -34,6 +35,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -101,7 +103,7 @@ class ImageIT {
     private static JsonNode sortedOccurrences(@Nonnull JsonNode component) {
         var occurrences = new ArrayList<JsonNode>();
         component.at("/evidence/occurrences").forEach(occurrences::add);
-        occurrences.sort(java.util.Comparator.comparing(o -> o.path("location").asText()));
+        occurrences.sort(Comparator.comparing(o -> o.path("location").asText()));
         return JSON.valueToTree(occurrences);
     }
 
@@ -399,6 +401,14 @@ class ImageIT {
                             .set(
                                     "occurrences",
                                     JSON.valueToTree(occurrences.stream().sorted().toList()));
+                }
+                if (copy.get("dependsOn") instanceof ArrayNode targets) {
+                    // Sort by resolved component, since each scan generates different references.
+                    List<JsonNode> sorted =
+                            targets.valueStream()
+                                    .sorted(Comparator.comparing(ref -> refs.get(ref.asText())))
+                                    .toList();
+                    targets.removeAll().addAll(sorted);
                 }
                 String record = JSON.writeValueAsString(copy);
                 for (var entry : refs.entrySet()) {
