@@ -3,6 +3,7 @@ package org.pqca.detect.mapping;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.ibm.mapper.model.Algorithm;
+import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Oid;
@@ -10,11 +11,50 @@ import com.ibm.mapper.model.Signature;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.DERSequence;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.bouncycastle.asn1.x9.ECNamedCurveTable;
+import org.bouncycastle.asn1.x9.X9ECParameters;
+import org.bouncycastle.asn1.x9.X9ECPoint;
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.junit.jupiter.api.Test;
+
+import java.math.BigInteger;
+import java.util.List;
 
 class AlgorithmIdentifiersTest {
     private static final DetectionLocation LOCATION = new DetectionLocation("etc/cert.pem", 1);
+
+    @Test
+    void explicitP384IsRecognizedWithACompressedGeneratorAndNoSeedOrCofactor() throws Exception {
+        X9ECParameters p384 = ECNamedCurveTable.getByName("secp384r1");
+        X9ECParameters explicit =
+                new X9ECParameters(p384.getCurve(), new X9ECPoint(p384.getG(), true), p384.getN());
+        AlgorithmIdentifier id = new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, explicit);
+        AlgorithmIdentifier decoded = AlgorithmIdentifier.getInstance(id.getEncoded());
+        IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(decoded, LOCATION).orElseThrow();
+        assertEquals("EC-secp384r1", key.asString());
+        assertEquals("secp384r1", key.hasChildOfType(EllipticCurve.class).orElseThrow().asString());
+    }
+
+    @Test
+    void unmatchedOrMalformedParametersLeaveTheCurveUnknown() {
+        X9ECParameters p256 = ECNamedCurveTable.getByName("secp256r1");
+        X9ECParameters otherGenerator =
+                new X9ECParameters(
+                        p256.getCurve(), new X9ECPoint(p256.getG().twice(), false), p256.getN());
+        X9ECParameters otherOrder =
+                new X9ECParameters(
+                        p256.getCurve(), p256.getBaseEntry(), p256.getN().subtract(BigInteger.ONE));
+
+        for (var parameters : List.of(otherGenerator, otherOrder, new DERSequence())) {
+            AlgorithmIdentifier id =
+                    new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, parameters);
+            IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id, LOCATION).orElseThrow();
+            assertEquals("EC", key.asString());
+            assertTrue(key.hasChildOfType(EllipticCurve.class).isEmpty());
+        }
+    }
 
     @Test
     void slhDsaKeysAndSignaturesKeepTheirParameterSetAndOid() {

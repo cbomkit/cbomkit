@@ -7,17 +7,31 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.annotation.Nonnull;
 
+import org.bouncycastle.asn1.sec.ECPrivateKey;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
+import org.bouncycastle.asn1.x9.ECNamedCurveTable;
+import org.bouncycastle.asn1.x9.X9ECParameters;
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
+import org.bouncycastle.cert.X509v3CertificateBuilder;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.util.io.pem.PemObject;
+import org.bouncycastle.util.io.pem.PemWriter;
 import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -393,6 +407,69 @@ class PackagedCliIT {
         assertEquals(
                 "secp256r1", algorithm.at("/cryptoProperties/algorithmProperties/curve").asText());
         assertEquals(3, components.size());
+    }
+
+    @Test
+    void explicitAndNamedP256KeysShareOneAlgorithm() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("ec"));
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        KeyPair pair = generator.generateKeyPair();
+        SubjectPublicKeyInfo named = SubjectPublicKeyInfo.getInstance(pair.getPublic().getEncoded());
+        Files.write(root.resolve("named.pub"), named.getEncoded());
+
+        // Encode the same key with the full parameters, as OpenSSL's -param_enc explicit does.
+        X9ECParameters p256 = ECNamedCurveTable.getByName("secp256r1");
+        SubjectPublicKeyInfo explicit =
+                new SubjectPublicKeyInfo(
+                        new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, p256),
+                        named.getPublicKeyData());
+        Files.write(root.resolve("explicit.pub"), explicit.getEncoded());
+        ECPrivateKey privateKey =
+                new ECPrivateKey(
+                        p256.getN().bitLength(),
+                        ((java.security.interfaces.ECPrivateKey) pair.getPrivate()).getS(),
+                        named.getPublicKeyData(),
+                        p256);
+        try (PemWriter writer =
+                new PemWriter(Files.newBufferedWriter(root.resolve("explicit.key")))) {
+            writer.writeObject(new PemObject("EC PRIVATE KEY", privateKey.getEncoded()));
+        }
+
+        X500Name name = new X500Name("CN=explicit");
+        Date now = new Date();
+        var certificate =
+                new X509v3CertificateBuilder(
+                                name,
+                                BigInteger.ONE,
+                                now,
+                                new Date(now.getTime() + 86_400_000L),
+                                name,
+                                explicit)
+                        .build(
+                                new JcaContentSignerBuilder("SHA256withECDSA")
+                                        .build(pair.getPrivate()));
+        Files.write(root.resolve("explicit.crt"), certificate.getEncoded());
+
+        var components = byReference(scan(temp, "dir", root.toString(), "ec.json"));
+        var keys = new HashMap<String, String>();
+        for (JsonNode component : components.values()) {
+            JsonNode material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if (material.has("algorithmRef")) {
+                keys.put(
+                        material.path("type").asText() + " " + location(component),
+                        material.get("algorithmRef").asText());
+            }
+        }
+        String ref = keys.get("public-key named.pub");
+        assertNotNull(ref);
+        assertEquals(ref, keys.get("public-key explicit.pub"));
+        assertEquals(ref, keys.get("private-key explicit.key"));
+        assertEquals(ref, keys.get("public-key explicit.crt"));
+        JsonNode algorithm = components.get(ref);
+        assertEquals("EC-secp256r1", algorithm.path("name").asText());
+        assertEquals(
+                "secp256r1", algorithm.at("/cryptoProperties/algorithmProperties/curve").asText());
     }
 
     @Test
