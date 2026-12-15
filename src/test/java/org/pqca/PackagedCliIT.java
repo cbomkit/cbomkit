@@ -300,7 +300,14 @@ class PackagedCliIT {
         }
         assertTrue(
                 configured.containsAll(
-                        List.of("TLSv1.2", "TLSv1.3", "TLS", "x25519", "ECDH-secp256r1", "SHA-256")),
+                        List.of(
+                                "TLSv1.2",
+                                "TLSv1.3",
+                                "TLS",
+                                "x25519",
+                                "ML-KEM-768",
+                                "ECDH-secp256r1",
+                                "SHA-256")),
                 configured::toString);
         JsonNode tls13 =
                 components.values().stream()

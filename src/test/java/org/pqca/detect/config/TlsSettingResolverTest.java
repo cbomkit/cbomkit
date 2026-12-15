@@ -5,12 +5,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.ibm.mapper.model.CipherSuite;
 import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.NamedGroup;
 import com.ibm.mapper.model.collections.CipherSuiteCollection;
 import com.ibm.mapper.model.protocol.TLS;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 class TlsSettingResolverTest {
     private static List<INode> resolve(String key, String value) {
@@ -48,12 +51,31 @@ class TlsSettingResolverTest {
     }
 
     @Test
-    void groupsMapToKeyAgreementsAndSkipHybrids() {
+    void groupsKeepTheirSpellingAndHybridsBothAlgorithms() {
+        List<INode> groups = resolve("Groups", "X25519MLKEM768:X25519:P-256:?secp384r1:unknown");
         assertEquals(
-                List.of("x25519", "ECDH-secp256r1", "ECDH-secp384r1"),
-                resolve("Groups", "X25519MLKEM768:X25519:P-256:?secp384r1").stream()
+                List.of("X25519MLKEM768", "X25519", "P-256", "secp384r1"),
+                groups.stream().map(INode::asString).toList());
+        groups.forEach(group -> assertInstanceOf(NamedGroup.class, group));
+        assertEquals(
+                Set.of("x25519", "ML-KEM-768"),
+                groups.getFirst().getChildren().values().stream()
+                        .map(INode::asString)
+                        .collect(Collectors.toSet()));
+        assertEquals(
+                "ECDH-secp256r1",
+                groups.get(2).getChildren().values().iterator().next().asString());
+    }
+
+    @Test
+    void groupTuplesAndMarkersNameTheirGroupsInOrder() {
+        // OpenSSL 3.5 separates preference tuples with '/' and marks key shares with '*'.
+        assertEquals(
+                List.of("X25519MLKEM768", "X25519", "secp256r1"),
+                resolve("Groups", "*X25519MLKEM768 / X25519:?*secp256r1").stream()
                         .map(INode::asString)
                         .toList());
+        assertEquals(List.of("X448"), resolve("Curves", "X448").stream().map(INode::asString).toList());
     }
 
     @Test
