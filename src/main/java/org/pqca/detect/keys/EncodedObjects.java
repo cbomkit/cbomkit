@@ -15,9 +15,11 @@ import java.util.regex.Pattern;
 
 /** Locates PEM blocks, OpenSSH public-key lines and whole-file DER structures. */
 final class EncodedObjects {
+    // Key and certificate labels, and the PKCS7 and CMS labels of a certificate bundle.
     @Nonnull
     private static final Pattern PEM_START =
-            Pattern.compile("^-----BEGIN ((?:[A-Z0-9 ]+ )?(?:KEY|CERTIFICATE))-----[ \\t]*$");
+            Pattern.compile(
+                    "^-----BEGIN ((?:[A-Z0-9 ]+ )?(?:KEY|CERTIFICATE)|PKCS7|CMS)-----[ \\t]*$");
 
     @Nonnull
     private static final Pattern SSH_PUBLIC =
@@ -85,12 +87,20 @@ final class EncodedObjects {
         return objects;
     }
 
-    /** Whether the bytes are one definite-length ASN.1 sequence spanning the entire file. */
+    /**
+     * Whether the bytes are one ASN.1 sequence spanning the entire file. An indefinite length, which
+     * BER allows for a streamed CMS container, is checked when the structure is parsed.
+     */
     private static boolean spansWholeFile(@Nonnull byte[] bytes) {
         if (bytes.length < 2 || bytes[0] != 0x30) {
             return false;
         }
         int length = Byte.toUnsignedInt(bytes[1]);
+        if (length == 0x80) {
+            return bytes.length >= 4
+                    && bytes[bytes.length - 2] == 0
+                    && bytes[bytes.length - 1] == 0;
+        }
         if (length < 128) {
             return length + 2 == bytes.length;
         }

@@ -9,6 +9,11 @@ import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.ASN1OctetString;
 import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.ASN1Sequence;
+import org.bouncycastle.asn1.ASN1Set;
+import org.bouncycastle.asn1.ASN1TaggedObject;
+import org.bouncycastle.asn1.cms.CMSObjectIdentifiers;
+import org.bouncycastle.asn1.cms.ContentInfo;
+import org.bouncycastle.asn1.cms.SignedData;
 import org.bouncycastle.asn1.pkcs.EncryptedPrivateKeyInfo;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.x509.Certificate;
@@ -35,6 +40,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -70,10 +76,17 @@ final class MaterialDecoder {
                 @Nullable PemObject object = parser.readPemObject();
                 return object == null ? List.of() : List.of(openSshPrivateKey(object.getContent()));
             }
+            // Some tools label a PKCS#7 bundle CERTIFICATE, which the certificate parser rejects.
+            if (label.equals("CERTIFICATE")) {
+                @Nullable PemObject object = parser.readPemObject();
+                return object == null ? List.of() : certificateOrBundle(object.getContent());
+            }
             return switch (parser.readObject()) {
                 case X509CertificateHolder holder -> List.of(new DecodedCertificate(holder, "PEM"));
                 case X509TrustedCertificateBlock trusted ->
                         List.of(new DecodedCertificate(trusted.getCertificateHolder(), "PEM"));
+                // A PKCS7 or CMS block holds a certificate set, as a .p7b in PEM form does.
+                case ContentInfo info -> certificateSet(info, "PEM");
                 case PEMKeyPair pair -> List.of(new DecodedPrivateKey(pair.getPrivateKeyInfo(), "PEM"));
                 case PrivateKeyInfo info -> List.of(new DecodedPrivateKey(info, "PEM"));
                 case SubjectPublicKeyInfo info -> List.of(new DecodedPublicKey(info));
@@ -102,6 +115,11 @@ final class MaterialDecoder {
         // Match each outer structure before the corresponding parser validates it.
         ASN1Encodable first = sequence.getObjectAt(0);
         ASN1Encodable second = sequence.getObjectAt(1);
+        if (sequence.size() == 2
+                && CMSObjectIdentifiers.signedData.equals(first)
+                && second instanceof ASN1TaggedObject) {
+            return certificateSet(ContentInfo.getInstance(sequence), "DER");
+        }
         if (sequence.size() == 3
                 && first instanceof ASN1Sequence
                 && second instanceof ASN1Sequence
@@ -133,11 +151,51 @@ final class MaterialDecoder {
         return List.of();
     }
 
+    /** A certificate, or the certificate set of a PKCS#7 bundle, as a CERTIFICATE block holds. */
+    @Nonnull
+    private static List<DecodedMaterial> certificateOrBundle(@Nonnull byte[] der)
+            throws IOException {
+        if (ASN1Primitive.fromByteArray(der) instanceof ASN1Sequence sequence
+                && sequence.size() == 2
+                && CMSObjectIdentifiers.signedData.equals(sequence.getObjectAt(0))) {
+            return certificateSet(ContentInfo.getInstance(sequence), "PEM");
+        }
+        return List.of(new DecodedCertificate(new X509CertificateHolder(der), "PEM"));
+    }
+
     private static boolean isKeyEncryption(@Nonnull EncryptedPrivateKeyInfo info) {
         // PKCS#5 password-based schemes and the PKCS#12 PBE schemes.
         String scheme = info.getEncryptionAlgorithm().getAlgorithm().getId();
         return scheme.startsWith("1.2.840.113549.1.5.")
                 || scheme.startsWith("1.2.840.113549.1.12.1.");
+    }
+
+    /**
+     * The X.509 certificates of a CMS {@code SignedData}, as a PKCS#7 bundle such as a {@code .p7b}
+     * stores a chain. A signature without certificates gives none. An entry that is not a readable
+     * X.509 certificate, e.g. an attribute certificate, is skipped without dropping the others.
+     */
+    @Nonnull
+    private static List<DecodedMaterial> certificateSet(
+            @Nonnull ContentInfo info, @Nonnull String format) {
+        if (!CMSObjectIdentifiers.signedData.equals(info.getContentType())) {
+            return List.of();
+        }
+        @Nullable ASN1Set set = SignedData.getInstance(info.getContent()).getCertificates();
+        if (set == null) {
+            return List.of();
+        }
+        List<DecodedMaterial> certificates = new ArrayList<>();
+        for (ASN1Encodable entry : set) {
+            try {
+                certificates.add(
+                        new DecodedCertificate(
+                                new X509CertificateHolder(Certificate.getInstance(entry)), format));
+            } catch (RuntimeException unreadable) {
+                // Report the rest of the set.
+            }
+        }
+        return certificates;
     }
 
     @Nullable

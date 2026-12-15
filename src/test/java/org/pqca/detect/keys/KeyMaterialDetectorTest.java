@@ -12,6 +12,7 @@ import com.ibm.mapper.model.PublicKey;
 import org.pqca.detect.Findings;
 import org.pqca.files.FileContent;
 import org.junit.jupiter.api.Test;
+import org.pqca.fixture.Pkcs7Bundles;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
@@ -143,6 +144,50 @@ class KeyMaterialDetectorTest {
                         .getChildren()
                         .get(Oid.class)
                         .asString());
+    }
+
+    @Test
+    void pkcs7BundlesReportEachCertificateAtTheBundle() throws Exception {
+        List<org.bouncycastle.asn1.x509.Certificate> chain =
+                List.of(
+                        Pkcs7Bundles.certificate("ca").toASN1Structure(),
+                        Pkcs7Bundles.certificate("leaf").toASN1Structure());
+        byte[] der = Pkcs7Bundles.der(chain);
+
+        // A binary bundle has path-only evidence for every certificate, and claims the file.
+        Findings binary = detect(FileContent.ofBytes("certs/chain.p7b", der));
+        assertEquals(2, binary.nodes().size());
+        for (INode node : binary.nodes()) {
+            Certificate certificate = (Certificate) node;
+            assertNull(certificate.getDetectionContext().lineNumber());
+            assertEquals("DER", certificate.getCertificateFormat().orElseThrow());
+            assertTrue(certificate.getSubjectPublicKey().isPresent());
+            assertTrue(certificate.getSignatureAlgorithm().isPresent());
+        }
+        assertTrue(binary.claimed(1));
+
+        // A PEM bundle is located at its opening line and claims every line of the block.
+        String text = "# chain\n" + Pkcs7Bundles.pem("PKCS7", der) + "after\n";
+        Findings pem = detect(FileContent.ofText("certs/chain.p7b", text));
+        assertEquals(2, pem.nodes().size());
+        int last = text.lines().toList().indexOf("-----END PKCS7-----") + 1;
+        for (INode node : pem.nodes()) {
+            assertEquals(2, ((Certificate) node).getDetectionContext().lineNumber());
+            assertEquals("PEM", ((Certificate) node).getCertificateFormat().orElseThrow());
+        }
+        assertFalse(pem.claimed(1));
+        assertTrue(pem.claimed(last));
+        assertFalse(pem.claimed(last + 1));
+
+        // Both encodings identify the same certificates.
+        assertEquals(identities(binary), identities(pem));
+    }
+
+    private static List<String> identities(Findings findings) {
+        return findings.nodes().stream()
+                .map(node -> ((Certificate) node).getIdentity().orElseThrow())
+                .sorted()
+                .toList();
     }
 
     @Test

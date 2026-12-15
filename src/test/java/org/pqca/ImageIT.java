@@ -19,6 +19,7 @@ import land.oras.Registry;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.junit.jupiter.api.Test;
+import org.pqca.fixture.Pkcs7Bundles;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -49,6 +50,80 @@ class ImageIT {
     @Test
     void layoutMatchesDirectoryAfterWhiteoutsAndReplacements() throws Exception {
         compare(false);
+    }
+
+    @Test
+    void certificateBundlesMatchBetweenDirectoryAndImage() throws Exception {
+        // A binary and a PEM bundle of the same two certificates.
+        List<org.bouncycastle.asn1.x509.Certificate> chain =
+                List.of(
+                        Pkcs7Bundles.certificate("bundle ca").toASN1Structure(),
+                        Pkcs7Bundles.certificate("bundle leaf").toASN1Structure());
+        byte[] der = Pkcs7Bundles.der(chain);
+        byte[] pem = Pkcs7Bundles.pem("PKCS7", der).getBytes(StandardCharsets.US_ASCII);
+        Path root = temp.resolve("bundles");
+        Files.createDirectories(root.resolve("etc/pki"));
+        Files.write(root.resolve("etc/pki/chain.p7b"), der);
+        Files.write(root.resolve("etc/pki/chain-pem.p7b"), pem);
+        JsonNode directory = scan(temp, "dir", root.toString(), "bundles-directory.json");
+
+        Path path = temp.resolve("bundles-layout");
+        byte[] layer =
+                tar(
+                        List.of(
+                                new Member("etc/pki/chain.p7b", der),
+                                new Member("etc/pki/chain-pem.p7b", pem)));
+        JsonNode image =
+                scan(temp, "image", singleLayerImage(path, layer).toString(), "bundles-image.json");
+        assertEquals(graph(directory), graph(image));
+
+        // Each certificate is one component with an occurrence in each bundle.
+        List<JsonNode> certificates = new ArrayList<>();
+        for (JsonNode component : image.path("components")) {
+            if (component.at("/cryptoProperties/assetType").asText().equals("certificate")) {
+                certificates.add(component);
+            }
+        }
+        assertEquals(2, certificates.size());
+        for (JsonNode certificate : certificates) {
+            assertEquals(
+                    JSON.readTree(
+                            "[{\"location\":\"etc/pki/chain-pem.p7b\",\"line\":1,\"offset\":0},"
+                                    + "{\"location\":\"etc/pki/chain.p7b\"}]"),
+                    sortedOccurrences(certificate));
+            JsonNode properties = certificate.at("/cryptoProperties/certificateProperties");
+            assertNotNull(byReference(image).get(properties.path("subjectPublicKeyRef").asText()));
+            assertNotNull(byReference(image).get(properties.path("signatureAlgorithmRef").asText()));
+        }
+    }
+
+    @Nonnull
+    private static JsonNode sortedOccurrences(@Nonnull JsonNode component) {
+        var occurrences = new ArrayList<JsonNode>();
+        component.at("/evidence/occurrences").forEach(occurrences::add);
+        occurrences.sort(java.util.Comparator.comparing(o -> o.path("location").asText()));
+        return JSON.valueToTree(occurrences);
+    }
+
+    @Nonnull
+    private static Path singleLayerImage(@Nonnull Path path, @Nonnull byte[] tar) throws Exception {
+        OCILayout layout = OCILayout.Builder.builder().defaults(path).build();
+        LayoutRef ref = LayoutRef.of(layout).withTag("v1");
+        Layer layer =
+                layout.pushBlob(ref.withDigest(hash(tar)), tar)
+                        .withMediaType("application/vnd.oci.image.layer.v1.tar");
+        byte[] config =
+                JSON.writeValueAsBytes(
+                        Map.of(
+                                "architecture", "amd64",
+                                "os", "linux",
+                                "rootfs", Map.of("type", "layers", "diff_ids", List.of(hash(tar)))));
+        Config descriptor =
+                Config.fromBlob(
+                        "application/vnd.oci.image.config.v1+json",
+                        layout.pushBlob(ref.withDigest(hash(config)), config));
+        layout.pushManifest(ref, Manifest.empty().withConfig(descriptor).withLayers(List.of(layer)));
+        return path;
     }
 
     @Test
