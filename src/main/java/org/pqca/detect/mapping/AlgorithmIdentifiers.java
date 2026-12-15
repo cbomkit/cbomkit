@@ -10,7 +10,6 @@ import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.Signature;
-import com.ibm.mapper.model.algorithms.SPHINCSPlus;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
@@ -19,7 +18,6 @@ import org.bouncycastle.asn1.x9.ECNamedCurveTable;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.operator.DefaultAlgorithmNameFinder;
 
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -28,9 +26,6 @@ import java.util.Optional;
  * <p>The shared mappers take JCA-style names, so an identifier is first named by Bouncy Castle.
  * Every mapping returned here carries the identifier's OID.
  */
-// TODO(sonar-cryptography) Pass OIDs to the JCA mappers directly once they accept them, as
-//  JcaKemMapper does for ML-KEM (cbomkit/sonar-cryptography#691). Until then each identifier is
-//  named by Bouncy Castle first.
 public final class AlgorithmIdentifiers {
     @Nonnull
     private static final DefaultAlgorithmNameFinder NAMES = new DefaultAlgorithmNameFinder();
@@ -39,17 +34,6 @@ public final class AlgorithmIdentifiers {
     @Nonnull private static final JcaCurveMapper CURVES = new JcaCurveMapper();
     @Nonnull private static final JcaSignatureMapper SIGNATURES = new JcaSignatureMapper();
 
-    // FIPS 205 assigns 2.16.840.1.101.3.4.3.20 through .31 to the twelve pure parameter sets.
-    @Nonnull private static final String SLH_DSA_ARC = "2.16.840.1.101.3.4.3.";
-    private static final int SLH_DSA_FIRST = 20;
-
-    @Nonnull
-    private static final List<String> SLH_DSA_PARAMETER_SETS =
-            List.of(
-                    "SHA2-128s", "SHA2-128f", "SHA2-192s", "SHA2-192f", "SHA2-256s", "SHA2-256f",
-                    "SHAKE-128s", "SHAKE-128f", "SHAKE-192s", "SHAKE-192f", "SHAKE-256s",
-                    "SHAKE-256f");
-
     private AlgorithmIdentifiers() {}
 
     /** The algorithm of a key, or nothing if the shared mappers do not know it. */
@@ -57,7 +41,6 @@ public final class AlgorithmIdentifiers {
     public static Optional<IAlgorithm> keyAlgorithm(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
         return ellipticCurve(id, location)
-                .or(() -> slhDsa(id, location))
                 .or(() -> byName(NAMES.getAlgorithmName(id), location))
                 .map(algorithm -> withOid(algorithm, id, location));
     }
@@ -78,14 +61,10 @@ public final class AlgorithmIdentifiers {
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
         String name = NAMES.getAlgorithmName(id);
         Optional<Algorithm> known =
-                slhDsa(id, location)
+                SIGNATURES
+                        .parse(name, location)
+                        .filter(Algorithm.class::isInstance)
                         .map(Algorithm.class::cast)
-                        .or(
-                                () ->
-                                        SIGNATURES
-                                                .parse(name, location)
-                                                .filter(Algorithm.class::isInstance)
-                                                .map(Algorithm.class::cast))
                         .filter(algorithm -> algorithm.is(Signature.class));
         Optional<Algorithm> algorithm =
                 known.or(
@@ -111,27 +90,6 @@ public final class AlgorithmIdentifiers {
             curve = CURVES.parse(name == null ? oid.getId() : name, location).map(IAlgorithm.class::cast);
         }
         return curve.or(() -> byName("EC", location));
-    }
-
-    @Nonnull
-    private static Optional<IAlgorithm> slhDsa(
-            @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
-        // TODO(sonar-cryptography) Remove once the JCA mappers map SLH-DSA names and OIDs
-        //  (cbomkit/sonar-cryptography#691). Until then the twelve FIPS 205 parameter sets are
-        //  mapped here.
-        String oid = id.getAlgorithm().getId();
-        if (!oid.startsWith(SLH_DSA_ARC)) {
-            return Optional.empty();
-        }
-        try {
-            int index = Integer.parseInt(oid.substring(SLH_DSA_ARC.length())) - SLH_DSA_FIRST;
-            if (index >= 0 && index < SLH_DSA_PARAMETER_SETS.size()) {
-                return Optional.of(new SPHINCSPlus(SLH_DSA_PARAMETER_SETS.get(index), location));
-            }
-        } catch (NumberFormatException otherArc) {
-            // Other identifiers in the arc are not SLH-DSA.
-        }
-        return Optional.empty();
     }
 
     @Nonnull

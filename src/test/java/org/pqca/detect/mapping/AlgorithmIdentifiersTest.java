@@ -1,0 +1,72 @@
+package org.pqca.detect.mapping;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.ibm.mapper.model.Algorithm;
+import com.ibm.mapper.model.IAlgorithm;
+import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.Oid;
+import com.ibm.mapper.model.Signature;
+import com.ibm.mapper.utils.DetectionLocation;
+
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.junit.jupiter.api.Test;
+
+class AlgorithmIdentifiersTest {
+    private static final DetectionLocation LOCATION = new DetectionLocation("etc/cert.pem", 1);
+
+    @Test
+    void slhDsaKeysAndSignaturesKeepTheirParameterSetAndOid() {
+        String oid = "2.16.840.1.101.3.4.3.20";
+        IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
+        assertEquals("SLH-DSA-SHA2-128s", key.asString());
+        assertEquals(oid, oid(key));
+
+        Algorithm signature =
+                AlgorithmIdentifiers.signatureAlgorithm(id("2.16.840.1.101.3.4.3.31"), LOCATION)
+                        .orElseThrow();
+        assertEquals("SLH-DSA-SHAKE-256f", signature.asString());
+        assertTrue(signature.is(Signature.class));
+    }
+
+    @Test
+    void preHashSignaturesNameTheirDigest() {
+        Algorithm slhDsa =
+                AlgorithmIdentifiers.signatureAlgorithm(id("2.16.840.1.101.3.4.3.35"), LOCATION)
+                        .orElseThrow();
+        assertEquals("HashSLH-DSA-SHA2-128s-SHA-256", slhDsa.asString());
+        assertEquals("2.16.840.1.101.3.4.3.35", oid(slhDsa));
+
+        Algorithm mlDsa =
+                AlgorithmIdentifiers.signatureAlgorithm(id("2.16.840.1.101.3.4.3.32"), LOCATION)
+                        .orElseThrow();
+        assertEquals("HashML-DSA-44-SHA-512", mlDsa.asString());
+    }
+
+    @Test
+    void anUnassignedIdentifierIsNotGuessed() {
+        // The generic mapper keeps an unknown name as is, and no signature is invented for it.
+        String oid = "2.16.840.1.101.3.4.3.47";
+        assertEquals(
+                oid, AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow().asString());
+        assertTrue(AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).isEmpty());
+    }
+
+    @Test
+    void classicalSignaturesAreNamedThroughBouncyCastle() {
+        Algorithm rsa =
+                AlgorithmIdentifiers.signatureAlgorithm(id("1.2.840.113549.1.1.11"), LOCATION)
+                        .orElseThrow();
+        assertEquals("RSA-PKCS1-1.5-SHA-256", rsa.asString());
+        assertEquals("1.2.840.113549.1.1.11", oid(rsa));
+    }
+
+    private static AlgorithmIdentifier id(String oid) {
+        return new AlgorithmIdentifier(new ASN1ObjectIdentifier(oid));
+    }
+
+    private static String oid(INode node) {
+        return node.hasChildOfType(Oid.class).orElseThrow().asString();
+    }
+}
