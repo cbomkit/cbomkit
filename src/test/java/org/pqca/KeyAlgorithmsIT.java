@@ -1,0 +1,120 @@
+package org.pqca;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.pqca.PackagedCliIT.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import jakarta.annotation.Nonnull;
+
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.math.BigInteger;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
+
+class KeyAlgorithmsIT {
+    @Nonnull @TempDir Path temp;
+
+    @Test
+    void dsaSubjectAndPssIssuerResolveToTheirRespectiveKeyAlgorithms() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("keys"));
+        KeyPair subject = writePair(root, "dsa", "DSA", 2048);
+        KeyPair issuer = writePair(root, "pss", "RSASSA-PSS", 3072);
+        writePair(root, "rsa", "RSA", 2048);
+        Date now = new Date();
+        var certificate =
+                new JcaX509v3CertificateBuilder(
+                                new X500Name("CN=issuer"),
+                                BigInteger.ONE,
+                                now,
+                                new Date(now.getTime() + 86_400_000L),
+                                new X500Name("CN=subject"),
+                                subject.getPublic())
+                        .build(
+                                new JcaContentSignerBuilder("SHA256withRSAandMGF1")
+                                        .setProvider(new BouncyCastleProvider())
+                                        .build(issuer.getPrivate()));
+        Files.write(root.resolve("subject.crt"), certificate.getEncoded());
+
+        var components = byReference(scan(temp, "dir", root.toString(), "keys.json"));
+        var keys = new HashMap<String, JsonNode>();
+        for (JsonNode component : components.values()) {
+            JsonNode material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if (material.has("algorithmRef")) {
+                keys.put(location(component), component);
+            }
+        }
+        JsonNode dsa = algorithm(components, "DSA-2048", "signature");
+        JsonNode pss = algorithm(components, "RSA-PSS", "signature");
+        assertKeys(keys, dsa, 2048, "dsa.pub", "dsa.key", "subject.crt");
+        assertKeys(keys, pss, 3072, "pss.pub", "pss.key");
+        assertKeys(keys, algorithm(components, "RSA-2048", "pke"), 2048, "rsa.pub", "rsa.key");
+
+        JsonNode properties =
+                components.values().stream()
+                        .map(c -> c.at("/cryptoProperties/certificateProperties"))
+                        .filter(JsonNode::isObject)
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(keys.get("subject.crt").get("bom-ref"), properties.get("subjectPublicKeyRef"));
+        assertEquals(pss.get("bom-ref"), properties.get("signatureAlgorithmRef"));
+
+        // A JCA source scan must identify the issuer's scheme by the same name and primitive.
+        Path source = Files.createDirectory(temp.resolve("src"));
+        Files.writeString(
+                source.resolve("Sign.java"),
+                """
+                import java.security.Signature;
+                class Sign {
+                    Signature signer() throws Exception {
+                        return Signature.getInstance("RSASSA-PSS");
+                    }
+                }
+                """);
+        var code = byReference(scan(temp, "code", source.toString(), "code.json"));
+        algorithm(code, pss.get("name").asText(), "signature");
+    }
+
+    private static JsonNode algorithm(
+            Map<String, JsonNode> components, String name, String primitive) {
+        JsonNode algorithm =
+                components.values().stream()
+                        .filter(c -> name.equals(c.path("name").asText()))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("Missing algorithm: " + name));
+        assertEquals(primitive, algorithm.at("/cryptoProperties/algorithmProperties/primitive").asText());
+        return algorithm;
+    }
+
+    private static void assertKeys(
+            Map<String, JsonNode> keys, JsonNode algorithm, int bits, String... files) {
+        for (String file : files) {
+            JsonNode key = keys.get(file);
+            assertNotNull(key, file);
+            JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            assertEquals(bits, material.path("size").asInt(), file);
+            assertEquals(algorithm.get("bom-ref"), material.get("algorithmRef"), file);
+        }
+    }
+
+    private static KeyPair writePair(Path root, String name, String algorithm, int bits)
+            throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance(algorithm);
+        generator.initialize(bits);
+        KeyPair pair = generator.generateKeyPair();
+        Files.write(root.resolve(name + ".pub"), pair.getPublic().getEncoded());
+        Files.write(root.resolve(name + ".key"), pair.getPrivate().getEncoded());
+        return pair;
+    }
+}
