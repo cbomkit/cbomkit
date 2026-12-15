@@ -2,16 +2,27 @@ package org.pqca.scan;
 
 import jakarta.annotation.Nonnull;
 
+import org.pqca.files.IgnorePatterns;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 
-/** The target as entered on the command line and the absolute, normalized report destination. */
-public record ScanRequest(@Nonnull String target, @Nonnull Path output) {
+/**
+ * The target as entered on the command line, the absolute, normalized report destination, and the
+ * ignore patterns given with {@code --ignore}.
+ */
+public record ScanRequest(
+        @Nonnull String target, @Nonnull Path output, @Nonnull IgnorePatterns ignore) {
     public ScanRequest {
         Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(ignore, "ignore");
         output = output.toAbsolutePath().normalize();
+    }
+
+    public ScanRequest(@Nonnull String target, @Nonnull Path output) {
+        this(target, output, IgnorePatterns.NONE);
     }
 
     /** Resolve the target for scanners that accept a local directory. */
@@ -22,5 +33,16 @@ public record ScanRequest(@Nonnull String target, @Nonnull Path output) {
             throw new IOException("Expected a directory: " + target);
         }
         return path;
+    }
+
+    /**
+     * The patterns for a local directory: those of its {@code .cbomkitignore}, then those given
+     * with {@code --ignore}.
+     *
+     * @throws IgnorePatterns.InvalidPatternException if the ignore file holds a malformed pattern
+     */
+    @Nonnull
+    public IgnorePatterns ignoreIn(@Nonnull Path directory) throws IOException {
+        return IgnorePatterns.fromFile(directory).and(ignore);
     }
 }

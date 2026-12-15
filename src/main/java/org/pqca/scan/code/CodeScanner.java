@@ -9,6 +9,7 @@ import com.ibm.output.cyclondx.CBOMOutputFileFactory;
 import com.sonarsource.scanner.engine.sensor.test.fixtures.TestInputFileBuilder;
 
 import org.pqca.files.DirectoryTree;
+import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
 import org.pqca.files.ScanFile;
 import org.pqca.scan.ScanRequest;
@@ -58,7 +59,7 @@ public final class CodeScanner implements ScannerPlugin {
     public Bom scan(@Nonnull ScanRequest request) throws Exception {
         Path root = request.targetDirectory();
         File checkout = root.toFile();
-        Map<Language, Map<Path, List<InputFile>>> modules = modules(root);
+        Map<Language, Map<Path, List<InputFile>>> modules = modules(root, request.ignoreIn(root));
 
         // Every analyzer sends its findings to one collector, so an asset found in several
         // languages becomes one component with all of its occurrences. The collector and each
@@ -91,10 +92,11 @@ public final class CodeScanner implements ScannerPlugin {
      * <p>The CLI walks the tree itself instead of calling {@code IndexingService.index}, so every
      * code file is scanned. The upstream indexers leave out test sources by default, such as {@code
      * tests/} and {@code src/test/}, and a single walk is where the CLI's own path filters apply.
+     * Ignored files never reach the analyzers.
      */
     @Nonnull
-    private static Map<Language, Map<Path, List<InputFile>>> modules(@Nonnull Path root)
-            throws IOException {
+    private static Map<Language, Map<Path, List<InputFile>>> modules(
+            @Nonnull Path root, @Nonnull IgnorePatterns ignore) throws IOException {
         File checkout = root.toFile();
         Map<Language, IndexingService> indexers = new EnumMap<>(Language.class);
         for (Language language : Language.values()) {
@@ -104,7 +106,7 @@ public final class CodeScanner implements ScannerPlugin {
         // A directory's module per language is its own if it has the build files, or its parent's.
         Map<Path, Map<Language, Path>> owners = new HashMap<>();
         Map<Language, Map<Path, List<InputFile>>> modules = new EnumMap<>(Language.class);
-        PathFilter filter = PathFilter.ALL.withoutDirectoriesNamed(".git");
+        PathFilter filter = ignore.appliedTo(PathFilter.ALL.withoutDirectoriesNamed(".git"));
         new DirectoryTree(root, filter)
                 .forEach(
                         file -> {

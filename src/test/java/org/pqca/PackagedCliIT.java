@@ -90,11 +90,14 @@ class PackagedCliIT {
             @Nonnull Path cwd,
             @Nonnull String command,
             @Nonnull String target,
-            @Nonnull String name)
+            @Nonnull String name,
+            @Nonnull String... options)
             throws Exception {
         // Validate the JSON actually written by the packaged CLI against the 1.6 schema.
         Path output = cwd.resolve(name);
-        assertEquals(0, invoke(cwd, command, target, output), () -> log(cwd));
+        var args = new ArrayList<>(List.of("scan", command, target, "-o", output.toString()));
+        args.addAll(List.of(options));
+        assertEquals(0, invoke(cwd, Map.of(), args.toArray(String[]::new)), () -> log(cwd));
         var errors = new JsonParser().validate(output.toFile(), Version.VERSION_16);
         assertTrue(errors.isEmpty(), errors::toString);
         JsonNode report = JSON.readTree(output.toFile());
@@ -477,6 +480,96 @@ class PackagedCliIT {
         assertEquals(2, invoke(temp, Map.of(), "scan", "dir", "-o", "missing.json"));
         assertEquals(2, invoke(temp, Map.of(), "scan", "bad-command"));
         assertFalse(Files.exists(temp.resolve("missing.json")));
+    }
+
+    @Test
+    void ignorePatternsLeaveOutFilesFromDirectoryAndCodeScans() throws Exception {
+        // The same key at the root, in the root testdata directory and in a nested one.
+        String key = Files.readString(FILE_FIXTURES.resolve("pqc_key/mlkem768_public.pem"));
+        Path root = temp.resolve("tree");
+        for (String file :
+                List.of("local.key", "sub/local.key", "testdata/a.pem", "src/testdata/b.pem")) {
+            Files.createDirectories(root.resolve(file).getParent());
+            Files.writeString(root.resolve(file), key);
+        }
+        assertEquals(
+                List.of("local.key", "src/testdata/b.pem", "sub/local.key"),
+                locations(scan(temp, "dir", root.toString(), "a.json", "--ignore", "testdata/")));
+        assertEquals(
+                List.of("local.key", "sub/local.key"),
+                locations(scan(temp, "dir", root.toString(), "b.json", "--ignore", "**/testdata/")));
+        assertEquals(
+                List.of("sub/local.key"),
+                locations(
+                        scan(
+                                temp,
+                                "dir",
+                                root.toString(),
+                                "c.json",
+                                "--ignore",
+                                "*.pem",
+                                "--ignore",
+                                "/local.key")));
+
+        // The ignore file applies with the options and is never reported itself, even though it
+        // contains a key.
+        Files.writeString(root.resolve(".cbomkitignore"), "# fixtures\ntestdata/\n" + key);
+        assertEquals(
+                List.of("src/testdata/b.pem"),
+                locations(scan(temp, "dir", root.toString(), "d.json", "--ignore", "*.key")));
+
+        // Ignored code never reaches the analyzers.
+        Path checkout = temp.resolve("checkout");
+        copyTree(CHECKOUT, checkout);
+        Files.writeString(checkout.resolve(".cbomkitignore"), "python/\n");
+        var code = new ArrayList<String>();
+        for (JsonNode component :
+                scan(temp, "code", checkout.toString(), "code.json", "--ignore", "second/")
+                        .path("components")) {
+            component.at("/evidence/occurrences").forEach(o -> code.add(o.path("location").asText()));
+        }
+        assertTrue(code.contains("first/src/Hash.java"), code::toString);
+        assertTrue(code.contains("dotnet/Hash.cs"), code::toString);
+        assertFalse(code.stream().anyMatch(l -> l.startsWith("python/")), code::toString);
+        assertFalse(code.stream().anyMatch(l -> l.startsWith("second/")), code::toString);
+    }
+
+    @Test
+    void anInvalidIgnorePatternIsAUsageErrorWithoutAReport() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("root"));
+        assertEquals(
+                2,
+                invoke(temp, Map.of(), "scan", "dir", root.toString(), "-o", "x.json", "--ignore", "[a"));
+        assertTrue(log(temp).contains("Invalid ignore pattern '[a' in --ignore"), () -> log(temp));
+        assertFalse(Files.exists(temp.resolve("x.json")));
+
+        Files.writeString(root.resolve(".cbomkitignore"), "ok/\nsrc/{a,b\n");
+        assertEquals(2, invoke(temp, Map.of(), "scan", "dir", root.toString(), "-o", "y.json"));
+        assertTrue(log(temp).contains("in .cbomkitignore"), () -> log(temp));
+        assertFalse(Files.exists(temp.resolve("y.json")));
+    }
+
+    @Nonnull
+    static List<String> locations(@Nonnull JsonNode report) {
+        var locations = new ArrayList<String>();
+        for (JsonNode component : report.path("components")) {
+            component.at("/evidence/occurrences")
+                    .forEach(o -> locations.add(o.path("location").asText()));
+        }
+        return locations.stream().distinct().sorted().toList();
+    }
+
+    private static void copyTree(@Nonnull Path from, @Nonnull Path to) throws Exception {
+        try (var paths = Files.walk(from)) {
+            for (Path path : paths.toList()) {
+                Path target = to.resolve(from.relativize(path).toString());
+                if (Files.isDirectory(path)) {
+                    Files.createDirectories(target);
+                } else {
+                    Files.copy(path, target);
+                }
+            }
+        }
     }
 
     @Test

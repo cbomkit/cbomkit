@@ -2,6 +2,7 @@ package org.pqca.command;
 
 import jakarta.annotation.Nonnull;
 
+import org.pqca.files.IgnorePatterns;
 import org.pqca.output.CbomWriter;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
@@ -10,8 +11,10 @@ import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Model.OptionSpec;
 import picocli.CommandLine.Model.PositionalParamSpec;
+import picocli.CommandLine.ParameterException;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
 
@@ -48,18 +51,44 @@ public final class ScanCommand {
                         .paramLabel("FILE")
                         .description("Write the CycloneDX 1.6 JSON CBOM to FILE.")
                         .build();
+        OptionSpec ignore =
+                OptionSpec.builder("--ignore")
+                        .arity("1")
+                        .type(List.class)
+                        .auxiliaryTypes(String.class)
+                        .paramLabel("PATTERN")
+                        .description(
+                                "Leave out the files and directories that match PATTERN. "
+                                        + "Repeat to add patterns.")
+                        .build();
 
-        // Publish only after the selected scanner has returned a complete report.
+        // Publish only after the selected scanner has returned a complete report. A malformed
+        // pattern, given with --ignore or in an ignore file, is a usage error.
         Callable<Integer> run =
                 () -> {
-                    ScanRequest request = new ScanRequest(target.getValue(), output.getValue());
-                    CbomWriter.write(plugin.scan(request), request.output());
-                    System.err.println("Wrote CBOM to " + request.output());
-                    return CommandLine.ExitCode.OK;
+                    try {
+                        ScanRequest request =
+                                new ScanRequest(
+                                        target.getValue(),
+                                        output.getValue(),
+                                        IgnorePatterns.of(valuesOf(ignore)));
+                        CbomWriter.write(plugin.scan(request), request.output());
+                        System.err.println("Wrote CBOM to " + request.output());
+                        return CommandLine.ExitCode.OK;
+                    } catch (IgnorePatterns.InvalidPatternException invalid) {
+                        throw new ParameterException(
+                                ignore.command().commandLine(), invalid.getMessage());
+                    }
                 };
         CommandSpec command = CommandSpec.wrapWithoutInspection(run);
-        command.addPositional(target).addOption(output);
+        command.addPositional(target).addOption(output).addOption(ignore);
         command.usageMessage().description(plugin.description());
         return command;
+    }
+
+    @Nonnull
+    private static List<String> valuesOf(@Nonnull OptionSpec option) {
+        List<String> values = option.getValue();
+        return values == null ? List.of() : values;
     }
 }

@@ -80,6 +80,15 @@ class ImageIT {
         assertFalse(
                 Files.readString(temp.resolve("layout.json")).contains("cbomkit-image-"),
                 "Image report contains a spooled layer path");
+
+        // The same patterns leave the same files out of the image and of its final directory.
+        // Only the DER key survives these patterns, as the one key and its algorithm.
+        String[] ignore = {"--ignore", "etc/keys/", "--ignore", "*.txt"};
+        JsonNode ignoredDirectory =
+                scan(temp, "dir", root.toString(), "directory-ignored.json", ignore);
+        JsonNode ignoredImage = scan(temp, "image", path.toString(), "layout-ignored.json", ignore);
+        assertEquals(graph(ignoredDirectory), graph(ignoredImage));
+        assertEquals(List.of(DER), locations(ignoredImage));
         if (!includeRegistry) {
             return;
         }

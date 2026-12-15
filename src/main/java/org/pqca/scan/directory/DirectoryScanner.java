@@ -5,6 +5,7 @@ import jakarta.annotation.Nullable;
 
 import org.pqca.detect.FileAnalyzer;
 import org.pqca.files.DirectoryTree;
+import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
@@ -38,8 +39,12 @@ public final class DirectoryScanner implements ScannerPlugin {
     public Bom scan(@Nonnull ScanRequest request) throws IOException {
         // A directory can be a checkout, a build output or a deployed system, so no phase is named.
         Path root = request.targetDirectory();
-        return FileAnalyzer.analyze(
-                new DirectoryTree(root, excludingReport(root, request.output())), null);
+        PathFilter filter =
+                request.ignoreIn(root)
+                        .appliedTo(
+                                excludingReport(root, request.output())
+                                        .withoutFile(IgnorePatterns.FILE_NAME));
+        return FileAnalyzer.analyze(new DirectoryTree(root, filter), null);
     }
 
     @Nonnull

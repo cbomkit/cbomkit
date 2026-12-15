@@ -34,6 +34,24 @@ A successful scan replaces any previous report at the specified path. An empty t
 
 The image scanner applies plain, gzip, or zstd tar layers in manifest order, including replacements, whiteouts, opaque directories, and regular-file hard links. It spools file bodies to temporary storage and gives the directory detectors only the surviving files. Both commands report paths from the scanned root and skip symbolic links, special devices, and files over 4 MiB. Scanning an image needs temporary disk space for layer contents. [OCI layer specification](https://github.com/opencontainers/image-spec/blob/main/layer.md)
 
+## Ignoring files and directories
+
+Every `scan` command accepts `--ignore PATTERN`, which you can repeat. `scan code` and `scan dir` also read a `.cbomkitignore` file at the root of the target, with one pattern per line, and add the `--ignore` patterns to it. The ignore file is never reported itself. Lines that are empty or start with `#` are skipped. An image has no ignore file, so pass its patterns with `--ignore`.
+
+Patterns match the paths the report states, relative to the scanned root, so the same pattern behaves the same for a directory and for an image's final filesystem. A code scan leaves ignored files out before the analyzers see them. The syntax is the one cbomkit-theia uses, so its ignore files keep working. [Theia ignore patterns](https://github.com/cbomkit/cbomkit-theia/blob/v1.3.0/README.md#ignore-files-and-directories)
+
+| Pattern | What it ignores |
+| --- | --- |
+| `*.pem` | PEM files at any depth. A pattern without a slash matches a name anywhere. |
+| `/local.key` | The file `local.key` at the scan root only. A leading `/` or `./` anchors a name. |
+| `testdata/` or `testdata/**` | The root `testdata` directory and everything below it, but not `src/testdata/`. A slash anywhere anchors a pattern to the root. |
+| `**/testdata/` | Every `testdata` directory and everything below it. |
+| `src/*/gen/` | Each `gen` directory one level below `src/`. |
+| `docs/*` | The files directly in `docs/`. Its subdirectories are still scanned. |
+| `pages/\[id\]/` | The directory named `[id]`. A backslash matches the next character literally. |
+
+`*` and `?` match within one path segment. `**` matches any number of segments when it stands between slashes. `[a-z]`, `[!a]` and `{a,b}` match a class or an alternative. A malformed pattern, such as `[a` or `src/{a,b`, is a usage error with exit code 2, and no report is written. [doublestar syntax](https://github.com/bmatcuk/doublestar#patterns)
+
 Expressions such as `CipherString = DEFAULT` stay in the configuration's settings without a resolved asset. The KDF of an OpenSSH key is not reported. [Sonar library TODOs](docs/sonar-library-todos.md)
 
 Every report names CBOMkit as its first tool. A `scan code` report also names the Sonar Cryptography Plugin, whose analyzers produced its findings, and states the CycloneDX lifecycle phase `build`. A `scan image` report states `post-build`. A `scan dir` report states no phase, because a directory can be a checkout, a build output or a deployed system.
@@ -44,12 +62,12 @@ The Java packages live under `src/main/java/org/pqca/`. A scan obtains a tree of
 
 | Package | Responsibility |
 | --- | --- |
-| `command` | Picocli scan commands, target arguments, and the shared output option |
+| `command` | Picocli scan commands, target arguments, and the shared output and ignore options |
 | `scan` | Scanner plugin interface and scan request |
 | `scan.code` | Language table and one-walk module assignment for the upstream analyzers |
 | `scan.directory` | Directory scanner |
 | `scan.image` | Image references, manifest selection, layer application, and the final filesystem |
-| `files` | File trees, path filters, and file content read once and classified as text or binary |
+| `files` | File trees, path filters, ignore patterns, and file content read once and classified as text or binary |
 | `detect` | Detector interface, per-file findings and claimed lines, and the analyzer that runs the detectors |
 | `detect.keys` | Locating, decoding, and mapping keys and certificates |
 | `detect.credentials` | SecretSifter adapter, match line recovery, and credential reporting |
@@ -61,7 +79,7 @@ Each detector claims the lines of every finding it reports. A later detector lea
 
 ## Adding a scanner
 
-Implement `org.pqca.scan.ScannerPlugin` in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. The request carries the original target string and the absolute, normalized output path. Local scanners can call `request.targetDirectory()` to resolve and validate the target. Return a CycloneDX `Bom`. The CLI handles `-o` and writes it after a successful scan.
+Implement `org.pqca.scan.ScannerPlugin` in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. The request carries the original target string, the absolute, normalized output path and the `--ignore` patterns. Local scanners can call `request.targetDirectory()` to resolve and validate the target, and `request.ignoreIn(directory)` to add the patterns of its `.cbomkitignore`. Return a CycloneDX `Bom`. The CLI handles `-o` and writes it after a successful scan.
 
 Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, add it to the existing service file and rebuild. For a separately packaged scanner, include the service file in its JAR and place the JAR and any additional dependencies in the distribution's `lib/` directory. Run the packaged `cbomkit scan --help` launcher to see the new command. [Plugin interface](src/main/java/org/pqca/scan/ScannerPlugin.java) · [Built-in providers](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin)
 
