@@ -3,7 +3,9 @@ package org.pqca.scan.code;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.output.cyclondx.CBOMOptions;
 import com.ibm.output.cyclondx.CBOMOutputFile;
+import com.ibm.output.cyclondx.CBOMOutputFileFactory;
 import com.sonarsource.scanner.engine.sensor.test.fixtures.TestInputFileBuilder;
 
 import org.pqca.files.DirectoryTree;
@@ -55,30 +57,15 @@ public final class CodeScanner implements ScannerPlugin {
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws Exception {
         Path root = request.targetDirectory();
-
-        // TODO(sonar-cryptography) Remove once evidence paths are relative to the scanned project
-        //  (cbomkit/sonar-cryptography#694). The engine relativizes every location against the
-        //  user.dir system property, so it is pointed at the checkout for the duration of a scan.
-        @Nullable String previous = System.setProperty("user.dir", root.toString());
-        try {
-            return scanCheckout(root);
-        } finally {
-            if (previous == null) {
-                System.clearProperty("user.dir");
-            } else {
-                System.setProperty("user.dir", previous);
-            }
-        }
-    }
-
-    @Nonnull
-    private static Bom scanCheckout(@Nonnull Path root) throws Exception {
         File checkout = root.toFile();
         Map<Language, Map<Path, List<InputFile>>> modules = modules(root);
 
         // Every analyzer sends its findings to one collector, so an asset found in several
-        // languages becomes one component with all of its occurrences.
-        CBOMOutputFile report = new CBOMOutputFile();
+        // languages becomes one component with all of its occurrences. The collector and each
+        // analyzer report evidence relative to the checkout.
+        CBOMOutputFile report =
+                new CBOMOutputFileFactory(CBOMOptions.builder().projectDirectory(root).build())
+                        .createOutputFormat(List.of());
         for (Language language : Language.values()) {
             List<ProjectModule> projects =
                     modules.getOrDefault(language, Map.of()).entrySet().stream()
@@ -94,9 +81,7 @@ public final class CodeScanner implements ScannerPlugin {
                 scanner.scan(projects, report::add);
             }
         }
-        Bom bom = report.getBom();
-        bom.getComponents().forEach(c -> ScannerService.sanitizeOccurrence(checkout, c));
-        return bom;
+        return report.getBom();
     }
 
     /**
