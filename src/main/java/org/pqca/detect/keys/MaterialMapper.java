@@ -13,13 +13,17 @@ import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1Encoding;
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.pkcs.RSAPrivateKey;
 import org.bouncycastle.asn1.pkcs.RSAPublicKey;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.bouncycastle.asn1.x509.DSAParameter;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
+import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPrivateKey;
@@ -127,7 +131,7 @@ final class MaterialMapper {
                         "DER",
                         AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
                         info.getEncoded(ASN1Encoding.DER));
-        return withRsaLength(key, id, () -> rsaModulus(info), location);
+        return withKeyLength(key, id, () -> rsaModulus(info), location);
     }
 
     @Nonnull
@@ -139,7 +143,7 @@ final class MaterialMapper {
         PrivateKey key =
                 new PrivateKey(
                         location, format, AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null));
-        return withRsaLength(
+        return withKeyLength(
                 key,
                 id,
                 () -> RSAPrivateKey.getInstance(info.parsePrivateKey()).getModulus(),
@@ -166,7 +170,7 @@ final class MaterialMapper {
                         "OpenSSH",
                         AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
                         securedBy);
-        return withRsaLength(privateKey, id, () -> rsaModulus(info), location);
+        return withKeyLength(privateKey, id, () -> rsaModulus(info), location);
     }
 
     @FunctionalInterface
@@ -181,18 +185,27 @@ final class MaterialMapper {
     }
 
     @Nonnull
-    private static <K extends Key> K withRsaLength(
+    private static <K extends Key> K withKeyLength(
             @Nonnull K key,
             @Nonnull AlgorithmIdentifier id,
-            @Nonnull Modulus modulus,
+            @Nonnull Modulus rsaModulus,
             @Nonnull DetectionLocation location) {
-        // The output copies a key's length to its algorithm, e.g. RSA-2048.
-        if (PKCSObjectIdentifiers.rsaEncryption.equals(id.getAlgorithm())) {
-            try {
-                key.put(new KeyLength(modulus.read().bitLength(), location));
-            } catch (IOException | RuntimeException unreadable) {
-                // Report the key without a size.
+        ASN1ObjectIdentifier oid = id.getAlgorithm();
+        try {
+            BigInteger modulus;
+            if (PKCSObjectIdentifiers.rsaEncryption.equals(oid)
+                    || PKCSObjectIdentifiers.id_RSASSA_PSS.equals(oid)
+                    || X509ObjectIdentifiers.id_ea_rsa.equals(oid)) {
+                modulus = rsaModulus.read();
+            } else if (X9ObjectIdentifiers.id_dsa.equals(oid) && id.getParameters() != null) {
+                // DSA carries p in the algorithm parameters, not in the public or private value.
+                modulus = DSAParameter.getInstance(id.getParameters()).getP();
+            } else {
+                return key;
             }
+            key.put(new KeyLength(modulus.bitLength(), location));
+        } catch (IOException | RuntimeException unreadable) {
+            // Report the key without a size.
         }
         return key;
     }

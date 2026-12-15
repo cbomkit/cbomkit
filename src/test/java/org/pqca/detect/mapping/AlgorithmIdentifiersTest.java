@@ -7,6 +7,7 @@ import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Oid;
+import com.ibm.mapper.model.ProbabilisticSignatureScheme;
 import com.ibm.mapper.model.Signature;
 import com.ibm.mapper.utils.DetectionLocation;
 
@@ -21,9 +22,42 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigInteger;
 import java.util.List;
+import java.util.Map;
 
 class AlgorithmIdentifiersTest {
     private static final DetectionLocation LOCATION = new DetectionLocation("etc/cert.pem", 1);
+
+    @Test
+    void keyOnlyIdentifiersKeepTheirOidAndDoNotBecomeIssuerSignatures() {
+        Map<String, String> names =
+                Map.of(
+                        "1.2.840.10040.4.1", "DSA",
+                        "1.2.840.10046.2.1", "FFDH",
+                        "1.2.840.113549.1.3.1", "FFDH",
+                        "1.3.132.1.12", "ECDH",
+                        "2.5.8.1.1", "RSA");
+        names.forEach(
+                (oid, name) -> {
+                    IAlgorithm key =
+                            AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
+                    assertEquals(name, key.asString(), oid);
+                    assertEquals(oid, oid(key));
+                    assertTrue(AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).isEmpty());
+                });
+    }
+
+    @Test
+    void rsaPssKeysAndIssuerSignaturesUseTheSameAlgorithm() {
+        String oid = "1.2.840.113549.1.1.10";
+        IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
+        Algorithm signature = AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
+        assertEquals("RSA-PSS", key.asString());
+        assertTrue(key.is(ProbabilisticSignatureScheme.class));
+        assertEquals(key.asString(), signature.asString());
+        assertTrue(signature.is(Signature.class));
+        assertEquals(oid, oid(key));
+        assertEquals(oid, oid(signature));
+    }
 
     @Test
     void explicitP384IsRecognizedWithACompressedGeneratorAndNoSeedOrCofactor() throws Exception {
@@ -100,6 +134,11 @@ class AlgorithmIdentifiersTest {
                         .orElseThrow();
         assertEquals("RSA-PKCS1-1.5-SHA-256", rsa.asString());
         assertEquals("1.2.840.113549.1.1.11", oid(rsa));
+
+        Algorithm dsa =
+                AlgorithmIdentifiers.signatureAlgorithm(id("2.16.840.1.101.3.4.3.2"), LOCATION)
+                        .orElseThrow();
+        assertEquals("DSA-SHA-256", dsa.asString());
     }
 
     private static AlgorithmIdentifier id(String oid) {

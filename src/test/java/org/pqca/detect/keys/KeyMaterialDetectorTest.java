@@ -5,13 +5,19 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
 
+import org.bouncycastle.asn1.ASN1Integer;
+import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
+import org.junit.jupiter.api.Test;
 import org.pqca.detect.Findings;
 import org.pqca.files.FileContent;
-import org.junit.jupiter.api.Test;
 import org.pqca.fixture.Pkcs7Bundles;
 
 import java.nio.charset.StandardCharsets;
@@ -69,6 +75,20 @@ class KeyMaterialDetectorTest {
         assertNull(key.getDetectionContext().lineNumber());
         assertArrayEquals(EC_PUBLIC_KEY, key.getPublicKeyContent().orElseThrow());
         assertTrue(der.claimed(1));
+    }
+
+    @Test
+    void dsaKeysWithInheritedOrMalformedParametersKeepTheirAlgorithmWithoutASize() throws Exception {
+        // A DSA certificate may inherit p, q and g. The public value y never gives the key size.
+        for (AlgorithmIdentifier id :
+                List.of(
+                        new AlgorithmIdentifier(X9ObjectIdentifiers.id_dsa),
+                        new AlgorithmIdentifier(X9ObjectIdentifiers.id_dsa, new DERSequence()))) {
+            byte[] der = new SubjectPublicKeyInfo(id, new ASN1Integer(17)).getEncoded();
+            PublicKey key = (PublicKey) detect(FileContent.ofBytes("dsa.pub", der)).nodes().getFirst();
+            assertEquals("DSA", key.getName());
+            assertTrue(key.hasChildOfType(KeyLength.class).isEmpty());
+        }
     }
 
     @Test
