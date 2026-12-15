@@ -14,8 +14,10 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
 import java.security.spec.ECGenParameterSpec;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 
 class KeyMaterialDetectorTest {
@@ -135,6 +137,21 @@ class KeyMaterialDetectorTest {
                         .getChildren()
                         .get(Oid.class)
                         .asString());
+    }
+
+    @Test
+    void pemAndDerCopiesOfACertificateShareItsFingerprint() throws Exception {
+        String text = new String(resource("ec-certificate.pem"), StandardCharsets.US_ASCII);
+        Certificate pem = (Certificate) detect(FileContent.ofText("a.pem", text)).nodes().getFirst();
+        byte[] der = Base64.getMimeDecoder().decode(text.replaceAll("-----[A-Z ]+-----", ""));
+        Certificate binary =
+                (Certificate) detect(FileContent.ofBytes("b.der", der)).nodes().getFirst();
+
+        String fingerprint =
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(der));
+        assertEquals(fingerprint, pem.getIdentity().orElseThrow());
+        assertEquals(fingerprint, binary.getIdentity().orElseThrow());
+        assertEquals("DER", binary.getCertificateFormat().orElseThrow());
     }
 
     private static byte[] resource(String name) throws Exception {

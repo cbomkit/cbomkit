@@ -28,6 +28,9 @@ import org.pqca.detect.mapping.AlgorithmIdentifiers;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Map;
 
 import javax.security.auth.x500.X500Principal;
@@ -73,13 +76,15 @@ final class MaterialMapper {
             @Nonnull String format,
             @Nonnull DetectionLocation location)
             throws IOException {
-        // TODO(sonar-cryptography) Supply the certificate's fingerprint as its identity once the
-        //  output module merges certificates by it (cbomkit/sonar-cryptography#693). Until then the
-        //  same certificate in two files is reported as two components.
-        // The subject key and the issuer's signature algorithm can belong to different families.
+        // The fingerprint of the DER encoding identifies a certificate across files and encodings,
+        // so each copy adds an occurrence to one component. The subject key and the issuer's
+        // signature algorithm can belong to different families.
+        // TODO(sonar-cryptography) Drop this note once merged certificates keep a format only
+        //  when every copy agrees (cbomkit/sonar-cryptography#715). Until then a certificate found
+        //  as PEM and DER states the format of whichever copy the walk reached first.
         return new Certificate(
                 location,
-                null,
+                fingerprint(holder),
                 name(holder.getSubject()),
                 name(holder.getIssuer()),
                 holder.getNotBefore().toInstant(),
@@ -88,6 +93,17 @@ final class MaterialMapper {
                 publicKey(holder.getSubjectPublicKeyInfo(), location),
                 AlgorithmIdentifiers.signatureAlgorithm(holder.getSignatureAlgorithm(), location)
                         .orElse(null));
+    }
+
+    /** The lowercase hexadecimal SHA-256 fingerprint of the certificate's DER encoding. */
+    @Nonnull
+    private static String fingerprint(@Nonnull X509CertificateHolder holder) throws IOException {
+        try {
+            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(sha256.digest(holder.getEncoded()));
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException("Every Java platform provides SHA-256", unavailable);
+        }
     }
 
     @Nonnull

@@ -375,6 +375,48 @@ class PackagedCliIT {
         assertEquals(3, components.size());
     }
 
+    @Test
+    void copiesOfOneCertificateBecomeOneComponent() throws Exception {
+        // Operating systems store each CA certificate in a bundle and as its own file.
+        String pem = Files.readString(Path.of("src/test/resources/fixtures/ec-certificate.pem"));
+        Path root = Files.createDirectories(temp.resolve("certs/etc/ssl"));
+        Files.writeString(root.resolve("ca.pem"), pem);
+        Files.writeString(root.resolve("bundle.pem"), "# bundle\n" + pem + pem);
+        Files.write(
+                root.resolve("ca.der"),
+                Base64.getMimeDecoder().decode(pem.replaceAll("-----[A-Z ]+-----", "")));
+        JsonNode report = scan(temp, "dir", temp.resolve("certs").toString(), "certs.json");
+
+        List<JsonNode> certificates = new ArrayList<>();
+        List<JsonNode> keys = new ArrayList<>();
+        for (JsonNode component : report.path("components")) {
+            String type = component.at("/cryptoProperties/assetType").asText();
+            String material =
+                    component.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText();
+            if (type.equals("certificate")) {
+                certificates.add(component);
+            } else if (material.equals("public-key")) {
+                keys.add(component);
+            }
+        }
+        assertEquals(1, certificates.size(), certificates::toString);
+        assertEquals(1, keys.size(), keys::toString);
+
+        // Each copy is an occurrence of the certificate and of its subject key.
+        JsonNode certificate = certificates.getFirst();
+        assertTrue(certificate.path("name").asText().matches("certificate@id:[0-9a-f]{64}"));
+        var locations = new ArrayList<String>();
+        certificate.at("/evidence/occurrences")
+                .forEach(o -> locations.add(o.path("location").asText() + ":" + o.path("line").asText()));
+        assertEquals(
+                List.of("etc/ssl/bundle.pem:16", "etc/ssl/bundle.pem:2", "etc/ssl/ca.der:", "etc/ssl/ca.pem:1"),
+                locations.stream().sorted().toList());
+        assertEquals(4, keys.getFirst().at("/evidence/occurrences").size());
+        assertEquals(
+                keys.getFirst().path("bom-ref").asText(),
+                certificate.at("/cryptoProperties/certificateProperties/subjectPublicKeyRef").asText());
+    }
+
     @Nonnull
     static String location(@Nonnull JsonNode component) {
         return component.at("/evidence/occurrences/0/location").asText();
