@@ -1,6 +1,7 @@
 package org.pqca.detect;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import com.ibm.output.cyclondx.CBOMOutputFile;
 
@@ -10,6 +11,9 @@ import org.pqca.detect.keys.KeyMaterialDetector;
 import org.pqca.files.FileContent;
 import org.pqca.files.FileTree;
 import org.cyclonedx.model.Bom;
+import org.cyclonedx.model.LifecycleChoice;
+import org.cyclonedx.model.Lifecycles;
+import org.cyclonedx.model.Metadata;
 
 import java.io.IOException;
 import java.util.List;
@@ -24,8 +28,12 @@ public final class FileAnalyzer {
 
     private FileAnalyzer() {}
 
+    /**
+     * @param phase the lifecycle phase of the scanned files, or {@code null} if it is not known
+     */
     @Nonnull
-    public static Bom analyze(@Nonnull FileTree tree) throws IOException {
+    public static Bom analyze(@Nonnull FileTree tree, @Nullable LifecycleChoice.Phase phase)
+            throws IOException {
         CBOMOutputFile output = new CBOMOutputFile();
         tree.forEach(
                 file -> {
@@ -38,6 +46,23 @@ public final class FileAnalyzer {
                         output.add(findings.nodes());
                     }
                 });
-        return output.getBom();
+        Bom bom = output.getBom();
+
+        // TODO(sonar-cryptography) Pass the phase and tool through CBOMOptions once it accepts
+        //  them (cbomkit/sonar-cryptography#713). Until then the output states the plugin's
+        //  analyzers and the build phase of a code scan, so both are replaced here.
+        Metadata metadata = bom.getMetadata();
+        metadata.setToolChoice(null);
+        metadata.setLifecycles(phase == null ? null : lifecycles(phase));
+        return bom;
+    }
+
+    @Nonnull
+    private static Lifecycles lifecycles(@Nonnull LifecycleChoice.Phase phase) {
+        LifecycleChoice choice = new LifecycleChoice();
+        choice.setPhase(phase);
+        Lifecycles lifecycles = new Lifecycles();
+        lifecycles.setLifecycleChoice(List.of(choice));
+        return lifecycles;
     }
 }

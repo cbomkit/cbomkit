@@ -79,6 +79,7 @@ final class MaterialMapper {
         // The subject key and the issuer's signature algorithm can belong to different families.
         return new Certificate(
                 location,
+                null,
                 name(holder.getSubject()),
                 name(holder.getIssuer()),
                 holder.getNotBefore().toInstant(),

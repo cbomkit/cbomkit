@@ -75,6 +75,8 @@ class ImageIT {
         OCILayout layout = buildImage(path, key, der);
         JsonNode local = scan(temp, "image", path.toString(), "layout.json");
         assertEquivalent(directory, local);
+        assertEquals("post-build", local.at("/metadata/lifecycles/0/phase").asText());
+        assertEquals(List.of("CBOMkit"), toolNames(local));
         assertFalse(
                 Files.readString(temp.resolve("layout.json")).contains("cbomkit-image-"),
                 "Image report contains a spooled layer path");

@@ -36,8 +36,10 @@ public final class DirectoryScanner implements ScannerPlugin {
     @Override
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws IOException {
+        // A directory can be a checkout, a build output or a deployed system, so no phase is named.
         Path root = request.targetDirectory();
-        return FileAnalyzer.analyze(new DirectoryTree(root, excludingReport(root, request.output())));
+        return FileAnalyzer.analyze(
+                new DirectoryTree(root, excludingReport(root, request.output())), null);
     }
 
     @Nonnull

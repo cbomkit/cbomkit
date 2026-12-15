@@ -20,6 +20,7 @@ import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.image.ImageReference.Layout;
 import org.pqca.scan.image.ImageReference.Remote;
 import org.cyclonedx.model.Bom;
+import org.cyclonedx.model.LifecycleChoice;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -154,9 +155,10 @@ public final class ImageScanner implements ScannerPlugin {
                 }
             }
 
-            // Hand only the surviving paths to the same detectors as a directory scan.
+            // Hand only the surviving paths to the same detectors as a directory scan. An image is
+            // built software, which CycloneDX calls the post-build phase.
             System.err.println("Scanning files in the final image filesystem...");
-            return FileAnalyzer.analyze(filesystem);
+            return FileAnalyzer.analyze(filesystem, LifecycleChoice.Phase.POST_BUILD);
         }
     }
 }

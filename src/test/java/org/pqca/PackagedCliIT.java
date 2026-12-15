@@ -123,6 +123,13 @@ class PackagedCliIT {
     }
 
     @Nonnull
+    static List<String> toolNames(@Nonnull JsonNode report) {
+        List<String> names = new ArrayList<>();
+        report.at("/metadata/tools/services").forEach(s -> names.add(s.path("name").asText()));
+        return names;
+    }
+
+    @Nonnull
     static Map<String, JsonNode> byReference(@Nonnull JsonNode report) {
         Map<String, JsonNode> result = new HashMap<>();
         for (JsonNode component : report.path("components")) {
@@ -137,6 +144,8 @@ class PackagedCliIT {
         // Drive the sibling Hash.java modules and the two other analyzers through the same
         // invocation.
         JsonNode report = scan(temp, "code", CHECKOUT.toString(), "code.json");
+        assertEquals(List.of("CBOMkit", "Sonar Cryptography Plugin"), toolNames(report));
+        assertEquals("build", report.at("/metadata/lifecycles/0/phase").asText());
         var findings = new ArrayList<String>();
         for (JsonNode component : report.path("components")) {
             for (JsonNode hit : component.at("/evidence/occurrences")) {
@@ -180,6 +189,10 @@ class PackagedCliIT {
         Path files = FILE_FIXTURES;
         JsonNode report = scan(temp, "dir", files.toString(), "dir.json");
         Map<String, JsonNode> components = byReference(report);
+
+        // A directory scan runs none of the plugin's analyzers and cannot tell its phase.
+        assertEquals(List.of("CBOMkit"), toolNames(report));
+        assertFalse(report.path("metadata").has("lifecycles"));
 
         // Keys from PEM blocks and SSH lines point at their opening line and resolve an algorithm.
         var keys = new ArrayList<String>();
