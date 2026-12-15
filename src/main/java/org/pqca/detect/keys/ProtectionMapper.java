@@ -46,8 +46,8 @@ import java.util.Optional;
  * OID without guessed parameters.
  */
 // TODO(sonar-cryptography) Map the PKCS#5 and PKCS#12 schemes from their identifiers, and the
-//  OpenSSH cipher names, with shared mappers (cbomkit/sonar-cryptography#717). Until then they
-//  are translated here to names the JCA and OpenSSL mappers accept.
+//  OpenSSH cipher names, with shared mappers (cbomkit/sonar-cryptography#717, cbomkit-cli#11).
+//  Until then they are translated here to names the JCA and OpenSSL mappers accept.
 final class ProtectionMapper {
     /** An OpenSSL cipher name, and the key length a scheme fixes where the name does not, or 0. */
     private record OpenSslName(@Nonnull String name, int keyLength) {}
@@ -138,8 +138,9 @@ final class ProtectionMapper {
     static SecuredBy securedBy(
             @Nonnull Protection protection, @Nonnull DetectionLocation location) {
         // TODO(sonar-cryptography) Report the bcrypt KDF of an OpenSSH container once securedBy can
-        //  name a cipher with the KDF that derives its key (cbomkit/sonar-cryptography#716).
-        //  OpenSSH names no scheme that would hold both, so only its cipher is reported.
+        //  name a cipher with the KDF that derives its key (cbomkit/sonar-cryptography#716,
+        //  cbomkit-cli#10). OpenSSH names no scheme that would hold both, so only its cipher is
+        //  reported.
         Algorithm algorithm =
                 switch (protection) {
                     case Pkcs8Scheme pkcs8 -> pkcs8(pkcs8.scheme(), location);
@@ -177,8 +178,8 @@ final class ProtectionMapper {
             @Nonnull OpenSslName name,
             @Nonnull DetectionLocation location) {
         // TODO(sonar-cryptography) Drop this note once PKCS#12 schemes are named after their
-        //  cipher (cbomkit/sonar-cryptography#718). Until then two of them in one report merge
-        //  into a single PKCS12 component.
+        //  cipher (cbomkit/sonar-cryptography#718, cbomkit-cli#12). Until then two of them in one
+        //  report merge into a single PKCS12 component.
         if (!(cipher(name.name(), location) instanceof Cipher cipher)) {
             return Optional.empty();
         }

@@ -49,8 +49,8 @@ public final class FileAnalyzer {
         Bom bom = output.getBom();
 
         // TODO(sonar-cryptography) Pass the phase and tool through CBOMOptions once it accepts
-        //  them (cbomkit/sonar-cryptography#713). Until then the output states the plugin's
-        //  analyzers and the build phase of a code scan, so both are replaced here.
+        //  them (cbomkit/sonar-cryptography#713, cbomkit-cli#9). Until then the output states the
+        //  plugin's analyzers and the build phase of a code scan, so both are replaced here.
         Metadata metadata = bom.getMetadata();
         metadata.setToolChoice(null);
         metadata.setLifecycles(phase == null ? null : lifecycles(phase));

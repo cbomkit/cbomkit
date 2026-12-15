@@ -4,7 +4,7 @@ A standalone Java 21 proof of concept for creating a CycloneDX 1.6 JSON cryptogr
 
 ## Build and run
 
-Use Maven 3.9 or newer with JDK 21. Check `mvn -version` to see which Java installation Maven uses. The CLI currently builds against an unreleased `com.ibm:sonar-cryptography-lib:2.0.0-SNAPSHOT` from your local Maven repository. Install it from a checkout of `cbomkit/sonar-cryptography` at `main` with `mvn -Psonar-cryptography-lib -pl sonar-cryptography-lib -am -DskipTests install`. Switch `sonar-cryptography.version` in `pom.xml` to the release that includes PRs #633, #644, #646, #663, #674 and #676 once it is published to GitHub Packages. That registry needs a Maven server with the ID `github` and package-read credentials. [GitHub Packages Maven setup](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) · [Upstream build workflow](https://github.com/cbomkit/sonar-cryptography/blob/main/.github/workflows/maven-publish.yml)
+Use Maven 3.9 or newer with JDK 21. Check `mvn -version` to see which Java installation Maven uses. The CLI currently builds against an unreleased `com.ibm:sonar-cryptography-lib:2.0.0-SNAPSHOT` from your local Maven repository. Install it from a checkout of `cbomkit/sonar-cryptography` at `main` with `mvn -Psonar-cryptography-lib -pl sonar-cryptography-lib -am -DskipTests install`. Switch `sonar-cryptography.version` in `pom.xml` to the first release that includes the upstream changes listed in [#1](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/1) once it is published to GitHub Packages. That registry needs a Maven server with the ID `github` and package-read credentials. [GitHub Packages Maven setup](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) · [Upstream build workflow](https://github.com/cbomkit/sonar-cryptography/blob/main/.github/workflows/maven-publish.yml)
 
 For IntelliJ IDEA, run `mvn generate-resources install:install-file@secretsifter` once per SecretSifter version, then reload the Maven project. This installs the verified engine and rules in your local Maven repository so IntelliJ can resolve `com.secretscanner`.
 
@@ -52,7 +52,7 @@ Patterns match the paths the report states, relative to the scanned root, so the
 
 `*` and `?` match within one path segment. `**` matches any number of segments when it stands between slashes. `[a-z]`, `[!a]` and `{a,b}` match a class or an alternative. A malformed pattern, such as `[a` or `src/{a,b`, is a usage error with exit code 2, and no report is written. [doublestar syntax](https://github.com/bmatcuk/doublestar#patterns)
 
-Expressions such as `CipherString = DEFAULT` stay in the configuration's settings without a resolved asset. The KDF of an OpenSSH key is not reported. [Sonar library TODOs](docs/sonar-library-todos.md)
+Expressions such as `CipherString = DEFAULT` stay in the configuration's settings without a resolved asset. The KDF of an OpenSSH key is not reported yet. [Open issues](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues)
 
 Every report names CBOMkit as its first tool. A `scan code` report also names the Sonar Cryptography Plugin, whose analyzers produced its findings, and states the CycloneDX lifecycle phase `build`. A `scan image` report states `post-build`. A `scan dir` report states no phase, because a directory can be a checkout, a build output or a deployed system.
 
@@ -75,7 +75,11 @@ The Java packages live under `src/main/java/org/pqca/`. A scan obtains a tree of
 | `detect.mapping` | Algorithm identifier mapping shared by the detectors |
 | `output` | Atomic publication of the final CycloneDX 1.6 JSON report |
 
-Each detector claims the lines of every finding it reports. A later detector leaves claimed lines alone, so a decoded key block is not reported again as a credential, and a credential is never copied into a configuration setting. Code that belongs in `sonar-cryptography` is marked `TODO(sonar-cryptography)`.
+Each detector claims the lines of every finding it reports. A later detector leaves claimed lines alone, so a decoded key block is not reported again as a credential, and a credential is never copied into a configuration setting.
+
+## Tracking work
+
+Open work, including gaps in `sonar-cryptography`, is tracked in [GitHub issues](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues). The label `upstream` marks issues that wait on or adopt an upstream change, and `blocked` those that can't start yet. Code that works around an upstream gap is marked `TODO(sonar-cryptography)` with the upstream issue and the cbomkit-cli issue that removes it. Run `grep -rn 'TODO(sonar-cryptography)' src` to list them.
 
 ## Adding a scanner
 
