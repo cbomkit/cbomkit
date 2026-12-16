@@ -3,29 +3,20 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.mapper.mapper.openpgp.OpenPgpCipherMapper;
 import com.ibm.mapper.mapper.openssh.OpenSshCipherMapper;
 import com.ibm.mapper.mapper.openssl.OpenSslCipherMapper;
 import com.ibm.mapper.mapper.pkcs.Pkcs8PbeMapper;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.BlockCipher;
 import com.ibm.mapper.model.Mac;
-import com.ibm.mapper.model.Mode;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.PasswordBasedKeyDerivationFunction;
 import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.model.Unknown;
-import com.ibm.mapper.model.algorithms.AES;
 import com.ibm.mapper.model.algorithms.BCryptPBKDF;
-import com.ibm.mapper.model.algorithms.Blowfish;
-import com.ibm.mapper.model.algorithms.Camellia;
 import com.ibm.mapper.model.algorithms.PBES2;
 import com.ibm.mapper.model.algorithms.PBKDF2;
-import com.ibm.mapper.model.algorithms.Twofish;
-import com.ibm.mapper.model.algorithms.cast.CAST128;
-import com.ibm.mapper.model.mode.CFB;
-import com.ibm.mapper.model.mode.EAX;
-import com.ibm.mapper.model.mode.GCM;
-import com.ibm.mapper.model.mode.OCB;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1Encodable;
@@ -35,10 +26,7 @@ import org.bouncycastle.asn1.pkcs.PBES2Parameters;
 import org.bouncycastle.asn1.pkcs.PBKDF2Params;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
-import org.bouncycastle.bcpg.AEADAlgorithmTags;
-import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
-import org.bouncycastle.bcpg.SymmetricKeyUtils;
-import org.pqca.detect.keys.DecodedMaterial.OpenPgpCipher;
+import org.pqca.detect.keys.DecodedMaterial.OpenPgpProtection;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshCipher;
 import org.pqca.detect.keys.DecodedMaterial.PemCipher;
 import org.pqca.detect.keys.DecodedMaterial.Pkcs8Scheme;
@@ -53,6 +41,7 @@ final class ProtectionMapper {
     @Nonnull private static final Pkcs8PbeMapper PKCS8 = new Pkcs8PbeMapper();
     @Nonnull private static final OpenSslCipherMapper OPENSSL = new OpenSslCipherMapper();
     @Nonnull private static final OpenSshCipherMapper OPENSSH = new OpenSshCipherMapper();
+    @Nonnull private static final OpenPgpCipherMapper OPENPGP = new OpenPgpCipherMapper();
 
     private ProtectionMapper() {}
 
@@ -61,50 +50,22 @@ final class ProtectionMapper {
             @Nonnull Protection protection, @Nonnull DetectionLocation location) {
         return switch (protection) {
             case Pkcs8Scheme pkcs8 -> new SecuredBy(pkcs8(pkcs8.scheme(), location));
-            case PemCipher pem -> new SecuredBy(openSsl(pem.cipher().strip(), location));
+            case PemCipher pem -> {
+                String name = pem.cipher().strip();
+                Algorithm cipher =
+                        OPENSSL.parse(name, location)
+                                .filter(Algorithm.class::isInstance)
+                                .map(Algorithm.class::cast)
+                                .orElseGet(() -> unknown(name, location));
+                yield new SecuredBy(cipher);
+            }
             case OpenSshCipher ssh -> openSsh(ssh, location);
-            case OpenPgpCipher pgp -> new SecuredBy(openPgp(pgp, location));
-        };
-    }
-
-    @Nonnull
-    private static Algorithm openSsl(@Nonnull String name, @Nonnull DetectionLocation location) {
-        return OPENSSL.parse(name, location)
-                .filter(Algorithm.class::isInstance)
-                .map(Algorithm.class::cast)
-                .orElseGet(() -> unknown(name, location));
-    }
-
-    @Nonnull
-    private static Algorithm openPgp(
-            @Nonnull OpenPgpCipher protection, @Nonnull DetectionLocation location) {
-        Mode mode =
-                switch (protection.aead()) {
-                    case 0 -> new CFB(location);
-                    case AEADAlgorithmTags.EAX -> new EAX(location);
-                    case AEADAlgorithmTags.OCB -> new OCB(location);
-                    case AEADAlgorithmTags.GCM -> new GCM(location);
-                    default -> new Mode("OpenPGP-AEAD-" + protection.aead(), location);
-                };
-        int cipher = protection.cipher();
-        return switch (cipher) {
-            case SymmetricKeyAlgorithmTags.AES_128,
-                    SymmetricKeyAlgorithmTags.AES_192,
-                    SymmetricKeyAlgorithmTags.AES_256 ->
-                    new AES(SymmetricKeyUtils.getKeyLengthInBits(cipher), mode, location);
-            case SymmetricKeyAlgorithmTags.CAMELLIA_128,
-                    SymmetricKeyAlgorithmTags.CAMELLIA_192,
-                    SymmetricKeyAlgorithmTags.CAMELLIA_256 ->
-                    new Camellia(SymmetricKeyUtils.getKeyLengthInBits(cipher), mode, location);
-            case SymmetricKeyAlgorithmTags.TWOFISH -> new Twofish(256, mode, location);
-            case SymmetricKeyAlgorithmTags.CAST5 -> new CAST128(128, mode, location);
-            case SymmetricKeyAlgorithmTags.BLOWFISH -> new Blowfish(128, mode, location);
-            // These legacy ciphers use CFB. The shared mapper accounts for DES parity bits.
-            case SymmetricKeyAlgorithmTags.TRIPLE_DES -> openSsl("DES-EDE3-CFB", location);
-            case SymmetricKeyAlgorithmTags.DES -> openSsl("DES-CFB", location);
-            case SymmetricKeyAlgorithmTags.IDEA -> openSsl("IDEA-CFB", location);
-            case SymmetricKeyAlgorithmTags.SAFER -> unknown("SAFER-128-CFB", location);
-            default -> unknown("OpenPGP-cipher-" + cipher, location);
+            case OpenPgpProtection pgp -> {
+                String name = "OpenPGP-cipher-" + pgp.cipher();
+                yield OPENPGP.parseProtection(
+                                pgp.usage(), pgp.cipher(), pgp.aead(), pgp.s2k(), location)
+                        .orElseGet(() -> new SecuredBy(unknown(name, location)));
+            }
         };
     }
 

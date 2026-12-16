@@ -9,18 +9,15 @@ import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
-import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.model.algorithms.ECDH;
 import com.ibm.mapper.model.algorithms.ECDSA;
-import com.ibm.mapper.model.algorithms.ElGamal;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
-import org.bouncycastle.asn1.oiw.OIWObjectIdentifiers;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.pkcs.RSAPrivateKey;
@@ -178,11 +175,6 @@ final class MaterialMapper {
     private static IAlgorithm openPgpAlgorithm(
             @Nonnull OpenPgpKey packet, @Nonnull DetectionLocation location) {
         AlgorithmIdentifier id = packet.info().getAlgorithm();
-        if (OIWObjectIdentifiers.elGamalAlgorithm.equals(id.getAlgorithm())) {
-            ElGamal algorithm = new ElGamal(location);
-            algorithm.put(new Oid(id.getAlgorithm().getId(), location));
-            return algorithm;
-        }
         // The OpenPGP packet distinguishes ECDSA from ECDH even though both convert to id-ecPublicKey.
         // Legacy Curve25519 packets convert to specific Ed25519 or X25519 identifiers instead.
         var algorithm = AlgorithmIdentifiers.keyAlgorithm(id, location);

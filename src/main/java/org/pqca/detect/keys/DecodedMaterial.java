@@ -3,6 +3,8 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
+
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
@@ -47,7 +49,7 @@ sealed interface DecodedMaterial {
             int algorithmTag,
             int bits,
             boolean secret,
-            @Nullable OpenPgpCipher protection)
+            @Nullable OpenPgpProtection protection)
             implements DecodedMaterial {}
 
     /** How an envelope encrypts a private key, as its encoding names it. */
@@ -63,6 +65,7 @@ sealed interface DecodedMaterial {
     record OpenSshCipher(@Nonnull String cipher, @Nonnull String kdf, @Nullable Long rounds)
             implements Protection {}
 
-    /** OpenPGP secret-key protection. A zero AEAD identifier means conventional CFB mode. */
-    record OpenPgpCipher(int cipher, int aead) implements Protection {}
+    /** The usage octet, cipher and mode IDs, and optional string-to-key parameters of one packet. */
+    record OpenPgpProtection(int usage, int cipher, int aead, @Nullable Specifier s2k)
+            implements Protection {}
 }

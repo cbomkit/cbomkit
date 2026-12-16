@@ -9,9 +9,11 @@ import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.model.PublicKeyEncryption;
 
 import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.oiw.OIWObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
@@ -237,10 +239,14 @@ class KeyMaterialDetectorTest {
         Findings findings = detect(FileContent.ofBytes("pubring.gpg", ring.getEncoded()));
         assertEquals(2, findings.nodes().size());
         assertPgpPublicKey(findings.nodes().getFirst(), "DSA", 1024);
-        assertPgpPublicKey(findings.nodes().getLast(), "ElGamal", 2048);
+        var algorithm = assertPgpPublicKey(findings.nodes().getLast(), "ElGamal", 2048);
+        assertEquals(PublicKeyEncryption.class, algorithm.getKind());
+        assertEquals(
+                OIWObjectIdentifiers.elGamalAlgorithm.getId(),
+                algorithm.hasChildOfType(Oid.class).orElseThrow().asString());
     }
 
-    private static void assertPgpPublicKey(INode node, String name, int bits) {
+    private static INode assertPgpPublicKey(INode node, String name, int bits) {
         PublicKey key = assertInstanceOf(PublicKey.class, node);
         assertEquals(Integer.toString(bits), key.getChildren().get(KeyLength.class).asString());
         var algorithm =
@@ -250,6 +256,7 @@ class KeyMaterialDetectorTest {
                         .orElseThrow();
         assertEquals(name, algorithm.asString());
         assertNull(key.getDetectionContext().lineNumber());
+        return algorithm;
     }
 
     @Test
@@ -257,7 +264,7 @@ class KeyMaterialDetectorTest {
         var key =
                 new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_6)
                         .withPrimaryKey(PGPKeyPairGenerator::generateEd25519KeyPair)
-                        .build("test".toCharArray());
+                        .build();
         byte[] truncated = Arrays.copyOf(key.getEncoded(), 12);
         assertFalse(detect(FileContent.ofBytes("bad.gpg", truncated)).claimed(1));
 
@@ -270,8 +277,7 @@ class KeyMaterialDetectorTest {
         Findings findings = detect(FileContent.ofText("keys.asc", broken + block + "after\n"));
         assertEquals(1, findings.nodes().size());
         var secret = assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
-        var cipher = secret.getSecuredBy().orElseThrow().getAlgorithm().orElseThrow();
-        assertEquals("AES-256-OCB", cipher.asString());
+        assertTrue(secret.getSecuredBy().isEmpty());
         int first = (int) broken.lines().count() + 1;
         int last = (int) (broken + block).lines().count();
         assertFalse(findings.claimed(1));

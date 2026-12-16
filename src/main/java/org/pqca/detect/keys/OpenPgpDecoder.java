@@ -3,10 +3,13 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
+
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.bcpg.BCPGInputStream;
 import org.bouncycastle.bcpg.PacketTags;
-import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
+import org.bouncycastle.bcpg.S2K;
+import org.bouncycastle.bcpg.SecretKeyPacket;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
@@ -16,8 +19,8 @@ import org.bouncycastle.openpgp.PGPSecretKeyRing;
 import org.bouncycastle.openpgp.PGPUtil;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyConverter;
-import org.pqca.detect.keys.DecodedMaterial.OpenPgpCipher;
 import org.pqca.detect.keys.DecodedMaterial.OpenPgpKey;
+import org.pqca.detect.keys.DecodedMaterial.OpenPgpProtection;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -69,12 +72,6 @@ final class OpenPgpDecoder {
             @Nonnull List<DecodedMaterial> keys,
             @Nonnull PGPPublicKey key,
             @Nullable PGPSecretKey secret) {
-        @Nullable OpenPgpCipher protection = null;
-        if (secret != null && secret.getKeyEncryptionAlgorithm() != SymmetricKeyAlgorithmTags.NULL) {
-            protection =
-                    new OpenPgpCipher(
-                            secret.getKeyEncryptionAlgorithm(), secret.getAEADKeyEncryptionAlgorithm());
-        }
         try {
             var publicKey = Converter.INSTANCE.getPublicKey(key);
             keys.add(
@@ -83,9 +80,35 @@ final class OpenPgpDecoder {
                             key.getAlgorithm(),
                             key.getBitStrength(),
                             secret != null,
-                            protection));
+                            protection(secret)));
         } catch (PGPException unsupported) {
             // A subkey the provider cannot convert need not hide the other keys in the ring.
         }
+    }
+
+    @Nullable
+    private static OpenPgpProtection protection(@Nullable PGPSecretKey secret) {
+        if (secret == null || secret.getS2KUsage() == SecretKeyPacket.USAGE_NONE) {
+            return null;
+        }
+        return new OpenPgpProtection(
+                secret.getS2KUsage(),
+                secret.getKeyEncryptionAlgorithm(),
+                secret.getAEADKeyEncryptionAlgorithm(),
+                specifier(secret.getS2K()));
+    }
+
+    @Nullable
+    private static Specifier specifier(@Nullable S2K s2k) {
+        if (s2k == null) {
+            return null;
+        }
+        if (s2k.getType() == S2K.ARGON_2) {
+            return Specifier.argon2(
+                    s2k.getPasses(), s2k.getParallelism(), s2k.getMemorySizeExponent());
+        }
+        // Bouncy Castle expands the encoded count to octets hashed, not digest rounds.
+        long octets = s2k.getType() == S2K.SALTED_AND_ITERATED ? s2k.getIterationCount() : 0;
+        return new Specifier(s2k.getType(), s2k.getHashAlgorithm(), octets);
     }
 }
