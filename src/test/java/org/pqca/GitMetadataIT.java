@@ -49,6 +49,20 @@ class GitMetadataIT {
     }
 
     @Test
+    void scpRemotesCanNameASingleRepositoryWithoutExposingCredentials() throws Exception {
+        Path root = temp.resolve("checkout");
+        try (Git git = checkout(root)) {
+            origin(git, "private-user@git.example.org:project.git");
+            assertEquals(
+                    "ssh://git.example.org/project.git",
+                    scanCode(root, Version.VERSION_17, Map.of()).get("gitUrl"));
+
+            origin(git, "user:private-token@git.example.org/team/project.git");
+            assertFalse(scanCode(root, Version.VERSION_17, Map.of()).containsKey("gitUrl"));
+        }
+    }
+
+    @Test
     void unrelatedWorkflowCannotSupplyTheRevisionEvenAtTheSameCommit() throws Exception {
         Path root = temp.resolve("other");
         try (Git git = checkout(root)) {
