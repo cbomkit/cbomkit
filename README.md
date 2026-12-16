@@ -1,4 +1,6 @@
-# CBOMkit
+# CBOMkit 2.x
+
+This branch maintains the web application, API and database. For the standalone scanner, see [CBOMkit 3.x](https://github.com/cbomkit/cbomkit/tree/3.x).
 
 [![License](https://img.shields.io/github/license/cbomkit/cbomkit.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Current release](https://img.shields.io/github/release/cbomkit/cbomkit.svg)](https://github.com/cbomkit/cbomkit/releases)
@@ -10,12 +12,12 @@ CBOMkit scans source code for cryptographic assets and records them in CycloneDX
 Clone the repository and prepare the environment file for Docker Compose or Podman Compose.
 
 ```sh
-git clone https://github.com/cbomkit/cbomkit.git
+git clone --branch 2.x https://github.com/cbomkit/cbomkit.git
 cd cbomkit
 cp .env.production.example .env.production
 ```
 
-Set `DB_USERNAME` and `DB_PASSWORD` in `.env.production`, then start the latest release.
+Set `DB_USERNAME` and `DB_PASSWORD` in `.env.production`, then start the 2.5.0 images. To select another [2.x release](https://github.com/cbomkit/cbomkit/releases), pass its tag as `VERSION` to `make`.
 
 ```sh
 make production

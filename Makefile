@@ -1,5 +1,5 @@
-# extract cbomkit version tag from latest GitHub release
-VERSION := $(shell curl -s https://api.github.com/repos/cbomkit/cbomkit/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+# The repository's latest release can be the 3.x CLI, which has no web images.
+VERSION ?= 2.5.0
 # set engine to use for build and compose, default to docker
 ENGINE ?= docker
 
