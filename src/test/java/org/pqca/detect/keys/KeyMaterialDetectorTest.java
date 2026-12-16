@@ -196,6 +196,7 @@ class KeyMaterialDetectorTest {
         var generator = new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_4);
         var ec =
                 generator.withPrimaryKey(PGPKeyPairGenerator::generateNistP256ECDSAKeyPair)
+                        .addEncryptionSubkey(PGPKeyPairGenerator::generateNistP256ECDHKeyPair)
                         .addEncryptionSubkey(PGPKeyPairGenerator::generateNistP384ECDHKeyPair)
                         .build()
                         .toCertificate();
@@ -207,11 +208,12 @@ class KeyMaterialDetectorTest {
         byte[] rings = Arrays.concatenate(ec.getEncoded(), legacy.getEncoded());
         Findings findings = detect(FileContent.ofBytes("keyring", rings));
         assertTrue(findings.claimed(1));
-        assertEquals(4, findings.nodes().size());
+        assertEquals(5, findings.nodes().size());
         assertPgpPublicKey(findings.nodes().get(0), "ECDSA-secp256r1", 256);
-        assertPgpPublicKey(findings.nodes().get(1), "ECDH-secp384r1", 384);
-        assertPgpPublicKey(findings.nodes().get(2), "Ed25519", 256);
-        assertPgpPublicKey(findings.nodes().get(3), "x25519", 256);
+        assertPgpPublicKey(findings.nodes().get(1), "ECDH-secp256r1", 256);
+        assertPgpPublicKey(findings.nodes().get(2), "ECDH-secp384r1", 384);
+        assertPgpPublicKey(findings.nodes().get(3), "Ed25519", 256);
+        assertPgpPublicKey(findings.nodes().get(4), "x25519", 256);
     }
 
     @Test

@@ -3,8 +3,9 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.mapper.mapper.openpgp.OpenPgpPublicKeyMapper;
+import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
-import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
@@ -12,8 +13,6 @@ import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.SecuredBy;
-import com.ibm.mapper.model.algorithms.ECDH;
-import com.ibm.mapper.model.algorithms.ECDSA;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1Encoding;
@@ -28,7 +27,6 @@ import org.bouncycastle.asn1.x509.DSAParameter;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
-import org.bouncycastle.bcpg.PublicKeyAlgorithmTags;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPrivateKey;
@@ -50,6 +48,8 @@ import javax.security.auth.x500.X500Principal;
 
 /** Maps decoded keys and certificates to the shared mapper's key and certificate nodes. */
 final class MaterialMapper {
+    @Nonnull private static final OpenPgpPublicKeyMapper OPENPGP = new OpenPgpPublicKeyMapper();
+
     // RFC 2253 would print these common attributes as encoded values.
     @Nonnull
     private static final Map<String, String> DN_KEYWORDS =
@@ -157,7 +157,12 @@ final class MaterialMapper {
     @Nonnull
     private static Key openPgpKey(@Nonnull OpenPgpKey packet, @Nonnull DetectionLocation location)
             throws IOException {
-        @Nullable IAlgorithm algorithm = openPgpAlgorithm(packet, location);
+        @Nullable
+        IAlgorithm algorithm =
+                AlgorithmIdentifiers.keyAlgorithm(packet.info().getAlgorithm(), location).orElse(null);
+        if (algorithm instanceof Algorithm decoded) {
+            algorithm = OPENPGP.resolve(packet.algorithmTag(), decoded);
+        }
         Key key;
         if (packet.secret()) {
             key = new PrivateKey(location, "OpenPGP", algorithm, securedBy(packet.protection(), location));
@@ -169,24 +174,6 @@ final class MaterialMapper {
             key.put(new KeyLength(packet.bits(), location));
         }
         return key;
-    }
-
-    @Nullable
-    private static IAlgorithm openPgpAlgorithm(
-            @Nonnull OpenPgpKey packet, @Nonnull DetectionLocation location) {
-        AlgorithmIdentifier id = packet.info().getAlgorithm();
-        // The OpenPGP packet distinguishes ECDSA from ECDH even though both convert to id-ecPublicKey.
-        // Legacy Curve25519 packets convert to specific Ed25519 or X25519 identifiers instead.
-        var algorithm = AlgorithmIdentifiers.keyAlgorithm(id, location);
-        if (X9ObjectIdentifiers.id_ecPublicKey.equals(id.getAlgorithm())) {
-            IAlgorithm ec =
-                    packet.algorithmTag() == PublicKeyAlgorithmTags.ECDSA
-                            ? new ECDSA(location)
-                            : new ECDH(location);
-            algorithm.flatMap(a -> a.hasChildOfType(EllipticCurve.class)).ifPresent(ec::put);
-            return ec;
-        }
-        return algorithm.orElse(null);
     }
 
     @Nonnull
