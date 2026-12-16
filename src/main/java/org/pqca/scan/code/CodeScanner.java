@@ -64,6 +64,7 @@ public final class CodeScanner implements ScannerPlugin {
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws Exception {
         Path root = request.targetDirectory();
+        GitMetadata git = GitMetadata.discover(root, System.getenv());
         File checkout = root.toFile();
         Map<Language, Map<Path, List<InputFile>>> modules =
                 modules(root, request.ignoreIn(root), request.languages());
@@ -89,7 +90,9 @@ public final class CodeScanner implements ScannerPlugin {
                 scanner.scan(projects, report::add);
             }
         }
-        return report.getBom();
+        Bom bom = report.getBom();
+        git.addTo(bom);
+        return bom;
     }
 
     /**

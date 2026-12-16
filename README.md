@@ -61,6 +61,27 @@ cbomkit scan code ./checkout --language java --language python -o code.json
 
 When migrating from [CBOMkit Action](https://github.com/cbomkit/cbomkit-action/tree/v2.4.0#scanning-options), replace each entry in `CBOMKIT_LANGUAGES` with a separate `--language` option. The second command corresponds to `CBOMKIT_LANGUAGES=java,python` and writes one `code.json` for both languages. An empty or unsupported name exits with status 2 before scanning or replacing the report.
 
+## Git metadata for source scans
+
+Run `cbomkit scan code ./checkout -o code.json` locally or in CI. The CLI looks for a Git worktree starting at `./checkout`, including its parent directories. It reads local refs and configuration with JGit, without fetching anything. The single report uses the same `metadata.properties` names in CycloneDX 1.6 and 1.7 that [CBOMkit reads on upload](https://github.com/cbomkit/cbomkit/blob/fb3e4163a1c2ba8287b430d9628b1ae3fead7c83/src/main/java/com/ibm/usecases/database/commands/handler/StoreCBOMCommandHandler.java#L81-L90):
+
+| Property | Value |
+| --- | --- |
+| `gitUrl` | The `origin` URL without user information, query or fragment. HTTP(S), SSH (including `git@host:owner/repo.git`) and Git URLs are supported. For github.com, gitlab.com and bitbucket.org without an explicit port, the CLI uses the HTTPS repository page so the viewer can link to source lines. |
+| `revision` | The checked-out branch. For detached `HEAD`, use a matching GitHub Actions ref first, then a local tag if exactly one points at the commit. |
+| `commit` | The full commit ID at `HEAD`. |
+
+In GitHub Actions, run the same command after checkout:
+
+```yaml
+- uses: actions/checkout@v7
+- run: cbomkit scan code . -o code.json
+```
+
+The CLI uses `GITHUB_SERVER_URL` and `GITHUB_REPOSITORY` to form the repository URL and `GITHUB_REF_NAME` to name a detached revision. `GITHUB_SHA` must match `HEAD`, and a configured `origin` must identify the same repository (ignoring transport and a `.git` suffix). Otherwise the checkout alone supplies the values. An attached branch always takes precedence. For an archive without Git data, the CLI accepts the workflow URL, ref and commit only when the target is `GITHUB_WORKSPACE` itself.
+
+Unknown properties are omitted. A missing remote, detached `HEAD` or non-Git directory does not prevent scanning. `scan dir` and `scan image` never inherit Git metadata.
+
 ## Detecting credentials
 
 `scan dir` and `scan image` find credentials with the rules of Betterleaks 2.0.2, the successor to Gitleaks. The build downloads the pinned `config/betterleaks.toml`, verifies its SHA-256, and packages it with Betterleaks' license in `cbomkit.jar`. The CLI runs the rules in Java: RE2J matches their RE2 regexes as Go does, JTokkit counts the cl100k_base tokens behind the `tokenRatio` filter, and `detect.credentials` evaluates their Expr filters. [Betterleaks](https://github.com/betterleaks/betterleaks) · [Pinned rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) · [RE2J](https://github.com/google/re2j) · [JTokkit](https://github.com/knuddelsgmbh/jtokkit)
@@ -131,7 +152,7 @@ The Java packages live under `src/main/java/org/pqca/`. A scan obtains a tree of
 | --- | --- |
 | `command` | Picocli scan commands, target arguments and scan options |
 | `scan` | Scanner plugin interface and scan request |
-| `scan.code` | Language table and one-walk module assignment for the upstream analyzers |
+| `scan.code` | Git metadata, language table and one-walk module assignment for the upstream analyzers |
 | `scan.directory` | Directory scanner |
 | `scan.image` | Image references, manifest selection, layer application, and the final filesystem |
 | `files` | File trees, path filters, ignore patterns, and file content read once and classified as text or binary |
