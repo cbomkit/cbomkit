@@ -41,6 +41,7 @@ import picocli.CommandLine.TypeConversionException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.ServiceLoader;
@@ -185,21 +186,31 @@ public final class ScanCommand {
         @Option(
                 names = "--language",
                 paramLabel = "LANGUAGE",
+                completionCandidates = LanguageNames.class,
                 description =
-                        "Select java, python or csharp (default: all). Repeat to add languages.")
+                        "Select a language: ${COMPLETION-CANDIDATES} (default: all). "
+                                + "Repeat to add languages.")
         @Nonnull private EnumSet<Language> selected = EnumSet.noneOf(Language.class);
+    }
+
+    private static final class LanguageNames implements Iterable<String> {
+        @Override
+        @Nonnull
+        public Iterator<String> iterator() {
+            return Language.bundled().stream().map(Language::optionName).iterator();
+        }
     }
 
     @Nonnull
     private static Language language(@Nonnull String value) {
-        return switch (value) {
-            case "java" -> Language.JAVA;
-            case "python" -> Language.PYTHON;
-            case "csharp" -> Language.CSHARP;
-            default ->
-                    throw new TypeConversionException(
-                            "Expected java, python or csharp, got '" + value + "'");
-        };
+        for (Language language : Language.bundled()) {
+            if (language.optionName().equals(value)) {
+                return language;
+            }
+        }
+        throw new TypeConversionException(
+                "Language '" + value + "' is unavailable. Bundled languages: "
+                        + String.join(", ", new LanguageNames()));
     }
 
     @Nonnull

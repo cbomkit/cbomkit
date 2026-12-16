@@ -39,7 +39,7 @@ import java.util.Set;
  *
  * @param phase the lifecycle phase supplied with {@code --phase}, or {@code null} if omitted
  * @param confidence the lowest confidence of the credentials to report, from {@code --confidence}
- * @param languages source languages selected with {@code --language}; an empty selection means all
+ * @param languages source languages selected with {@code --language}; defaults to all bundled languages
  */
 public record ScanRequest(
         @Nonnull String target,
@@ -66,9 +66,13 @@ public record ScanRequest(
         Objects.requireNonNull(ignore, "ignore");
         Objects.requireNonNull(specVersion, "specVersion");
         Objects.requireNonNull(confidence, "confidence");
+        if (!Language.bundled().containsAll(languages)) {
+            throw new IllegalArgumentException("Selected language is not bundled with this CLI");
+        }
         languages =
-                Collections.unmodifiableSet(
-                        languages.isEmpty() ? EnumSet.allOf(Language.class) : EnumSet.copyOf(languages));
+                languages.isEmpty()
+                        ? Language.bundled()
+                        : Collections.unmodifiableSet(EnumSet.copyOf(languages));
         output = output.toAbsolutePath().normalize();
     }
 

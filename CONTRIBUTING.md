@@ -35,6 +35,24 @@ cbomkit scan --help
 
 The development launcher uses `JAVA_HOME` when set. Keep it alongside `cbomkit.jar` and `lib/`.
 
+### Custom language builds
+
+The published library includes Java, Python, and C#. To add Go and C/C++, build the [standalone library](https://github.com/cbomkit/sonar-cryptography/tree/2.0.0/sonar-cryptography-lib) and the CLI with the same local Maven repository. This example uses a separate repository because the custom and published JARs have the same version. Run it from the CLI checkout:
+
+```sh
+work=$(mktemp -d)
+git clone --depth 1 --branch 2.0.0 https://github.com/cbomkit/sonar-cryptography.git "$work/sonar-cryptography"
+mvn -Dmaven.repo.local="$work/repository" -f "$work/sonar-cryptography/pom.xml" \
+  -Psonar-cryptography-lib,assemble,java,python,csharp,go,cpp \
+  -pl sonar-cryptography-lib -am -DskipTests clean install
+mvn -Dmaven.repo.local="$work/repository" clean verify
+target/cbomkit-dist/cbomkit/cbomkit scan code --help
+```
+
+`assemble` includes only the languages you list. For example, `-Psonar-cryptography-lib,assemble,cpp` builds a C/C++-only library. The `go` profile bundles the SSAL-licensed SonarGo analyzer for local use.
+
+If you already installed a custom library under a different version, select it with the CLI’s Maven property instead, for example `mvn -Dsonar-cryptography.version=2.0.0-SNAPSHOT clean verify`.
+
 ## Release bundles
 
 Publishing a GitHub release triggers the [Build workflow](.github/workflows/build.yml). It verifies the tagged code once, then runs JDK 21’s `jpackage` on Linux and macOS (x64 and arm64) and Windows (x64) using the same Maven archive. Each runner installs its bundle and scans the sample project. Once all platforms pass, the workflow attaches `install.sh`, the archives and their SHA-256 checksums to the release. The installer selects GitHub’s latest stable release.
@@ -64,7 +82,7 @@ Run these commands from the repository root with JDK 21:
 | `mvn verify` | Build the distribution and run unit and integration tests. |
 | `mvn clean verify -DregistryIT=true` | Also test a local registry. Requires Docker. |
 
-The integration tests run the packaged CLI against a multi-module, three-language checkout, [Theia fixtures](src/test/fixtures/README.md), and a two-layer OCI image. They validate both CycloneDX schemas, asset relationships, evidence locations, and the omission of credential values. The optional registry test starts `registry:3.0.0` on a loopback port, copies the fixture image, checks its manifest digest, compares the directory, layout, and registry reports, and removes the container.
+The integration tests run the packaged CLI against a multi-module checkout, [Theia fixtures](src/test/fixtures/README.md), and a two-layer OCI image. They check findings for the bundled languages and rejection of omitted languages, both CycloneDX schemas, asset relationships, evidence locations, and the omission of credential values. The optional registry test starts `registry:3.0.0` on a loopback port, copies the fixture image, checks its manifest digest, compares the directory, layout, and registry reports, and removes the container.
 
 Spotless uses the full license header for Java application and test code and short SPDX headers for scripts, configuration, documentation, and sample sources. The sample project’s line numbers are part of the evidence assertions in [PackagedCliIT](src/test/java/org/pqca/PackagedCliIT.java).
 
@@ -117,7 +135,7 @@ Override these methods to expose scanner-specific options:
 | Return `true` from | Option | Request accessor |
 | --- | --- | --- |
 | `acceptsPhase()` | `--phase` | `phase()` returns `null` when omitted. |
-| `acceptsLanguages()` | `--language` | `languages()` defaults to all supported languages. |
+| `acceptsLanguages()` | `--language` | `languages()` defaults to all bundled languages. |
 | `reportsCredentials()` | `--confidence` | `confidence()` defaults to `MEDIUM`. |
 
 ## Tracking upstream changes

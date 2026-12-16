@@ -43,10 +43,24 @@ com.ibm:sonar-cryptography-lib
   Independently authored library code: Apache-2.0
   https://github.com/cbomkit/sonar-cryptography/tree/2.0.0
 
-The library includes SonarJava and SonarPython frontends under LGPL-3.0.
+The default library includes SonarJava and SonarPython frontends under LGPL-3.0.
+Custom C/C++ builds include the sonar-cxx frontend under LGPL-3.0-or-later.
+Custom Go builds include SonarGo under the Sonar Source-Available License v1.0.
 See META-INF/THIRD-PARTY-NOTICES.txt in the Sonar Cryptography JAR for
 the frontend versions, copyright notices, build files and source links.
 That JAR also includes licenses and source archives under META-INF/third-party/.
+
+The C/C++ profile also adds these runtime dependencies:
+  commons-lang:commons-lang (Apache-2.0)
+    See LICENSE.txt and NOTICE.txt in the commons-lang directory.
+  jaxen:jaxen (BSD-3-Clause)
+    META-INF/third-party/jaxen-LICENSE
+    https://github.com/jaxen-xpath/jaxen/blob/v2.0.6/LICENSE.txt
+  org.jdom:jdom2 (JDOM License)
+    See LICENSE.txt in the jdom2 directory.
+  org.ow2.asm:asm (BSD-3-Clause)
+    META-INF/third-party/asm-LICENSE
+    https://asm.ow2.io/LICENSE.txt
 
 GNU Lesser General Public License 3.0
 -------------------------------------

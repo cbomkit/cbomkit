@@ -18,59 +18,125 @@
 package org.pqca.scan.code;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import org.pqca.indexing.IndexingService;
-import org.pqca.indexing.csharp.CSharpIndexService;
-import org.pqca.indexing.java.JavaIndexService;
-import org.pqca.indexing.python.PythonIndexService;
 import org.pqca.scanning.ScannerService;
-import org.pqca.scanning.csharp.CSharpScannerService;
-import org.pqca.scanning.java.JavaScannerService;
-import org.pqca.scanning.python.PythonScannerService;
 
 import java.io.File;
-import java.util.function.Function;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
-/** A language the upstream analyzers support, with its file extension and services. */
+/** Source languages understood by the CLI. A custom Sonar Cryptography build may omit any of them. */
 public enum Language {
-    JAVA("java", ".java", JavaIndexService::new, Language::java),
-    PYTHON("python", ".py", PythonIndexService::new, PythonScannerService::new),
-    CSHARP("cs", ".cs", CSharpIndexService::new, CSharpScannerService::new);
+    JAVA("Java"),
+    PYTHON("Python"),
+    CSHARP("CSharp"),
+    GO("Go"),
+    CPP("Cpp");
 
-    @Nonnull final String key;
-    @Nonnull final String extension;
-    @Nonnull private final Function<File, IndexingService> indexer;
-    @Nonnull private final Function<File, ScannerService> scanner;
+    @Nonnull private static final Map<Language, Services> BUNDLED = discover();
 
-    Language(
-            @Nonnull String key,
-            @Nonnull String extension,
-            @Nonnull Function<File, IndexingService> indexer,
-            @Nonnull Function<File, ScannerService> scanner) {
-        this.key = key;
-        this.extension = extension;
-        this.indexer = indexer;
-        this.scanner = scanner;
+    // CppIndexService accepts both source and header extensions, regardless of case.
+    @Nonnull private static final Set<String> CPP_EXTENSIONS =
+            Set.of(
+                    "c", "cc", "cpp", "cxx", "c++", "h", "hh", "hpp", "hxx", "h++",
+                    "ipp", "inl", "tpp", "cppm", "ixx");
+
+    @Nonnull private final String optionName;
+    @Nonnull private final String implementation;
+
+    Language(@Nonnull String classPrefix) {
+        this.optionName = name().toLowerCase(Locale.ROOT);
+        this.implementation = optionName + "." + classPrefix;
+    }
+
+    @Nonnull
+    public String optionName() {
+        return optionName;
+    }
+
+    @Nonnull
+    public static Set<Language> bundled() {
+        return BUNDLED.keySet();
+    }
+
+    private record Services(
+            @Nonnull Class<? extends IndexingService> indexer,
+            @Nonnull Class<? extends ScannerService> scanner) {}
+
+    @Nonnull
+    private static Map<Language, Services> discover() {
+        // Probe both adapters without initializing analyzers or depending on their concrete types.
+        var bundled = new EnumMap<Language, Services>(Language.class);
+        ClassLoader loader = Language.class.getClassLoader();
+        for (Language language : values()) {
+            String indexer = "org.pqca.indexing." + language.implementation + "IndexService";
+            String scanner = "org.pqca.scanning." + language.implementation + "ScannerService";
+            try {
+                bundled.put(
+                        language,
+                        new Services(
+                                Class.forName(indexer, false, loader).asSubclass(IndexingService.class),
+                                Class.forName(scanner, false, loader).asSubclass(ScannerService.class)));
+            } catch (ClassNotFoundException omitted) {
+                // Only complete pairs can scan a checkout.
+            }
+        }
+        return Collections.unmodifiableMap(bundled);
+    }
+
+    /** Match the upstream indexer's Sonar input key, including Go module metadata. */
+    @Nullable
+    String inputKey(@Nonnull String filename) {
+        return switch (this) {
+            case JAVA -> filename.endsWith(".java") ? "java" : null;
+            case PYTHON -> filename.endsWith(".py") ? "python" : null;
+            case CSHARP -> filename.endsWith(".cs") ? "cs" : null;
+            case GO -> {
+                if (filename.equals("go.mod")) {
+                    yield "gomod";
+                }
+                yield filename.endsWith(".go") ? "go" : null;
+            }
+            case CPP -> {
+                int dot = filename.lastIndexOf('.');
+                if (dot < 0) {
+                    yield null;
+                }
+                String extension = filename.substring(dot + 1).toLowerCase(Locale.ROOT);
+                yield CPP_EXTENSIONS.contains(extension) ? "cxx" : null;
+            }
+        };
     }
 
     /** Recognizes the build files that make a directory a module of this language. */
     @Nonnull
     IndexingService indexer(@Nonnull File checkout) {
-        return indexer.apply(checkout);
+        try {
+            return BUNDLED.get(this).indexer().getConstructor(File.class).newInstance(checkout);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            throw new IllegalStateException("Could not start the " + optionName() + " indexer", e);
+        }
     }
 
     @Nonnull
     ScannerService scanner(@Nonnull File checkout) {
-        return scanner.apply(checkout);
-    }
-
-    @Nonnull
-    private static ScannerService java(@Nonnull File checkout) {
-        // Scan unbuilt sources. Existing bytecode and dependency jars aid Java type resolution.
-        JavaScannerService java = new JavaScannerService(checkout);
-        java.setRequireBuild(false);
-        java.addJavaClassDir(checkout.toString());
-        java.addJavaDependencyJar(checkout.toString());
-        return java;
+        try {
+            var type = BUNDLED.get(this).scanner();
+            ScannerService scanner = type.getConstructor(File.class).newInstance(checkout);
+            if (this == JAVA) {
+                // Scan unbuilt sources. Existing bytecode and JARs aid Java type resolution.
+                type.getMethod("setRequireBuild", boolean.class).invoke(scanner, false);
+                type.getMethod("addJavaClassDir", String.class).invoke(scanner, checkout.toString());
+                type.getMethod("addJavaDependencyJar", String.class).invoke(scanner, checkout.toString());
+            }
+            return scanner;
+        } catch (ReflectiveOperationException | LinkageError e) {
+            throw new IllegalStateException("Could not start the " + optionName() + " scanner", e);
+        }
     }
 }
