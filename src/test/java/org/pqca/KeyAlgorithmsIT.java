@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.spec.ECGenParameterSpec;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -38,6 +39,76 @@ import java.util.Set;
 
 class KeyAlgorithmsIT {
     @Nonnull @TempDir Path temp;
+
+    @ParameterizedTest
+    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
+    void namedEcKeysAndJavaReportTheSameCurves(Version version) throws Exception {
+        Path root = Files.createDirectory(temp.resolve("checkout"));
+        List<String> curves =
+                List.of(
+                        "secp192r1", "secp224r1", "secp256k1", "secp256r1", "secp384r1", "secp521r1",
+                        "Brainpoolp256r1", "Brainpoolp384r1", "Brainpoolp512r1",
+                        "sect163k1", "sect163r2", "sect233k1", "sect233r1", "sect283k1", "sect283r1",
+                        "sect409k1", "sect409r1", "sect571k1", "sect571r1");
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC", new BouncyCastleProvider());
+        for (String curve : curves) {
+            generator.initialize(new ECGenParameterSpec(curve));
+            writePair(root, curve, generator);
+            Files.writeString(
+                    root.resolve("Use" + curve + ".java"),
+                    """
+                    import java.security.KeyPairGenerator;
+                    import java.security.spec.ECGenParameterSpec;
+                    class Use%s {
+                        void generate() throws Exception {
+                            var generator = KeyPairGenerator.getInstance("EC", "BC");
+                            generator.initialize(new ECGenParameterSpec("%s"));
+                            generator.generateKeyPair();
+                        }
+                    }
+                    """.formatted(curve, curve));
+        }
+        // Bouncy Castle knows SM2, but the shared mapper has no curve node for it.
+        generator.initialize(new ECGenParameterSpec("sm2p256v1"));
+        writePair(root, "sm2p256v1", generator);
+
+        var files = byReference(scanCheckout("dir", root, version));
+        var code = byReference(scanCheckout("code", root, version));
+        for (String curve : curves) {
+            JsonNode ec = ecPairAlgorithm(files, curve);
+            assertEquals("EC-" + curve, ec.path("name").asText());
+            JsonNode java = algorithm(code, ec.get("name").asText(), "pke");
+            assertEquals("Use" + curve + ".java", location(java));
+            JsonNode keyProperties = ec.at("/cryptoProperties/algorithmProperties");
+            JsonNode javaProperties = java.at("/cryptoProperties/algorithmProperties");
+            assertEquals(curve, keyProperties.path("curve").asText());
+            assertEquals(curve, javaProperties.path("curve").asText());
+            if (version == Version.VERSION_17) {
+                assertTrue(keyProperties.hasNonNull("ellipticCurve"), curve);
+                assertEquals(
+                        keyProperties.get("ellipticCurve"), javaProperties.get("ellipticCurve"), curve);
+            }
+        }
+
+        JsonNode sm2 = ecPairAlgorithm(files, "sm2p256v1");
+        assertEquals("EC", sm2.path("name").asText());
+        JsonNode properties = sm2.at("/cryptoProperties/algorithmProperties");
+        assertFalse(properties.has("curve"));
+        assertFalse(properties.has("ellipticCurve"));
+    }
+
+    private static JsonNode ecPairAlgorithm(Map<String, JsonNode> components, String name) {
+        JsonNode key = privateKey(components, name + ".key");
+        String ref = key.at("/cryptoProperties/relatedCryptoMaterialProperties/algorithmRef").asText();
+        JsonNode algorithm = components.get(ref);
+        assertNotNull(algorithm, name);
+        // The curve identifies the parameters; the algorithm OID remains id-ecPublicKey.
+        assertEquals("1.2.840.10045.2.1", algorithm.at("/cryptoProperties/oid").asText(), name);
+        assertEquals(
+                Set.of(name + ".key", name + ".pub"),
+                Set.copyOf(algorithm.at("/evidence/occurrences").findValuesAsText("location")));
+        return algorithm;
+    }
 
     @ParameterizedTest
     @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
@@ -324,6 +395,11 @@ class KeyAlgorithmsIT {
             throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance(algorithm);
         generator.initialize(bits);
+        return writePair(root, name, generator);
+    }
+
+    private static KeyPair writePair(Path root, String name, KeyPairGenerator generator)
+            throws Exception {
         KeyPair pair = generator.generateKeyPair();
         Files.write(root.resolve(name + ".pub"), pair.getPublic().getEncoded());
         Files.write(root.resolve(name + ".key"), pair.getPrivate().getEncoded());

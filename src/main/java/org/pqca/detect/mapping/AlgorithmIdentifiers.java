@@ -116,13 +116,10 @@ public final class AlgorithmIdentifiers {
             return Optional.empty();
         }
 
-        // Resolve both encodings through the same OID so curve aliases map to one algorithm.
-        @Nullable ASN1ObjectIdentifier oid = curveOid(id.getParameters());
-        Optional<IAlgorithm> curve = Optional.empty();
-        if (oid != null) {
-            @Nullable String name = ECNamedCurveTable.getName(oid);
-            curve = CURVES.parse(name == null ? oid.getId() : name, location).map(IAlgorithm.class::cast);
-        }
+        // Named and explicit parameters resolve to the same OID. The mapper supplies the name.
+        Optional<IAlgorithm> curve =
+                Optional.ofNullable(curveOid(id.getParameters()))
+                        .flatMap(oid -> CURVES.parse(oid.getId(), location));
         return curve.or(() -> byName("EC", location));
     }
 
