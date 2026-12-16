@@ -181,6 +181,10 @@
                         <format>
                             <includes>
                                 <include>src/**/*.go</include>
+                                <include>src/test/fixtures/**/go.mod</include>
+                                <include>src/test/fixtures/**/*.c</include>
+                                <include>src/test/fixtures/**/*.cpp</include>
+                                <include>src/test/fixtures/**/*.HPP</include>
                                 <include>src/test/fixtures/**/*.java</include>
                                 <include>src/test/fixtures/**/*.cs</include>
                             </includes>
@@ -199,6 +203,7 @@
                                 <include>scripts/*.sh</include>
                                 <include>src/**/*.properties</include>
                                 <include>src/main/resources/META-INF/services/*</include>
+                                <include>src/test/fixtures/**/CMakeLists.txt</include>
                                 <include>src/test/fixtures/**/*.py</include>
                                 <include>src/test/resources/ignore/*.tsv</include>
                             </includes>

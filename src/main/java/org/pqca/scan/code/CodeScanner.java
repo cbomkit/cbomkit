@@ -50,7 +50,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 public final class CodeScanner implements ScannerPlugin {
@@ -63,7 +62,7 @@ public final class CodeScanner implements ScannerPlugin {
     @Override
     @Nonnull
     public String description() {
-        return "Scan Java, Python, and C# code in a checkout.";
+        return "Scan source code in a checkout.";
     }
 
     @Override
@@ -80,6 +79,9 @@ public final class CodeScanner implements ScannerPlugin {
     @Override
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws Exception {
+        if (request.languages().isEmpty()) {
+            throw new IllegalStateException("No source languages are bundled with this CLI");
+        }
         Path root = request.targetDirectory();
         GitMetadata git = GitMetadata.discover(root, System.getenv());
         File checkout = root.toFile();
@@ -138,33 +140,26 @@ public final class CodeScanner implements ScannerPlugin {
         new DirectoryTree(root, filter)
                 .forEach(
                         file -> {
-                            Optional<Language> language = languageOf(file, languages);
-                            if (language.isEmpty()) {
+                            String filename = file.contents().getFileName().toString();
+                            for (Language language : languages) {
+                                @Nullable String key = language.inputKey(filename);
+                                if (key == null) {
+                                    continue;
+                                }
+                                Path module =
+                                        owner(
+                                                root,
+                                                file.contents().getParent(),
+                                                language,
+                                                indexers.get(language),
+                                                owners);
+                                modules.computeIfAbsent(language, unused -> new LinkedHashMap<>())
+                                        .computeIfAbsent(module, unused -> new ArrayList<>())
+                                        .add(input(root, file, key));
                                 return;
                             }
-                            Path module =
-                                    owner(
-                                            root,
-                                            file.contents().getParent(),
-                                            language.get(),
-                                            indexers.get(language.get()),
-                                            owners);
-                            modules.computeIfAbsent(language.get(), unused -> new LinkedHashMap<>())
-                                    .computeIfAbsent(module, unused -> new ArrayList<>())
-                                    .add(input(root, file, language.get()));
                         });
         return modules;
-    }
-
-    @Nonnull
-    private static Optional<Language> languageOf(
-            @Nonnull ScanFile file, @Nonnull Set<Language> languages) {
-        for (Language language : languages) {
-            if (file.path().endsWith(language.extension)) {
-                return Optional.of(language);
-            }
-        }
-        return Optional.empty();
     }
 
     @Nonnull
@@ -188,7 +183,7 @@ public final class CodeScanner implements ScannerPlugin {
 
     @Nonnull
     private static InputFile input(
-            @Nonnull Path root, @Nonnull ScanFile file, @Nonnull Language language)
+            @Nonnull Path root, @Nonnull ScanFile file, @Nonnull String languageKey)
             throws IOException {
         // Match the upstream indexer's fallback for repositories with older encodings.
         Charset charset = StandardCharsets.UTF_8;
@@ -206,7 +201,7 @@ public final class CodeScanner implements ScannerPlugin {
                 .setProjectBaseDir(root)
                 .setContents(contents)
                 .setCharset(charset)
-                .setLanguage(language.key)
+                .setLanguage(languageKey)
                 .setType(InputFile.Type.MAIN)
                 .build();
     }

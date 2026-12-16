@@ -39,6 +39,8 @@ import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.math.BigInteger;
 import java.nio.file.Files;
@@ -54,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 class PackagedCliIT {
     @Nonnull static final Path CHECKOUT = Path.of("src/test/fixtures/checkout").toAbsolutePath();
@@ -187,19 +190,54 @@ class PackagedCliIT {
         return findings;
     }
 
+    /** Use the Maven dependency as the source of truth, independent of CLI discovery. */
+    @Nonnull
+    static List<String> bundledLanguages() {
+        return Stream.of("java/Java", "python/Python", "csharp/CSharp", "go/Go", "cpp/Cpp")
+                .filter(name -> PackagedCliIT.class.getResource("/org/pqca/indexing/" + name + "IndexService.class") != null)
+                .filter(name -> PackagedCliIT.class.getResource("/org/pqca/scanning/" + name + "ScannerService.class") != null)
+                .map(name -> name.substring(0, name.indexOf('/')))
+                .toList();
+    }
+
+    private static void assertCheckoutFindings(@Nonnull JsonNode report, @Nonnull List<String> languages) {
+        var findings = codeFindings(report);
+        var sha256 = new ArrayList<String>();
+        var sha384 = new ArrayList<String>();
+        if (languages.contains("cpp")) {
+            sha256.add("cpp/hash.c:6");
+            sha384.add("cpp/include/hash.HPP:6");
+        }
+        if (languages.contains("java")) {
+            sha256.add("first/src/Hash.java:7");
+            sha384.add("second/src/Hash.java:7");
+        }
+        if (languages.contains("go")) {
+            sha256.add("go/hash.go:8");
+        }
+        if (languages.contains("python")) {
+            sha256.add("python/keys.py:5");
+        }
+        assertEquals(sha256, findings.getOrDefault("SHA-256", List.of()));
+        assertEquals(sha384, findings.getOrDefault("SHA-384", List.of()));
+        assertEquals(
+                languages.contains("csharp") ? List.of("dotnet/Hash.cs:6") : List.of(),
+                findings.getOrDefault("SHA-512", List.of()));
+        assertEquals(
+                languages.contains("cpp") ? List.of("cpp/cipher.cpp:6") : List.of(),
+                findings.getOrDefault("AES-256-GCM", List.of()));
+        assertEquals(
+                languages.contains("python") ? List.of("python/keys.py:5") : List.of(),
+                findings.getOrDefault("Fernet", List.of()));
+    }
+
     @Test
     void allModulesAndLanguagesShareOneReport() throws Exception {
-        // Drive the sibling Hash.java modules and the two other analyzers through the same
-        // invocation.
         JsonNode report = scan(temp, "code", CHECKOUT.toString(), "code.json");
         assertEquals(List.of("CBOMkit", "Sonar Cryptography Plugin"), toolNames(report));
         assertEquals("build", report.at("/metadata/lifecycles/0/phase").asText());
         assertTrue(report.findValuesAsText("algorithmFamily").contains("SHA-2"));
-        var findings = codeFindings(report);
-        assertEquals(List.of("first/src/Hash.java:7", "python/keys.py:5"), findings.get("SHA-256"));
-        assertEquals(List.of("second/src/Hash.java:7"), findings.get("SHA-384"));
-        assertEquals(List.of("python/keys.py:5"), findings.get("Fernet"));
-        assertEquals(List.of("dotnet/Hash.cs:6"), findings.get("SHA-512"));
+        assertCheckoutFindings(report, bundledLanguages());
 
         // A successful multi-module scan emits exactly the requested output.
         try (var files = Files.list(temp)) {
@@ -211,38 +249,38 @@ class PackagedCliIT {
         }
     }
 
-    @Test
-    void oneLanguageLimitsTheScanToItsSources() throws Exception {
-        JsonNode report = scan(temp, "code", CHECKOUT.toString(), "cs.json", "--language", "csharp");
-        assertEquals(Map.of("SHA-512", List.of("dotnet/Hash.cs:6")), codeFindings(report));
+    @ParameterizedTest
+    @MethodSource("bundledLanguages")
+    void oneLanguageLimitsTheScanToItsSources(String language) throws Exception {
+        JsonNode report = scan(temp, "code", CHECKOUT.toString(), "code.json", "--language", language);
+        assertCheckoutFindings(report, List.of(language));
     }
 
     @Test
     void selectedLanguagesShareAnAlgorithmWithoutRepeatingOccurrences() throws Exception {
+        List<String> selected = bundledLanguages().stream().limit(2).toList();
         JsonNode report =
                 scan(
                         temp, "code", CHECKOUT.toString(), "code.json",
-                        "--language", "java", "--language", "python", "--language", "java");
-        assertEquals(
-                List.of("first/src/Hash.java", "python/keys.py", "second/src/Hash.java"),
-                locations(report));
-        var findings = codeFindings(report);
-        assertEquals(List.of("first/src/Hash.java:7", "python/keys.py:5"), findings.get("SHA-256"));
-        assertEquals(List.of("second/src/Hash.java:7"), findings.get("SHA-384"));
-        assertFalse(findings.containsKey("SHA-512"));
+                        "--language", selected.getFirst(), "--language", selected.getLast(),
+                        "--language", selected.getFirst());
+        assertCheckoutFindings(report, selected);
     }
 
     @Test
     void invalidLanguageSelectionsPreserveThePreviousReport() throws Exception {
         Path output = Files.writeString(temp.resolve("report.json"), "previous");
-        for (String invalid : List.of("go", "")) {
+        List<String> bundled = bundledLanguages();
+        var invalidNames = new ArrayList<>(List.of("java", "python", "csharp", "go", "cpp", "ruby", ""));
+        invalidNames.removeAll(bundled);
+        for (String invalid : invalidNames) {
             assertEquals(
                     2,
                     invoke(
                             temp, Map.of(), "scan", "code", CHECKOUT.toString(),
-                            "--language", "java", "--language", invalid, "-o", output.toString()),
+                            "--language", bundled.getFirst(), "--language", invalid, "-o", output.toString()),
                     () -> log(temp));
-            assertTrue(log(temp).contains("Expected java, python or csharp"), () -> log(temp));
+            assertTrue(log(temp).contains("Bundled languages: " + String.join(", ", bundled)), () -> log(temp));
             assertEquals("previous", Files.readString(output));
         }
         for (String command : List.of("dir", "image")) {
@@ -610,7 +648,11 @@ class PackagedCliIT {
                             "--spec-version", "1.6", "-o", output.toString()),
                     () -> log(temp));
             JsonNode report = readReport(output, Version.VERSION_16);
-            assertTrue(report.findValuesAsText("name").contains("SHA-256"));
+            if (target.getKey().equals("code")) {
+                assertCheckoutFindings(report, bundledLanguages());
+            } else {
+                assertTrue(report.findValuesAsText("name").contains("SHA-256"));
+            }
             assertTrue(report.findValues("algorithmFamily").isEmpty());
             assertTrue(report.findValues("ellipticCurve").isEmpty());
             assertTrue(report.findValues("relatedCryptographicAssets").isEmpty());
@@ -680,6 +722,10 @@ class PackagedCliIT {
                 assertTrue(log(temp).contains("default: 1.7"));
                 assertEquals(args[1].equals("dir"), log(temp).contains("--phase"));
                 assertEquals(args[1].equals("code"), log(temp).contains("--language"));
+                if (args[1].equals("code")) {
+                    assertTrue(log(temp).contains("Select a language: " + String.join(", ", bundledLanguages())),
+                            () -> log(temp));
+                }
                 // Only the scanners that run the file detectors report credentials.
                 assertEquals(!args[1].equals("code"), log(temp).contains("--confidence"), () -> log(temp));
             }
@@ -800,12 +846,17 @@ class PackagedCliIT {
         // Ignored code never reaches the analyzers.
         Path checkout = temp.resolve("checkout");
         copyCheckout(checkout);
-        Files.writeString(checkout.resolve(".cbomkitignore"), "python/\n");
-        JsonNode code =
-                scan(
-                        temp, "code", checkout.toString(), "code.json",
-                        "--language", "java", "--language", "python", "--ignore", "second/");
-        assertEquals(List.of("first/src/Hash.java"), locations(code));
+        Files.writeString(checkout.resolve(".cbomkitignore"), "python/\ngo/\n");
+        JsonNode code = scan(temp, "code", checkout.toString(), "code.json",
+                "--ignore", "second/", "--ignore", "dotnet/", "--ignore", "cpp/include/", "--ignore", "*.cpp");
+        var expected = new ArrayList<String>();
+        if (bundledLanguages().contains("cpp")) {
+            expected.add("cpp/hash.c");
+        }
+        if (bundledLanguages().contains("java")) {
+            expected.add("first/src/Hash.java");
+        }
+        assertEquals(expected, locations(code));
     }
 
     @Test

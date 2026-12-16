@@ -74,6 +74,7 @@ import java.util.Set;
 import javax.crypto.spec.DHParameterSpec;
 
 class KeyAlgorithmsIT {
+    private static final boolean JAVA_BUNDLED = bundledLanguages().contains("java");
     @Nonnull @TempDir Path temp;
 
     @Test
@@ -298,20 +299,22 @@ class KeyAlgorithmsIT {
         writePair(root, "sm2p256v1", generator);
 
         var files = byReference(scanCheckout("dir", root, version));
-        var code = byReference(scanCheckout("code", root, version));
+        Map<String, JsonNode> code = JAVA_BUNDLED
+                ? byReference(scanCheckout("code", root, version)) : Map.of();
         for (String curve : curves) {
             JsonNode ec = pairAlgorithm(files, curve, X9ObjectIdentifiers.id_ecPublicKey);
             assertEquals("EC-" + curve, ec.path("name").asText());
-            JsonNode java = algorithm(code, ec.get("name").asText(), "pke");
-            assertEquals("Use" + curve + ".java", location(java));
             JsonNode keyProperties = ec.at("/cryptoProperties/algorithmProperties");
-            JsonNode javaProperties = java.at("/cryptoProperties/algorithmProperties");
             assertEquals(curve, keyProperties.path("curve").asText());
-            assertEquals(curve, javaProperties.path("curve").asText());
             if (version == Version.VERSION_17) {
                 assertTrue(keyProperties.hasNonNull("ellipticCurve"), curve);
-                assertEquals(
-                        keyProperties.get("ellipticCurve"), javaProperties.get("ellipticCurve"), curve);
+            }
+            if (JAVA_BUNDLED) {
+                JsonNode java = algorithm(code, ec.get("name").asText(), "pke");
+                assertEquals("Use" + curve + ".java", location(java));
+                JsonNode javaProperties = java.at("/cryptoProperties/algorithmProperties");
+                assertEquals(curve, javaProperties.path("curve").asText());
+                assertEquals(keyProperties.get("ellipticCurve"), javaProperties.get("ellipticCurve"), curve);
             }
         }
 
@@ -394,6 +397,9 @@ class KeyAlgorithmsIT {
                 privateKey(files, "legacy.pem").at("/cryptoProperties/relatedCryptoMaterialProperties");
         assertEquals(pem.get("bom-ref"), material.at("/securedBy/algorithmRef"));
 
+        if (!JAVA_BUNDLED) {
+            return;
+        }
         var code = byReference(scanCheckout("code", root, version));
         JsonNode java = algorithm(code, pem.get("name").asText(), "block-cipher");
         assertEquals(
@@ -590,6 +596,9 @@ class KeyAlgorithmsIT {
         assertEquals(pss.get("bom-ref"), properties.get("signatureAlgorithmRef"));
 
         // A JCA source scan must identify the issuer's scheme by the same name and primitive.
+        if (!JAVA_BUNDLED) {
+            return;
+        }
         Path source = Files.createDirectory(temp.resolve("src"));
         Files.writeString(
                 source.resolve("Sign.java"),

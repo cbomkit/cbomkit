@@ -13,7 +13,7 @@ Java analysis works on unbuilt source. Compiled classes and dependency JARs in t
 
 ### Choosing source languages
 
-The default is all supported languages. Repeat `--language` to select a subset. Repeating the same name scans that language only once.
+`cbomkit scan code --help` lists the languages for which the bundled Sonar Cryptography library provides both an indexer and a scanner. By default the CLI scans all of them. Repeat `--language` to select a subset. Repeating the same name scans that language only once. Selecting an unavailable language exits with code `2` and preserves any existing report.
 
 ```sh
 cbomkit scan code ./checkout --language csharp -o csharp.json
@@ -21,6 +21,14 @@ cbomkit scan code ./checkout --language java --language python -o code.json
 ```
 
 When migrating from [CBOMkit Action](https://github.com/cbomkit/cbomkit-action/tree/v2.4.0#scanning-options), replace each entry in `CBOMKIT_LANGUAGES` with a separate `--language` option. The second command corresponds to `CBOMKIT_LANGUAGES=java,python`.
+
+With a [custom library](../CONTRIBUTING.md#custom-language-builds), use `go` for Go sources and `cpp` for both C and C++:
+
+```sh
+cbomkit scan code ./checkout --language go --language cpp -o code.json
+```
+
+The Go analyzer reads `.go` files and uses `go.mod` for module metadata. The C/C++ analyzer groups sources and headers by CMake or Make project. It recognizes `.c`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.h`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.ipp`, `.inl`, `.tpp`, `.cppm`, and `.ixx` regardless of case.
 
 ### Git metadata
 

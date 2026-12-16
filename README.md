@@ -10,7 +10,7 @@ CBOMkit CLI scans source code, directories, and container images for cryptograph
 
 ## Features
 
-- Find cryptographic algorithms in Java, Python, and C# with [Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography).
+- Find cryptographic algorithms in Java, Python, and C# with [Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography). [Custom builds](CONTRIBUTING.md#custom-language-builds) can also scan Go and C/C++.
 - Identify certificates, keys, and OpenSSL settings in local files and container images.
 - Locate credentials such as API tokens and passwords without including their values in the report.
 - Trace relationships between assets, such as a certificate, its public key, and its signature algorithm.
@@ -60,7 +60,7 @@ cbomkit scan code . -o code.cbom.json
 cbomkit scan code . --language java --language python -o selected.cbom.json
 ```
 
-By default, `code` scans all supported languages in a local checkout. Building a Java project first can improve type resolution. When Git metadata is available, the report includes the repository URL, revision, and commit.
+By default, `code` scans all languages bundled with your CLI. Run `cbomkit scan code --help` to list them. Building a Java project first can improve type resolution. When Git metadata is available, the report includes the repository URL, revision, and commit.
 
 ### Scan a directory
 
@@ -87,7 +87,7 @@ Use a registry tag, digest, or local OCI image layout. The CLI applies the image
 | `-o`, `--output FILE` | All | **Required.** Write the JSON report to `FILE`. |
 | `--spec-version VERSION` | All | CycloneDX `1.7` (default) or `1.6`. |
 | `--ignore PATTERN` | All | Exclude matching paths. Repeat for additional patterns. |
-| `--language LANGUAGE` | `code` | Select `java`, `python`, or `csharp`. Repeat to combine languages. |
+| `--language LANGUAGE` | `code` | Select a bundled language: `java`, `python`, `csharp`, `go`, or `cpp` (C and C++). Repeat to combine languages. |
 | `--confidence LEVEL` | `dir`, `image` | Minimum credential confidence: `low`, `medium` (default), or `high`. |
 | `--phase PHASE` | `dir` | Set the [lifecycle phase](docs/scanning.md#lifecycle-phase). Omitted by default. |
 | `-h`, `--help` | All | Show command help, for example `cbomkit scan image --help`. |
