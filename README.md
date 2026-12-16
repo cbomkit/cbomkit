@@ -74,11 +74,11 @@ Use `dir` to find cryptographic material stored in files, even in a source check
 ### Scan a container image
 
 ```sh
-cbomkit scan image nginx:alpine -o image.cbom.json
+cbomkit scan image docker.io/library/nginx:alpine -o image.cbom.json
 cbomkit scan image ./oci-layout -o layout.cbom.json
 ```
 
-Use a registry tag, digest, or local OCI image layout. The CLI applies the image layers and scans the files that remain. It needs temporary disk space for the layers and runs without a Docker daemon.
+Use a registry tag, digest, or local OCI image layout. Include the registry and repository path so the reference also works on hosts that reject ambiguous short names. The CLI applies the image layers and scans the files that remain. It needs temporary disk space for the layers and runs without a Docker daemon.
 
 ### Options
 
@@ -105,7 +105,7 @@ testdata/
 Use one `--ignore` per pattern to add exclusions for a single scan. Image scans use only these flags.
 
 ```sh
-cbomkit scan image nginx:alpine --ignore 'usr/share/doc/' --ignore '*.tmp' -o image.cbom.json
+cbomkit scan image docker.io/library/nginx:alpine --ignore 'usr/share/doc/' --ignore '*.tmp' -o image.cbom.json
 ```
 
 ### Output and exit codes

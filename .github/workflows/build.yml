@@ -55,6 +55,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: mvn -B clean spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
 
+      # Keep the verified archive available for local smoke tests as well.
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+        with:
+          name: cli-dist
+          path: target/cbomkit-dist.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
       - name: Smoke-test the unpacked distribution
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -62,20 +72,10 @@ jobs:
           export PATH="$RUNNER_TEMP/cbomkit:$PATH"
           cbomkit scan code src/test/fixtures/checkout -o "$RUNNER_TEMP/code.json"
           cbomkit scan dir target/theia-fixtures -o "$RUNNER_TEMP/dir.json"
-          cbomkit scan image nginx:alpine -o "$RUNNER_TEMP/image.json"
+          cbomkit scan image docker.io/library/nginx:alpine -o "$RUNNER_TEMP/image.json"
           for scan in code dir image; do
             jq -e '.bomFormat == "CycloneDX" and .specVersion == "1.7" and (.components | length > 0)' "$RUNNER_TEMP/$scan.json"
           done
-
-      # Use the same verified JARs on every platform.
-      - uses: actions/upload-artifact@v7
-        if: github.event_name == 'release'
-        with:
-          name: cli-dist
-          path: target/cbomkit-dist.tar.gz
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
 
   bundle:
     if: github.event_name == 'release'
