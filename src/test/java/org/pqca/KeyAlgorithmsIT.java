@@ -7,10 +7,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import jakarta.annotation.Nonnull;
 
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.openssl.PKCS8Generator;
+import org.bouncycastle.openssl.jcajce.JcaPKCS8Generator;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.pkcs.jcajce.JcePKCSPBEOutputEncryptorBuilder;
+import org.bouncycastle.util.io.pem.PemWriter;
 import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,6 +39,59 @@ class KeyAlgorithmsIT {
 
     @ParameterizedTest
     @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
+    void eachKeyReferencesItsOwnPkcs12ProtectionScheme(Version version) throws Exception {
+        Path root = Files.createDirectory(temp.resolve("keys"));
+        writeEncryptedKey(root.resolve("a.pem"), PKCS8Generator.PBE_SHA1_3DES);
+        writeEncryptedKey(root.resolve("b.pem"), PKCS8Generator.PBE_SHA1_RC2_40);
+
+        // Scan both files together: merging the schemes would lose their OIDs and mix the ciphers.
+        JsonNode report = scanKeys(root, version);
+        var components = byReference(report);
+        assertPkcs12Protection(report, components, "a.pem", "3DES-168-CBC", PKCS8Generator.PBE_SHA1_3DES);
+        assertPkcs12Protection(report, components, "b.pem", "RC2-40-CBC", PKCS8Generator.PBE_SHA1_RC2_40);
+    }
+
+    private static void writeEncryptedKey(Path file, ASN1ObjectIdentifier scheme) throws Exception {
+        var key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPrivate();
+        var encryptor =
+                new JcePKCSPBEOutputEncryptorBuilder(scheme)
+                        .setProvider(new BouncyCastleProvider())
+                        .build("test".toCharArray());
+        try (var writer = new PemWriter(Files.newBufferedWriter(file))) {
+            writer.writeObject(new JcaPKCS8Generator(key, encryptor));
+        }
+    }
+
+    private static void assertPkcs12Protection(
+            JsonNode report,
+            Map<String, JsonNode> components,
+            String file,
+            String cipher,
+            ASN1ObjectIdentifier oid) {
+        JsonNode key =
+                components.values().stream()
+                        .filter(c -> file.equals(location(c)))
+                        .filter(c -> "private-key".equals(
+                                c.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText()))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("Missing private key: " + file));
+        JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
+        String schemeRef = material.at("/securedBy/algorithmRef").asText();
+        JsonNode scheme = components.get(schemeRef);
+        assertNotNull(scheme, file);
+        assertEquals("PKCS12-" + cipher + "-SHA-1", scheme.path("name").asText(), file);
+        assertEquals(oid.getId(), scheme.at("/cryptoProperties/oid").asText(), file);
+        assertEquals(List.of(schemeRef), dependsOn(report, key), file);
+        assertEquals(
+                Set.of(
+                        algorithm(components, cipher, "block-cipher").get("bom-ref").asText(),
+                        algorithm(components, "SHA-1", "hash").get("bom-ref").asText()),
+                Set.copyOf(dependsOn(report, scheme)),
+                file);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
     void openSshKeysDependOnTheirOwnBcryptRounds(Version version) throws Exception {
         Path root = Files.createDirectory(temp.resolve("keys"));
         byte[] rounds16 = OpenSshKeys.bcryptOptions(16);
@@ -46,14 +104,7 @@ class KeyAlgorithmsIT {
                 OpenSshKeys.pem("chacha20-poly1305@openssh.com", "bcrypt", rounds16));
         Files.writeString(root.resolve("plain"), OpenSshKeys.pem("none", "none", new byte[0]));
 
-        Path output = temp.resolve("keys.json");
-        assertEquals(
-                0,
-                invoke(
-                        temp, Map.of(), "scan", "dir", root.toString(),
-                        "--spec-version", version.getVersionString(), "-o", output.toString()),
-                () -> log(temp));
-        JsonNode report = readReport(output, version);
+        JsonNode report = scanKeys(root, version);
         var components = byReference(report);
         JsonNode ed25519 = algorithm(components, "Ed25519", "signature");
         var keys = new HashMap<String, JsonNode>();
@@ -147,6 +198,17 @@ class KeyAlgorithmsIT {
                 """);
         var code = byReference(scan(temp, "code", source.toString(), "code.json"));
         algorithm(code, pss.get("name").asText(), "signature");
+    }
+
+    private JsonNode scanKeys(Path root, Version version) throws Exception {
+        Path output = temp.resolve("keys.json");
+        assertEquals(
+                0,
+                invoke(
+                        temp, Map.of(), "scan", "dir", root.toString(),
+                        "--spec-version", version.getVersionString(), "-o", output.toString()),
+                () -> log(temp));
+        return readReport(output, version);
     }
 
     private static JsonNode algorithm(
