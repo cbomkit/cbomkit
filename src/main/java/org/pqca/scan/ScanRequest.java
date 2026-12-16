@@ -2,6 +2,7 @@ package org.pqca.scan;
 
 import jakarta.annotation.Nonnull;
 
+import org.cyclonedx.Version;
 import org.pqca.files.IgnorePatterns;
 
 import java.io.IOException;
@@ -10,15 +11,25 @@ import java.nio.file.Path;
 import java.util.Objects;
 
 /**
- * The target as entered on the command line, the absolute, normalized report destination, and the
- * ignore patterns given with {@code --ignore}.
+ * The target as entered on the command line, the absolute, normalized report destination, the
+ * ignore patterns given with {@code --ignore} and the CycloneDX version to produce.
  */
 public record ScanRequest(
-        @Nonnull String target, @Nonnull Path output, @Nonnull IgnorePatterns ignore) {
+        @Nonnull String target,
+        @Nonnull Path output,
+        @Nonnull IgnorePatterns ignore,
+        @Nonnull Version specVersion) {
+    @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
+
     public ScanRequest {
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(ignore, "ignore");
+        Objects.requireNonNull(specVersion, "specVersion");
         output = output.toAbsolutePath().normalize();
+    }
+
+    public ScanRequest(@Nonnull String target, @Nonnull Path output, @Nonnull IgnorePatterns ignore) {
+        this(target, output, ignore, DEFAULT_SPEC_VERSION);
     }
 
     public ScanRequest(@Nonnull String target, @Nonnull Path output) {

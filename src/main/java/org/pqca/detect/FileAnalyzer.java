@@ -3,8 +3,11 @@ package org.pqca.detect;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.output.cyclondx.CBOMOptions;
 import com.ibm.output.cyclondx.CBOMOutputFile;
+import com.ibm.output.cyclondx.CBOMOutputFileFactory;
 
+import org.cyclonedx.Version;
 import org.pqca.detect.config.OpenSslConfigDetector;
 import org.pqca.detect.credentials.CredentialDetector;
 import org.pqca.detect.keys.KeyMaterialDetector;
@@ -32,9 +35,11 @@ public final class FileAnalyzer {
      * @param phase the lifecycle phase of the scanned files, or {@code null} if it is not known
      */
     @Nonnull
-    public static Bom analyze(@Nonnull FileTree tree, @Nullable LifecycleChoice.Phase phase)
+    public static Bom analyze(
+            @Nonnull FileTree tree, @Nullable LifecycleChoice.Phase phase, @Nonnull Version specVersion)
             throws IOException {
-        CBOMOutputFile output = new CBOMOutputFile();
+        CBOMOptions options = CBOMOptions.builder().specVersion(specVersion).build();
+        CBOMOutputFile output = new CBOMOutputFileFactory(options).createOutputFormat(List.of());
         tree.forEach(
                 file -> {
                     Optional<FileContent> content = FileContent.read(file);

@@ -6,6 +6,7 @@ import jakarta.annotation.Nonnull;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -69,21 +70,21 @@ class RegistryAuthIT {
             Files.writeString(auth, "invalid JSON");
             Path output = temp.resolve("public.json");
             assertEquals(0, PackagedCliIT.invoke(temp, "image", host + "/public", output, env));
-            assertEquals(
-                    "1.6",
-                    PackagedCliIT.JSON.readTree(output.toFile()).get("specVersion").asText());
+            PackagedCliIT.readReport(output, Version.VERSION_17);
 
             // Require a stored credential on the second repository and verify the challenge retry.
             Files.writeString(auth, PackagedCliIT.JSON.writeValueAsString(
                     Map.of("auths", Map.of(host, Map.of("auth", CREDENTIAL)))));
             output = temp.resolve("private.json");
-            assertEquals(0, PackagedCliIT.invoke(temp, "image", host + "/private", output, env));
+            assertEquals(
+                    0,
+                    PackagedCliIT.invoke(
+                            temp, env, "scan", "image", host + "/private",
+                            "--spec-version", "1.6", "-o", output.toString()));
             assertTrue(
                     Files.readString(temp.resolve("cli.log"))
                             .contains("Retrying with configured credentials"));
-            assertEquals(
-                    "1.6",
-                    PackagedCliIT.JSON.readTree(output.toFile()).get("specVersion").asText());
+            PackagedCliIT.readReport(output, Version.VERSION_16);
         } finally {
             server.stop(0);
         }

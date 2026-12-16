@@ -1,6 +1,6 @@
 # CBOMkit CLI
 
-A standalone Java 21 proof of concept for creating a CycloneDX 1.6 JSON cryptography bill of materials. Each invocation scans one target and writes one report at `-o`.
+A standalone Java 21 proof of concept for creating a CycloneDX JSON cryptography bill of materials. Each invocation scans one target and writes one report at `-o`. The default is CycloneDX 1.7.
 
 ## Build and run
 
@@ -24,6 +24,16 @@ cbomkit scan image ./oci-layout -o layout.json
 To move the CLI to another machine, unpack `target/cbomkit-dist.tar.gz` and keep its `cbomkit` launcher, JAR, and `lib/` directory together. The destination needs Java 21. The launcher uses `JAVA_HOME` when set. For the bundled scanners, you can also run `java -jar cbomkit.jar` with the same arguments from the distribution directory.
 
 A successful scan replaces any previous report at the specified path. An empty target produces a valid empty CBOM. A scan failure exits with a nonzero status and preserves the previous report.
+
+## Choosing the CycloneDX version
+
+Every scanner accepts `--spec-version 1.7` (the default) or `--spec-version 1.6`. Use 1.6 for consumers that require the older schema:
+
+```sh
+cbomkit scan dir ./rootfs --spec-version 1.6 -o dir.json
+```
+
+CycloneDX 1.7 adds typed links in `relatedCryptographicAssets` and registry identifiers in `algorithmFamily` and `ellipticCurve` where available. For example, a P-256 key's algorithm keeps `curve: secp256r1` and adds `ellipticCurve: nist/P-256`. Both versions include the dependency graph and occurrence locations. An unsupported version exits with status 2 before the scan starts.
 
 ## What the commands inspect
 
@@ -73,7 +83,7 @@ The Java packages live under `src/main/java/org/pqca/`. A scan obtains a tree of
 | `detect.credentials` | SecretSifter adapter, match line recovery, and credential reporting |
 | `detect.config` | OpenSSL configuration parsing and TLS setting resolution |
 | `detect.mapping` | Algorithm identifier mapping shared by the detectors |
-| `output` | Atomic publication of the final CycloneDX 1.6 JSON report |
+| `output` | Atomic publication of the JSON report in the selected CycloneDX version |
 
 Each detector claims the lines of every finding it reports. A later detector leaves claimed lines alone, so a decoded key block is not reported again as a credential, and a credential is never copied into a configuration setting.
 
@@ -83,7 +93,9 @@ Open work, including gaps in `sonar-cryptography`, is tracked in [GitHub issues]
 
 ## Adding a scanner
 
-Implement `org.pqca.scan.ScannerPlugin` in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. The request carries the original target string, the absolute, normalized output path and the `--ignore` patterns. Local scanners can call `request.targetDirectory()` to resolve and validate the target, and `request.ignoreIn(directory)` to add the patterns of its `.cbomkitignore`. Return a CycloneDX `Bom`. The CLI handles `-o` and writes it after a successful scan.
+Implement `org.pqca.scan.ScannerPlugin` in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. The request carries the original target string, the absolute, normalized output path, the `--ignore` patterns and the CycloneDX version. Local scanners can call `request.targetDirectory()` to resolve and validate the target, and `request.ignoreIn(directory)` to add the patterns of its `.cbomkitignore`.
+
+Return a CycloneDX `Bom`. Use `request.specVersion()` when mapping version-specific fields. The CLI writes a plain `Bom` in the requested version and rejects a report that declares a different version.
 
 Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, add it to the existing service file and rebuild. For a separately packaged scanner, include the service file in its JAR and place the JAR and any additional dependencies in the distribution's `lib/` directory. Run the packaged `cbomkit scan --help` launcher to see the new command. [Plugin interface](src/main/java/org/pqca/scan/ScannerPlugin.java) · [Built-in providers](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin)
 
@@ -103,6 +115,6 @@ A directory scan reports a decoded key such as `rsa/ssh_rsa` as a key rather tha
 
 ## Verification
 
-`mvn test` runs the unit tests for the file, detector, configuration, and image-reference classes without the packaged CLI. `mvn verify` also runs the packaged CLI against a multi-module, three-language checkout, Theia fixtures, and a two-layer OCI image. It validates each generated report against the CycloneDX 1.6 schema and checks the key, certificate and configuration relationships, evidence locations, path-only DER evidence, and omission of credential values.
+`mvn test` runs the unit tests for the file, detector, configuration, and image-reference classes without the packaged CLI. `mvn verify` also runs the packaged CLI against a multi-module, three-language checkout, Theia fixtures, and a two-layer OCI image. It validates reports against the requested CycloneDX schema (1.7 or 1.6) and checks the key, certificate and configuration relationships, evidence locations, path-only DER evidence, and omission of credential values.
 
 With Docker running, use `mvn clean verify -DregistryIT=true` to include a disposable `registry:3.0.0` on a loopback port. The test copies the fixture image, verifies its manifest digest, and compares directory, layout, and registry reports by findings and resolved relationships. It removes the container when the test finishes.

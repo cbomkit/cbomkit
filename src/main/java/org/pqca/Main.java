@@ -16,7 +16,7 @@ public final class Main {
 
     public static void main(@Nonnull String[] args) {
         CommandSpec root = CommandSpec.create().name("cbomkit");
-        root.usageMessage().description("Create a CycloneDX 1.6 cryptography bill of materials.");
+        root.usageMessage().description("Create a CycloneDX JSON cryptography bill of materials.");
         root.addOption(
                 OptionSpec.builder("-h", "--help")
                         .usageHelp(true)

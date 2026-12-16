@@ -6,12 +6,15 @@ import jakarta.annotation.Nonnull;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ibm.output.cyclondx.CBOMOutputFile;
+import com.ibm.output.cyclondx.CBOMOptions;
+import com.ibm.output.cyclondx.CBOMOutputFileFactory;
 
+import org.cyclonedx.Version;
 import org.cyclonedx.model.Bom;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,9 +24,25 @@ class CbomWriterTest {
 
     @Test
     void cbomkitLeadsTheAnalyzersThatRan() throws Exception {
-        JsonNode metadata = write(new CBOMOutputFile().getBom()).path("metadata");
+        JsonNode metadata = write(scannerReport()).path("metadata");
         assertEquals(List.of("CBOMkit", "Sonar Cryptography Plugin"), names(metadata));
         assertEquals("build", metadata.at("/lifecycles/0/phase").asText());
+    }
+
+    @Test
+    void mismatchedScannerVersionPreservesThePreviousReport() throws Exception {
+        Path output = Files.writeString(temp.resolve("report.json"), "previous");
+        Bom bom = scannerReport();
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> CbomWriter.write(bom, output, Version.VERSION_16));
+        assertEquals("previous", Files.readString(output));
+    }
+
+    @Nonnull
+    private static Bom scannerReport() {
+        var options = CBOMOptions.builder().specVersion(Version.VERSION_17).build();
+        return new CBOMOutputFileFactory(options).createOutputFormat(List.of()).getBom();
     }
 
     @Test
@@ -36,7 +55,7 @@ class CbomWriterTest {
     @Nonnull
     private JsonNode write(@Nonnull Bom bom) throws Exception {
         Path output = temp.resolve("report.json");
-        CbomWriter.write(bom, output);
+        CbomWriter.write(bom, output, Version.VERSION_17);
         return new ObjectMapper().readTree(output.toFile());
     }
 
