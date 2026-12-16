@@ -3,6 +3,7 @@ package org.pqca.command;
 import jakarta.annotation.Nonnull;
 
 import org.cyclonedx.Version;
+import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.output.CbomWriter;
 import org.pqca.scan.ScanRequest;
@@ -61,6 +62,16 @@ public final class ScanCommand {
                         .defaultValue(ScanRequest.DEFAULT_SPEC_VERSION.getVersionString())
                         .description("CycloneDX version: 1.6 or 1.7 (default: ${DEFAULT-VALUE}).")
                         .build();
+        OptionSpec phase =
+                OptionSpec.builder("--phase")
+                        .type(Phase.class)
+                        .converters(ScanCommand::phase)
+                        .paramLabel("PHASE")
+                        .description(
+                                "Set the CycloneDX lifecycle phase: design, pre-build, build, "
+                                        + "post-build, operations, discovery or decommission. "
+                                        + "Omitted by default.")
+                        .build();
         OptionSpec ignore =
                 OptionSpec.builder("--ignore")
                         .arity("1")
@@ -82,7 +93,8 @@ public final class ScanCommand {
                                         target.getValue(),
                                         output.getValue(),
                                         IgnorePatterns.of(valuesOf(ignore)),
-                                        specVersion.getValue());
+                                        specVersion.getValue(),
+                                        phase.getValue());
                         CbomWriter.write(plugin.scan(request), request.output(), request.specVersion());
                         System.err.println("Wrote CBOM to " + request.output());
                         return CommandLine.ExitCode.OK;
@@ -93,8 +105,20 @@ public final class ScanCommand {
                 };
         CommandSpec command = CommandSpec.wrapWithoutInspection(run);
         command.addPositional(target).addOption(output).addOption(specVersion).addOption(ignore);
+        if (plugin.acceptsPhase()) {
+            command.addOption(phase);
+        }
         command.usageMessage().description(plugin.description());
         return command;
+    }
+
+    @Nonnull
+    private static Phase phase(@Nonnull String value) {
+        try {
+            return Phase.fromString(value);
+        } catch (IllegalArgumentException invalid) {
+            throw new TypeConversionException("Unknown CycloneDX lifecycle phase '" + value + "'");
+        }
     }
 
     @Nonnull

@@ -18,6 +18,11 @@ public interface ScannerPlugin {
     @Nonnull
     String targetLabel();
 
+    /** Whether the caller can specify the target's lifecycle phase with {@code --phase}. */
+    default boolean acceptsPhase() {
+        return false;
+    }
+
     /** Scan one target and return the report for the CLI to publish. */
     @Nonnull
     Bom scan(@Nonnull ScanRequest request) throws Exception;

@@ -2,6 +2,8 @@ package org.pqca.output;
 
 import jakarta.annotation.Nonnull;
 
+import com.ibm.output.cyclondx.CBOMOptions;
+
 import org.cyclonedx.Version;
 import org.cyclonedx.generators.BomGeneratorFactory;
 import org.cyclonedx.model.Bom;
@@ -19,8 +21,8 @@ import java.util.List;
 import java.util.UUID;
 
 public final class CbomWriter {
-    // The name CBOM.addMetadata gives the CLI's own tool entry.
-    @Nonnull private static final String TOOL_NAME = "CBOMkit";
+    // Match the tool CBOM.addMetadata adds when the scanner hasn't already named it.
+    @Nonnull public static final CBOMOptions.Tool TOOL = new CBOMOptions.Tool("CBOMkit", "PQCA", null);
 
     public static void write(@Nonnull Bom bom, @Nonnull Path output, @Nonnull Version specVersion)
             throws Exception {
@@ -41,7 +43,7 @@ public final class CbomWriter {
         // CBOMkit leads the tools. A code scan follows it with the analyzers that ran.
         ToolInformation tools = bom.getMetadata().getToolChoice();
         List<Service> services = new ArrayList<>(tools.getServices());
-        services.sort(Comparator.comparing(service -> !TOOL_NAME.equals(service.getName())));
+        services.sort(Comparator.comparing(service -> !TOOL.name().equals(service.getName())));
         tools.setServices(services);
 
         // Write alongside the destination so an interrupted scan preserves a previous report.

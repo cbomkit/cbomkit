@@ -64,7 +64,18 @@ Patterns match the paths the report states, relative to the scanned root, so the
 
 Expressions such as `CipherString = DEFAULT` stay in the configuration's settings without a resolved asset. The KDF of an OpenSSH key is not reported yet. [Open issues](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues)
 
-Every report names CBOMkit as its first tool. A `scan code` report also names the Sonar Cryptography Plugin, whose analyzers produced its findings, and states the CycloneDX lifecycle phase `build`. A `scan image` report states `post-build`. A `scan dir` report states no phase, because a directory can be a checkout, a build output or a deployed system.
+## Lifecycle phase
+
+`scan dir` omits `metadata.lifecycles` by default. A directory can be a checkout, a build output or part of a running system. When you know which stage the files represent, supply `--phase`:
+
+```sh
+cbomkit scan dir ./rootfs --phase post-build -o rootfs.json
+cbomkit scan dir /etc --phase operations -o system.json
+```
+
+Choose one CycloneDX phase: `design`, `pre-build`, `build`, `post-build`, `operations`, `discovery` or `decommission`. This sets the report metadata for both CycloneDX 1.6 and 1.7. It does not change which files are scanned.
+
+`scan code` always reports `build` and `scan image` always reports `post-build`. Both reject `--phase`. Every report names CBOMkit as its first tool. Code scans also name the Sonar Cryptography Plugin, whose analyzers produced the findings.
 
 ## Code layout
 
@@ -72,7 +83,7 @@ The Java packages live under `src/main/java/org/pqca/`. A scan obtains a tree of
 
 | Package | Responsibility |
 | --- | --- |
-| `command` | Picocli scan commands, target arguments, and the shared output and ignore options |
+| `command` | Picocli scan commands, target arguments and scan options |
 | `scan` | Scanner plugin interface and scan request |
 | `scan.code` | Language table and one-walk module assignment for the upstream analyzers |
 | `scan.directory` | Directory scanner |
@@ -95,7 +106,7 @@ Open work, including gaps in `sonar-cryptography`, is tracked in [GitHub issues]
 
 Implement `org.pqca.scan.ScannerPlugin` in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. The request carries the original target string, the absolute, normalized output path, the `--ignore` patterns and the CycloneDX version. Local scanners can call `request.targetDirectory()` to resolve and validate the target, and `request.ignoreIn(directory)` to add the patterns of its `.cbomkitignore`.
 
-Return a CycloneDX `Bom`. Use `request.specVersion()` when mapping version-specific fields. The CLI writes a plain `Bom` in the requested version and rejects a report that declares a different version.
+Return a CycloneDX `Bom`. Use `request.specVersion()` when mapping version-specific fields. The CLI writes a plain `Bom` in the requested version and rejects a report that declares a different version. If the caller can choose the lifecycle phase, override `acceptsPhase()` to return `true`. `request.phase()` gives the selected phase or `null` when omitted.
 
 Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, add it to the existing service file and rebuild. For a separately packaged scanner, include the service file in its JAR and place the JAR and any additional dependencies in the distribution's `lib/` directory. Run the packaged `cbomkit scan --help` launcher to see the new command. [Plugin interface](src/main/java/org/pqca/scan/ScannerPlugin.java) · [Built-in providers](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin)
 
