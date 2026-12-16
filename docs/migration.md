@@ -31,8 +31,8 @@ Use the [2.x deployment instructions](https://github.com/cbomkit/cbomkit/tree/2.
 | `cbomkit-theia dir ./rootfs > dir.json` | `cbomkit scan dir ./rootfs -o dir.json` |
 | `cbomkit-theia image docker.io/library/nginx:alpine > image.json` | `cbomkit scan image docker.io/library/nginx:alpine -o image.json` |
 | `--ignore 'testdata/,**/node_modules/'` | `--ignore 'testdata/' --ignore '**/node_modules/'` |
-| `--plugins` or YAML configuration | All detectors run. Use CLI options and a root `.cbomkitignore` for directory and source scans. Images accept `--ignore` only. |
-| `--bom` and `java.security` checks | The CLI generates a new report. Keep Theia for enriching an existing BOM or evaluating JDK restrictions. |
+| `--plugins` or YAML configuration | All detectors run. [Detector selection](https://github.com/cbomkit/cbomkit/issues/418) is deferred. Use CLI options and a root `.cbomkitignore` for directory and source scans. Images accept `--ignore` only. |
+| `--bom` and `java.security` checks | The CLI generates a new report. Keep Theia for enriching an existing BOM or [evaluating JDK restrictions](https://github.com/cbomkit/cbomkit/issues/417). |
 
 `scan image` accepts a registry reference or a local OCI layout directory, for example `cbomkit scan image ./layout -o layout.json`. Export daemon-only images to a layout first. Unpack an OCI archive or convert a Docker archive into a layout. There is no direct Singularity SIF input.
 
@@ -64,4 +64,6 @@ steps:
 
 The CLI consolidates modules and languages into one report. Instead of the Action’s `steps.cbom.outputs.pattern`, pass the exact `-o` path to the upload step. The CLI records `gitUrl`, `revision` and `commit` when known, using the scanned checkout and matching GitHub Actions metadata. It does not upload or store the report itself.
 
-During the transition, `main` continues to serve 2.x and CLI development takes place on `3.x`. The 2.x support period and Theia retirement dates have not been announced.
+## Transition timeline
+
+During the transition, `main` continues to serve 2.x and CLI development takes place on `3.x`. Follow [the release tracker](https://github.com/cbomkit/cbomkit/issues/412) for the 2.x support period and Theia retirement dates.

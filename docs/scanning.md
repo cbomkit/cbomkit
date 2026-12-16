@@ -115,10 +115,10 @@ Of 504 pinned rules, 410 can report credentials and 8 run only as optional parts
 
 The CLI skips 86 rules:
 
-- 36 rules that require another match nearby, such as `azure-ad-client-secret` with its tenant and client IDs, and 43 other component-only rules.
-- 7 rules limited to specific filenames, such as `pkcs12-file` and `kubernetes-secret-yaml`.
+- 36 rules that require another match nearby, such as `azure-ad-client-secret` with its tenant and client IDs, and 43 other component-only rules ([#415](https://github.com/cbomkit/cbomkit/issues/415)).
+- 7 rules limited to specific filenames, such as `pkcs12-file` and `kubernetes-secret-yaml` ([#414](https://github.com/cbomkit/cbomkit/issues/414)).
 
-Betterleaks scans fragments of about 100 KB, while the CLI evaluates a whole file of up to 4 MiB at once. This can change the context a filter sees. Betterleaks also scans decoded base64, hex, percent, and Unicode escapes. The CLI scans text as written, so it misses a JWT that appears only in base64-encoded text.
+Betterleaks scans fragments of about 100 KB, while the CLI evaluates a whole file of up to 4 MiB at once. This can change the context a filter sees. Betterleaks also scans decoded base64, hex, percent, and Unicode escapes. The CLI scans text as written, so it misses a JWT that appears only in base64-encoded text ([#416](https://github.com/cbomkit/cbomkit/issues/416)).
 
 ## Ignoring files and directories
 

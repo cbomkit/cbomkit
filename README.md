@@ -8,7 +8,7 @@
 
 CBOMkit scans source code, directories, and container images for cryptographic assets. Each scan writes a [Cryptography Bill of Materials (CBOM)](https://cyclonedx.org/capabilities/cbom/) in CycloneDX JSON.
 
-**This is the 3.x development branch.** See the [migration guide](docs/migration.md) for CBOMkit 2.x, Theia and CBOMkit Action. The [2.x branch](https://github.com/cbomkit/cbomkit/tree/2.x#quick-start) contains the web app, API, database and deployment instructions.
+**This is the 3.x development branch.** See the [migration guide](docs/migration.md) for CBOMkit 2.x, Theia and CBOMkit Action, and [#412](https://github.com/cbomkit/cbomkit/issues/412) for release progress. The [2.x branch](https://github.com/cbomkit/cbomkit/tree/2.x#quick-start) contains the web app, API, database and deployment instructions.
 
 ## Features
 
