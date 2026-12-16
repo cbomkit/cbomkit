@@ -15,7 +15,7 @@ import java.io.File;
 import java.util.function.Function;
 
 /** A language the upstream analyzers support, with its file extension and services. */
-enum Language {
+public enum Language {
     JAVA("java", ".java", JavaIndexService::new, Language::java),
     PYTHON("python", ".py", PythonIndexService::new, PythonScannerService::new),
     CSHARP("cs", ".cs", CSharpIndexService::new, CSharpScannerService::new);

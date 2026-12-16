@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 public final class CodeScanner implements ScannerPlugin {
     @Override
@@ -55,11 +56,17 @@ public final class CodeScanner implements ScannerPlugin {
     }
 
     @Override
+    public boolean acceptsLanguages() {
+        return true;
+    }
+
+    @Override
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws Exception {
         Path root = request.targetDirectory();
         File checkout = root.toFile();
-        Map<Language, Map<Path, List<InputFile>>> modules = modules(root, request.ignoreIn(root));
+        Map<Language, Map<Path, List<InputFile>>> modules =
+                modules(root, request.ignoreIn(root), request.languages());
 
         // Every analyzer sends its findings to one collector, so an asset found in several
         // languages becomes one component with all of its occurrences. The collector and each
@@ -67,7 +74,7 @@ public final class CodeScanner implements ScannerPlugin {
         CBOMOptions options =
                 CBOMOptions.builder().projectDirectory(root).specVersion(request.specVersion()).build();
         CBOMOutputFile report = new CBOMOutputFileFactory(options).createOutputFormat(List.of());
-        for (Language language : Language.values()) {
+        for (Language language : request.languages()) {
             List<ProjectModule> projects =
                     modules.getOrDefault(language, Map.of()).entrySet().stream()
                             .map(
@@ -86,20 +93,21 @@ public final class CodeScanner implements ScannerPlugin {
     }
 
     /**
-     * Assigns every code file to the nearest module its language's indexer recognizes, or to the
-     * checkout root for loose files, in one walk of the checkout.
+     * Assigns files in the selected languages to the nearest module their indexer recognizes, or
+     * to the checkout root for loose files, in one walk of the checkout.
      *
-     * <p>The CLI walks the tree itself instead of calling {@code IndexingService.index}, so every
-     * code file is scanned. The upstream indexers leave out test sources by default, such as {@code
-     * tests/} and {@code src/test/}, and a single walk is where the CLI's own path filters apply.
-     * Ignored files never reach the analyzers.
+     * <p>The CLI walks the tree itself instead of calling {@code IndexingService.index}. The
+     * upstream indexers leave out test sources such as {@code tests/} and {@code src/test/} by
+     * default. A single walk lets the CLI include those sources and apply its own path filters
+     * before the analyzers see any files.
      */
     @Nonnull
     private static Map<Language, Map<Path, List<InputFile>>> modules(
-            @Nonnull Path root, @Nonnull IgnorePatterns ignore) throws IOException {
+            @Nonnull Path root, @Nonnull IgnorePatterns ignore, @Nonnull Set<Language> languages)
+            throws IOException {
         File checkout = root.toFile();
         Map<Language, IndexingService> indexers = new EnumMap<>(Language.class);
-        for (Language language : Language.values()) {
+        for (Language language : languages) {
             indexers.put(language, language.indexer(checkout));
         }
 
@@ -110,7 +118,7 @@ public final class CodeScanner implements ScannerPlugin {
         new DirectoryTree(root, filter)
                 .forEach(
                         file -> {
-                            Optional<Language> language = languageOf(file);
+                            Optional<Language> language = languageOf(file, languages);
                             if (language.isEmpty()) {
                                 return;
                             }
@@ -129,8 +137,9 @@ public final class CodeScanner implements ScannerPlugin {
     }
 
     @Nonnull
-    private static Optional<Language> languageOf(@Nonnull ScanFile file) {
-        for (Language language : Language.values()) {
+    private static Optional<Language> languageOf(
+            @Nonnull ScanFile file, @Nonnull Set<Language> languages) {
+        for (Language language : languages) {
             if (file.path().endsWith(language.extension)) {
                 return Optional.of(language);
             }

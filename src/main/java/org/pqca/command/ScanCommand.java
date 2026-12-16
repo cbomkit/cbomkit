@@ -10,6 +10,7 @@ import org.pqca.output.CbomWriter;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScanRequest.Confidence;
 import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.code.Language;
 
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -22,6 +23,7 @@ import picocli.CommandLine.TypeConversionException;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.ServiceLoader;
@@ -41,6 +43,7 @@ public final class ScanCommand {
         return scan.registerConverter(Version.class, ScanCommand::specVersion)
                 .registerConverter(Phase.class, ScanCommand::phase)
                 .registerConverter(Confidence.class, ScanCommand::confidence)
+                .registerConverter(Language.class, ScanCommand::language)
                 .setDefaultValueProvider(
                         arg -> {
                             if (arg.type() == Version.class) {
@@ -58,6 +61,7 @@ public final class ScanCommand {
         @Nonnull private final ScannerPlugin plugin;
         @Nonnull private final LifecycleOption lifecycle = new LifecycleOption();
         @Nonnull private final ConfidenceOption confidence = new ConfidenceOption();
+        @Nonnull private final LanguageOption languages = new LanguageOption();
 
         // Picocli injects the command spec, arguments and options reflectively.
         @SuppressWarnings("unused")
@@ -109,6 +113,9 @@ public final class ScanCommand {
             if (plugin.reportsCredentials()) {
                 command.addMixin("confidence", confidence);
             }
+            if (plugin.acceptsLanguages()) {
+                command.addMixin("languages", languages);
+            }
             return command;
         }
 
@@ -122,7 +129,8 @@ public final class ScanCommand {
                                 IgnorePatterns.of(ignore),
                                 specVersion,
                                 lifecycle.phase,
-                                confidence.level);
+                                confidence.level,
+                                languages.selected);
                 CbomWriter.write(plugin.scan(request), request.output(), specVersion);
                 spec.commandLine().getErr().println("Wrote CBOM to " + request.output());
                 return CommandLine.ExitCode.OK;
@@ -153,6 +161,28 @@ public final class ScanCommand {
                         "Report the credentials found in files that are rated at least LEVEL: "
                                 + "low, medium or high (default: ${DEFAULT-VALUE}).")
         @Nonnull private Confidence level = Confidence.DEFAULT;
+    }
+
+    private static final class LanguageOption {
+        @SuppressWarnings("FieldMayBeFinal")
+        @Option(
+                names = "--language",
+                paramLabel = "LANGUAGE",
+                description =
+                        "Select java, python or csharp (default: all). Repeat to add languages.")
+        @Nonnull private EnumSet<Language> selected = EnumSet.noneOf(Language.class);
+    }
+
+    @Nonnull
+    private static Language language(@Nonnull String value) {
+        return switch (value) {
+            case "java" -> Language.JAVA;
+            case "python" -> Language.PYTHON;
+            case "csharp" -> Language.CSHARP;
+            default ->
+                    throw new TypeConversionException(
+                            "Expected java, python or csharp, got '" + value + "'");
+        };
     }
 
     @Nonnull

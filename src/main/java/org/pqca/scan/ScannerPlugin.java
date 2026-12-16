@@ -31,6 +31,11 @@ public interface ScannerPlugin {
         return false;
     }
 
+    /** Whether the caller can select source languages with {@code --language}. */
+    default boolean acceptsLanguages() {
+        return false;
+    }
+
     /** Scan one target and return the report for the CLI to publish. */
     @Nonnull
     Bom scan(@Nonnull ScanRequest request) throws Exception;
