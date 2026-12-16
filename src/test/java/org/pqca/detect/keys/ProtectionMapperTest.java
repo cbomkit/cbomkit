@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Oid;
+import com.ibm.mapper.model.PasswordBasedKeyDerivationFunction;
 import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.utils.DetectionLocation;
@@ -103,19 +104,41 @@ class ProtectionMapperTest {
         Algorithm scheme =
                 algorithm(new Pkcs8Scheme(new AlgorithmIdentifier(new ASN1ObjectIdentifier("1.2.3.4"))));
         assertEquals("1.2.3.4", scheme.asString());
+        assertEquals("1.2.3.4", oid(scheme));
         assertTrue(scheme.is(Unknown.class));
 
         Algorithm ssh = algorithm(new OpenSshCipher("rijndael-cbc@lysator.liu.se", "bcrypt"));
         assertEquals("rijndael-cbc@lysator.liu.se", ssh.asString());
         assertTrue(ssh.is(Unknown.class));
 
-        // A PBES2 cipher outside the table keeps the identifier it was given.
-        Algorithm pbes2 =
-                algorithm(
-                        pbes2(
-                                pbkdf2(PKCSObjectIdentifiers.id_hmacWithSHA256),
-                                new ASN1ObjectIdentifier("1.2.392.200011.61.1.1.1.4")));
-        assertTrue(algorithms(pbes2).contains("1.2.392.200011.61.1.1.1.4"), pbes2::toString);
+        Algorithm pem = algorithm(new PemCipher(" unknown-cipher "));
+        assertEquals("unknown-cipher", pem.asString());
+        assertTrue(pem.is(Unknown.class));
+    }
+
+    @Test
+    void unknownPbes2CipherKeepsItsOidAndTheKnownKdf() {
+        var cipher = new ASN1ObjectIdentifier("1.2.392.200011.61.1.1.1.4");
+        Algorithm scheme = algorithm(pbes2(pbkdf2(PKCSObjectIdentifiers.id_hmacWithSHA256), cipher));
+        assertEquals(Set.of("PBKDF2-HMAC-SHA-256", cipher.getId()), algorithms(scheme));
+        assertEquals(cipher.getId(), oid(scheme.hasChildOfType(Unknown.class).orElseThrow()));
+    }
+
+    @Test
+    void unknownPbes2KdfKeepsItsOidAndTheKnownCipher() {
+        var kdf = new KeyDerivationFunc(new ASN1ObjectIdentifier("1.2.3.4"), new DEROctetString(SALT));
+        Algorithm scheme = algorithm(pbes2(kdf, NISTObjectIdentifiers.id_aes256_GCM));
+        assertEquals(Set.of("1.2.3.4", "AES-256-GCM"), algorithms(scheme));
+        INode part = scheme.hasChildOfType(PasswordBasedKeyDerivationFunction.class).orElseThrow();
+        assertEquals("1.2.3.4", oid(part));
+        assertTrue(part.hasChildOfType(Unknown.class).isPresent());
+    }
+
+    @Test
+    void unknownPrfDoesNotDefaultToHmacSha1() {
+        var kdf = pbkdf2(new ASN1ObjectIdentifier("1.2.3.4"));
+        Algorithm scheme = algorithm(pbes2(kdf, NISTObjectIdentifiers.id_aes192_CBC));
+        assertEquals(Set.of("PBKDF2", "AES-192-CBC"), algorithms(scheme));
     }
 
     @Test
