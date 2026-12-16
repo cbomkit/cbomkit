@@ -156,6 +156,20 @@ class PackagedCliIT {
         return result;
     }
 
+    @Nonnull
+    private static Map<String, List<String>> codeFindings(@Nonnull JsonNode report) {
+        var findings = new HashMap<String, List<String>>();
+        for (JsonNode component : report.path("components")) {
+            String name = component.get("name").asText();
+            var hits = new ArrayList<String>();
+            for (JsonNode hit : component.at("/evidence/occurrences")) {
+                hits.add(hit.get("location").asText() + ":" + hit.get("line"));
+            }
+            assertNull(findings.put(name, hits.stream().sorted().toList()), "Duplicate " + name);
+        }
+        return findings;
+    }
+
     @Test
     void allModulesAndLanguagesShareOneReport() throws Exception {
         // Drive the sibling Hash.java modules and the two other analyzers through the same
@@ -164,33 +178,11 @@ class PackagedCliIT {
         assertEquals(List.of("CBOMkit", "Sonar Cryptography Plugin"), toolNames(report));
         assertEquals("build", report.at("/metadata/lifecycles/0/phase").asText());
         assertTrue(report.findValuesAsText("algorithmFamily").contains("SHA-2"));
-        var findings = new ArrayList<String>();
-        for (JsonNode component : report.path("components")) {
-            for (JsonNode hit : component.at("/evidence/occurrences")) {
-                findings.add(
-                        component.get("name").asText()
-                                + " "
-                                + hit.get("location").asText()
-                                + ":"
-                                + hit.get("line"));
-            }
-        }
-        assertTrue(
-                findings.containsAll(
-                        List.of(
-                                "SHA-256 first/src/Hash.java:5",
-                                "SHA-384 second/src/Hash.java:5",
-                                "Fernet python/keys.py:3",
-                                "SHA-512 dotnet/Hash.cs:4")),
-                findings::toString);
-
-        // One collector merges an asset found by several analyzers into a single component.
-        Map<String, Integer> names = new HashMap<>();
-        for (JsonNode component : report.path("components")) {
-            names.merge(component.get("name").asText(), 1, Integer::sum);
-        }
-        assertTrue(names.values().stream().allMatch(count -> count == 1), names::toString);
-        assertTrue(findings.contains("SHA-256 python/keys.py:3"), findings::toString);
+        var findings = codeFindings(report);
+        assertEquals(List.of("first/src/Hash.java:5", "python/keys.py:3"), findings.get("SHA-256"));
+        assertEquals(List.of("second/src/Hash.java:5"), findings.get("SHA-384"));
+        assertEquals(List.of("python/keys.py:3"), findings.get("Fernet"));
+        assertEquals(List.of("dotnet/Hash.cs:4"), findings.get("SHA-512"));
 
         // A successful multi-module scan emits exactly the requested output.
         try (var files = Files.list(temp)) {
@@ -199,6 +191,52 @@ class PackagedCliIT {
                     files.filter(p -> p.toString().endsWith(".json"))
                             .map(p -> p.getFileName().toString())
                             .toList());
+        }
+    }
+
+    @Test
+    void oneLanguageLimitsTheScanToItsSources() throws Exception {
+        JsonNode report = scan(temp, "code", CHECKOUT.toString(), "cs.json", "--language", "csharp");
+        assertEquals(Map.of("SHA-512", List.of("dotnet/Hash.cs:4")), codeFindings(report));
+    }
+
+    @Test
+    void selectedLanguagesShareAnAlgorithmWithoutRepeatingOccurrences() throws Exception {
+        JsonNode report =
+                scan(
+                        temp, "code", CHECKOUT.toString(), "code.json",
+                        "--language", "java", "--language", "python", "--language", "java");
+        assertEquals(
+                List.of("first/src/Hash.java", "python/keys.py", "second/src/Hash.java"),
+                locations(report));
+        var findings = codeFindings(report);
+        assertEquals(List.of("first/src/Hash.java:5", "python/keys.py:3"), findings.get("SHA-256"));
+        assertEquals(List.of("second/src/Hash.java:5"), findings.get("SHA-384"));
+        assertFalse(findings.containsKey("SHA-512"));
+    }
+
+    @Test
+    void invalidLanguageSelectionsPreserveThePreviousReport() throws Exception {
+        Path output = Files.writeString(temp.resolve("report.json"), "previous");
+        for (String invalid : List.of("go", "")) {
+            assertEquals(
+                    2,
+                    invoke(
+                            temp, Map.of(), "scan", "code", CHECKOUT.toString(),
+                            "--language", "java", "--language", invalid, "-o", output.toString()),
+                    () -> log(temp));
+            assertTrue(log(temp).contains("Expected java, python or csharp"), () -> log(temp));
+            assertEquals("previous", Files.readString(output));
+        }
+        for (String command : List.of("dir", "image")) {
+            assertEquals(
+                    2,
+                    invoke(
+                            temp, Map.of(), "scan", command, CHECKOUT.toString(),
+                            "--language", "java", "-o", output.toString()),
+                    () -> log(temp));
+            assertTrue(log(temp).contains("--language"), () -> log(temp));
+            assertEquals("previous", Files.readString(output));
         }
     }
 
@@ -624,6 +662,7 @@ class PackagedCliIT {
                 assertTrue(log(temp).contains("--spec-version"));
                 assertTrue(log(temp).contains("default: 1.7"));
                 assertEquals(args[1].equals("dir"), log(temp).contains("--phase"));
+                assertEquals(args[1].equals("code"), log(temp).contains("--language"));
                 // Only the scanners that run the file detectors report credentials.
                 assertEquals(!args[1].equals("code"), log(temp).contains("--confidence"), () -> log(temp));
             }
@@ -739,16 +778,11 @@ class PackagedCliIT {
         Path checkout = temp.resolve("checkout");
         copyCheckout(checkout);
         Files.writeString(checkout.resolve(".cbomkitignore"), "python/\n");
-        var code = new ArrayList<String>();
-        for (JsonNode component :
-                scan(temp, "code", checkout.toString(), "code.json", "--ignore", "second/")
-                        .path("components")) {
-            component.at("/evidence/occurrences").forEach(o -> code.add(o.path("location").asText()));
-        }
-        assertTrue(code.contains("first/src/Hash.java"), code::toString);
-        assertTrue(code.contains("dotnet/Hash.cs"), code::toString);
-        assertFalse(code.stream().anyMatch(l -> l.startsWith("python/")), code::toString);
-        assertFalse(code.stream().anyMatch(l -> l.startsWith("second/")), code::toString);
+        JsonNode code =
+                scan(
+                        temp, "code", checkout.toString(), "code.json",
+                        "--language", "java", "--language", "python", "--ignore", "second/");
+        assertEquals(List.of("first/src/Hash.java"), locations(code));
     }
 
     @Test

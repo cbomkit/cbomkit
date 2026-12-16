@@ -6,11 +6,15 @@ import jakarta.annotation.Nullable;
 import org.cyclonedx.Version;
 import org.cyclonedx.model.LifecycleChoice;
 import org.pqca.files.IgnorePatterns;
+import org.pqca.scan.code.Language;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The target as entered on the command line, the absolute, normalized report destination, the
@@ -18,6 +22,7 @@ import java.util.Objects;
  *
  * @param phase the lifecycle phase supplied with {@code --phase}, or {@code null} if omitted
  * @param confidence the lowest confidence of the credentials to report, from {@code --confidence}
+ * @param languages source languages selected with {@code --language}; an empty selection means all
  */
 public record ScanRequest(
         @Nonnull String target,
@@ -25,7 +30,8 @@ public record ScanRequest(
         @Nonnull IgnorePatterns ignore,
         @Nonnull Version specVersion,
         @Nullable LifecycleChoice.Phase phase,
-        @Nonnull Confidence confidence) {
+        @Nonnull Confidence confidence,
+        @Nonnull Set<Language> languages) {
     @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
 
     /** How likely a credential found in a file is to be real, as Betterleaks rates it. */
@@ -43,7 +49,20 @@ public record ScanRequest(
         Objects.requireNonNull(ignore, "ignore");
         Objects.requireNonNull(specVersion, "specVersion");
         Objects.requireNonNull(confidence, "confidence");
+        languages =
+                Collections.unmodifiableSet(
+                        languages.isEmpty() ? EnumSet.allOf(Language.class) : EnumSet.copyOf(languages));
         output = output.toAbsolutePath().normalize();
+    }
+
+    public ScanRequest(
+            @Nonnull String target,
+            @Nonnull Path output,
+            @Nonnull IgnorePatterns ignore,
+            @Nonnull Version specVersion,
+            @Nullable LifecycleChoice.Phase phase,
+            @Nonnull Confidence confidence) {
+        this(target, output, ignore, specVersion, phase, confidence, Set.of());
     }
 
     public ScanRequest(
