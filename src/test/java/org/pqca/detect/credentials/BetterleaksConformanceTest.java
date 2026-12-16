@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.pqca.scan.ScanRequest.Confidence;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,10 +43,7 @@ class BetterleaksConformanceTest {
             }
             Betterleaks one = engine.only(id);
             for (JsonNode test : rule.path("tests")) {
-                // A "match" test covers a rule that is only ever part of another; none runs here.
-                if (test.path("mode").asText().equals("match")) {
-                    continue;
-                }
+                // Isolating a part lets its "match" tests run without a primary finding.
                 run++;
                 List<RuntimeException> errors = new ArrayList<>();
                 List<String> found = new ArrayList<>();
@@ -53,6 +51,7 @@ class BetterleaksConformanceTest {
                         one.scan(
                                 test.path("attributes").path("path").asText(""),
                                 test.path("input").asText(),
+                                Confidence.LOW,
                                 errors::add)) {
                     found.add(finding.secret());
                 }

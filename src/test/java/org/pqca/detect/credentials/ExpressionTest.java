@@ -11,7 +11,7 @@ import java.util.Set;
 
 class ExpressionTest {
     private static boolean test(String source, Map<String, Object> values) {
-        return Expression.parse(source).test(values, Map.of());
+        return Expression.parse(source, Set.of(), values.keySet()).test(values, Map.of());
     }
 
     private static boolean test(String source) {
@@ -35,6 +35,8 @@ class ExpressionTest {
         assertTrue(test("7 % 4 == 3"));
         assertTrue(test("-(1) == -1 && 1_000 == 1000 && 0x10 == 16"));
         assertTrue(test("2.5 >= 2"));
+        assertTrue(test("1e+2 == 100 && 1E-1 == 0.1 && 0x1e-1 == 29"));
+        assertThrows(SyntaxException.class, () -> Expression.parse("1e+ == 1"));
         assertThrows(EvaluationException.class, () -> test("1 % 0 == 0"));
     }
 
@@ -42,15 +44,22 @@ class ExpressionTest {
     void letBindsInOrderAndTernariesChoose() {
         assertTrue(test("let a = 2; let b = a * 3; b == 6"));
         assertTrue(test("let s = \"x\"; s == \"x\" ? true : false"));
-        assertTrue(test("let x = 1; let x = x + 1; x == 2"));
-        assertThrows(EvaluationException.class, () -> test("unknown == 1"));
+        assertTrue(test("(let x = 1; x) + (let x = 2; x) == 3"));
+        assertThrows(
+                SyntaxException.class, () -> Expression.parse("let x = 1; let x = x + 1; x == 2"));
+        assertThrows(SyntaxException.class, () -> Expression.parse("let x = x; x == 1"));
+        assertThrows(SyntaxException.class, () -> Expression.parse("true || unknown == 1"));
+        assertThrows(SyntaxException.class, () -> Expression.parse("(let x = 1; x) == x"));
     }
 
     @Test
-    void stringsIndexAndSliceByUtf8Byte() {
+    void stringsIndexAndSliceByUtf8ByteButLenCountsRunes() {
         // "é" is two bytes in UTF-8, so the slice from byte 2 starts at "x".
         Map<String, Object> values = Map.of("s", Expression.bytes("éx"));
-        assertTrue(test("len(s) == 3", values));
+        assertTrue(test("len(s) == 2 && s[:len(s)] == 'é'", values));
+        assertTrue(test("len('a🙂中') == 3"));
+        // Neither truncated sequence is valid, so each remaining byte counts separately.
+        assertTrue(test("len('🙂'[:3]) == 3 && len('🙂'[1:]) == 3"));
         assertTrue(test("s[2:] == \"x\"", values));
         assertTrue(test("s[-1:] == \"x\"", values));
         // Expr clamps slice bounds into range.
@@ -107,7 +116,8 @@ class ExpressionTest {
 
     @Test
     void callerFunctionsReceiveEvaluatedArguments() {
-        Expression expression = Expression.parse("twice(\"ab\") == \"abab\"", Set.of("twice"));
+        Expression expression =
+                Expression.parse("twice(\"ab\") == \"abab\"", Set.of("twice"), Set.of());
         assertTrue(
                 expression.test(
                         Map.of(),
