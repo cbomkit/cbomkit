@@ -39,11 +39,15 @@ class MaterialDecoderTest {
 
     @Test
     void pkcs8EnvelopesKeepTheirEncryptionScheme() throws Exception {
-        byte[] der = resource("encrypted-key.der");
+        byte[] der;
+        try (var input = getClass().getResourceAsStream("/fixtures/encrypted-key.der")) {
+            assertNotNull(input, "Missing test fixture: encrypted-key.der");
+            der = input.readAllBytes();
+        }
         for (EncodedObject object :
                 List.of(
                         new EncodedObject(Encoding.DER, "", der, LOCATION, 0),
-                        pem("ENCRYPTED PRIVATE KEY", der))) {
+                        encryptedKeyPem(der))) {
             EncryptedPrivateKey key = (EncryptedPrivateKey) single(object);
             Pkcs8Scheme scheme = assertInstanceOf(Pkcs8Scheme.class, key.protection());
             assertEquals(PKCSObjectIdentifiers.id_PBES2, scheme.scheme().getAlgorithm());
@@ -183,24 +187,17 @@ class MaterialDecoderTest {
         return decoded.getFirst();
     }
 
-    private static EncodedObject pem(String label, byte[] der) {
+    private static EncodedObject encryptedKeyPem(byte[] der) {
+        String label = "ENCRYPTED PRIVATE KEY";
         String text =
                 "-----BEGIN " + label + "-----\n"
                         + Base64.getMimeEncoder().encodeToString(der)
                         + "\n-----END " + label + "-----\n";
-        return new EncodedObject(
-                Encoding.PEM, label, text.getBytes(StandardCharsets.US_ASCII), LOCATION, 0);
+        return pemObject(label, text);
     }
 
     private static OpenSshPrivateKey openSsh(String cipher, String kdf, byte[] options) throws Exception {
         String pem = OpenSshKeys.pem(cipher, kdf, options);
         return (OpenSshPrivateKey) single(pemObject("OPENSSH PRIVATE KEY", pem));
-    }
-
-    private static byte[] resource(String name) throws Exception {
-        try (var input = MaterialDecoderTest.class.getResourceAsStream("/fixtures/" + name)) {
-            assertNotNull(input, "Missing test fixture: " + name);
-            return input.readAllBytes();
-        }
     }
 }

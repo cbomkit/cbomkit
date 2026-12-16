@@ -12,6 +12,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -131,18 +132,9 @@ public final class FileContent {
 
     /** The one-based line that contains a character offset of the text. */
     public int lineAt(int offset) {
-        int[] starts = lineStarts();
-        int low = 0;
-        int high = starts.length - 1;
-        while (low < high) {
-            int middle = (low + high + 1) >>> 1;
-            if (starts[middle] <= offset) {
-                low = middle;
-            } else {
-                high = middle - 1;
-            }
-        }
-        return low + 1;
+        int index = Arrays.binarySearch(lineStarts(), Math.max(0, offset));
+        // Between line starts, the insertion point is already the one-based line number.
+        return index >= 0 ? index + 1 : -index - 1;
     }
 
     @Nonnull

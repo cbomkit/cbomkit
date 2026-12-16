@@ -351,7 +351,7 @@ final class Expression {
                     tokens.add(new Token(Kind.STRING, bytes(quoted(c)), start));
                 } else if (c == '`') {
                     tokens.add(new Token(Kind.STRING, bytes(raw()), start));
-                } else if (isDigit(c) || c == '.' && isDigit(peek(1))) {
+                } else if (isDigit(c) || c == '.' && isDigit(peekNext())) {
                     tokens.add(new Token(Kind.NUMBER, number(), start));
                 } else if (isIdentifierPart(c) && !isDigit(c)) {
                     while (at < source.length() && isIdentifierPart(source.charAt(at))) {
@@ -369,8 +369,8 @@ final class Expression {
             }
         }
 
-        private char peek(int ahead) {
-            return at + ahead < source.length() ? source.charAt(at + ahead) : '\0';
+        private char peekNext() {
+            return at + 1 < source.length() ? source.charAt(at + 1) : '\0';
         }
 
         private static boolean isDigit(char c) {
@@ -421,7 +421,7 @@ final class Expression {
             int start = at;
             while (at < source.length()) {
                 char c = source.charAt(at);
-                if (!isIdentifierPart(c) && !(c == '.' && peek(1) != '.')) {
+                if (!isIdentifierPart(c) && !(c == '.' && peekNext() != '.')) {
                     break;
                 }
                 at++;
@@ -676,15 +676,13 @@ final class Expression {
             while (accept(Kind.OPERATOR, "?")) {
                 Node condition = node;
                 Node then;
-                Node otherwise;
                 if (accept(Kind.OPERATOR, ":")) {
                     then = condition;
-                    otherwise = expression(0);
                 } else {
                     then = expression(0);
                     expect(Kind.OPERATOR, ":");
-                    otherwise = expression(0);
                 }
+                Node otherwise = expression(0);
                 node =
                         scope ->
                                 truth(condition.eval(scope))
@@ -775,7 +773,7 @@ final class Expression {
                 items.add(expression(0));
             }
             expect(Kind.BRACKET, "]");
-            if (items.stream().allMatch(i -> i instanceof Constant c && c.value != null)) {
+            if (items.stream().allMatch(i -> i instanceof Constant(var value) && value != null)) {
                 return new Constant(items.stream().map(i -> ((Constant) i).value).toList());
             }
             return scope -> {
@@ -916,7 +914,7 @@ final class Expression {
         /** As Expr does, a constant pattern is compiled once and must be valid to parse. */
         @Nonnull
         private Node matches(@Nonnull Node left, @Nonnull Node right) {
-            if (right instanceof Constant c && c.value instanceof String pattern) {
+            if (right instanceof Constant(String pattern)) {
                 Pattern compiled;
                 try {
                     compiled = Pattern.compile(text(pattern));
@@ -947,7 +945,7 @@ final class Expression {
 
     // ---- Evaluation -----------------------------------------------------------------------------
 
-    @Nullable
+    @Nonnull
     private static Object apply(@Nonnull String op, @Nullable Object a, @Nullable Object b) {
         return switch (op) {
             case "==" -> equal(a, b);
@@ -966,16 +964,13 @@ final class Expression {
     }
 
     private static boolean in(@Nullable Object needle, @Nullable Object haystack) {
-        if (haystack == null) {
-            return false;
-        }
-        if (haystack instanceof List<?> items) {
-            return items.stream().anyMatch(item -> equal(item, needle));
-        }
-        if (haystack instanceof Map<?, ?> map) {
-            return map.containsKey(needle);
-        }
-        throw new EvaluationException("operator in not defined on " + typeName(haystack));
+        return switch (haystack) {
+            case null -> false;
+            case List<?> items -> items.stream().anyMatch(item -> equal(item, needle));
+            case Map<?, ?> map -> map.containsKey(needle);
+            default ->
+                    throw new EvaluationException("operator in not defined on " + typeName(haystack));
+        };
     }
 
     private static boolean compare(@Nonnull String op, @Nullable Object a, @Nullable Object b) {
@@ -1082,17 +1077,12 @@ final class Expression {
             }
             long a = from == null ? 0 : toLong(from.eval(scope));
             long b = to == null ? length : toLong(to.eval(scope));
-            a = clamp(a < 0 ? length + a : a, length);
-            b = clamp(b < 0 ? length + b : b, length);
-            a = Math.min(a, b);
+            int end = Math.clamp(b < 0 ? length + b : b, 0, length);
+            int start = Math.clamp(a < 0 ? length + a : a, 0, end);
             return value instanceof String s
-                    ? s.substring((int) a, (int) b)
-                    : new ArrayList<>(((List<?>) value).subList((int) a, (int) b));
+                    ? s.substring(start, end)
+                    : new ArrayList<>(((List<?>) value).subList(start, end));
         };
-    }
-
-    private static long clamp(long value, int length) {
-        return Math.max(0, Math.min(value, length));
     }
 
     @Nullable

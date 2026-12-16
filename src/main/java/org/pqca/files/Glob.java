@@ -30,7 +30,6 @@ final class Glob {
     static boolean isValid(@Nonnull String pattern) {
         int depth = 0;
         int length = pattern.length();
-        outer:
         for (int i = 0; i < length; i++) {
             switch (pattern.charAt(i)) {
                 case '\\' -> {
@@ -48,14 +47,10 @@ final class Glob {
                     if (i >= length || pattern.charAt(i) == ']') {
                         return false;
                     }
-                    for (; i < length; i++) {
-                        if (pattern.charAt(i) == '\\') {
-                            i++;
-                        } else if (pattern.charAt(i) == ']') {
-                            continue outer;
-                        }
+                    i = closingBracket(pattern, i);
+                    if (i == length) {
+                        return false;
                     }
-                    return false;
                 }
                 case '{' -> depth++;
                 case '}' -> {
@@ -106,21 +101,21 @@ final class Glob {
                                     doublestarName = n;
                                     starPattern = -1;
                                     starName = -1;
-                                    continue next;
+                                    continue;
                                 }
                             }
                         }
                         segmentStart = false;
                         starPattern = p;
                         starName = n;
-                        continue next;
+                        continue;
                     }
                     case '?' -> {
                         segmentStart = false;
                         if (name.charAt(n) != SEPARATOR) {
                             p++;
                             n += Character.charCount(name.codePointAt(n));
-                            continue next;
+                            continue;
                         }
                     }
                     case '[' -> {
@@ -129,19 +124,18 @@ final class Glob {
                         if (end >= 0) {
                             p = end;
                             n += Character.charCount(name.codePointAt(n));
-                            continue next;
+                            continue;
                         }
                     }
                     case '{' -> {
                         // Try each alternative in place of the whole group.
-                        int open = p;
                         int close = closingBrace(pattern, p + 1);
                         int start = p + 1;
                         while (true) {
                             int comma = nextAlternative(pattern, start, close);
                             int end = comma < 0 ? close : comma;
                             String expanded =
-                                    pattern.substring(0, open)
+                                    pattern.substring(0, p)
                                             + pattern.substring(start, end)
                                             + pattern.substring(close + 1);
                             if (match(
@@ -151,7 +145,7 @@ final class Glob {
                                     doublestarName,
                                     starPattern,
                                     starName,
-                                    open,
+                                    p,
                                     n)) {
                                 return true;
                             }
@@ -168,7 +162,7 @@ final class Glob {
                             p = literal + Character.charCount(expected);
                             n += Character.charCount(expected);
                             segmentStart = expected == SEPARATOR;
-                            continue next;
+                            continue;
                         }
                     }
                 }
@@ -245,7 +239,7 @@ final class Glob {
         if (matched == negate) {
             return -1;
         }
-        return i + indexUnescaped(pattern.substring(i), ']') + 1;
+        return closingBracket(pattern, i) + 1;
     }
 
     /** Whether the rest of a pattern matches the end of a name, e.g. {@code /**} after a directory. */
@@ -282,7 +276,7 @@ final class Glob {
             if (c == '\\') {
                 i++;
             } else if (c == '[') {
-                i = skipClass(pattern, i);
+                i = closingBracket(pattern, i + 1);
             } else if (c == '{') {
                 depth++;
             } else if (c == '}' && --depth == 0) {
@@ -300,7 +294,7 @@ final class Glob {
             if (c == '\\') {
                 i++;
             } else if (c == '[') {
-                i = skipClass(pattern, i);
+                i = closingBracket(pattern, i + 1);
             } else if (c == '{') {
                 depth++;
             } else if (c == '}') {
@@ -312,27 +306,15 @@ final class Glob {
         return -1;
     }
 
-    /** The index of the bracket that closes the class at {@code open}, or the end. */
-    private static int skipClass(@Nonnull String pattern, int open) {
-        int i = open + 1;
-        for (; i < pattern.length(); i++) {
+    /** The next unescaped closing bracket at or after {@code from}, or the end. */
+    private static int closingBracket(@Nonnull String pattern, int from) {
+        for (int i = from; i < pattern.length(); i++) {
             if (pattern.charAt(i) == '\\') {
                 i++;
             } else if (pattern.charAt(i) == ']') {
                 return i;
             }
         }
-        return i;
-    }
-
-    private static int indexUnescaped(@Nonnull String text, char c) {
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) == '\\') {
-                i++;
-            } else if (text.charAt(i) == c) {
-                return i;
-            }
-        }
-        return -1;
+        return pattern.length();
     }
 }

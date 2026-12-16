@@ -141,7 +141,7 @@ final class EncodedObjects {
             return length + 2 == bytes.length;
         }
         int octets = length & 127;
-        if (octets == 0 || octets > 4 || bytes.length < 2 + octets) {
+        if (octets > 4 || bytes.length < 2 + octets) {
             return false;
         }
         long payload = 0;

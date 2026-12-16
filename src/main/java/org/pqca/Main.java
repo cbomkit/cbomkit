@@ -13,6 +13,7 @@ import java.util.ServiceConfigurationError;
 
 @Command(name = "cbomkit", description = "Create a CycloneDX JSON cryptography bill of materials.")
 public final class Main {
+    @SuppressWarnings("unused") // Picocli handles usage help directly.
     @Option(
             names = {"-h", "--help"},
             usageHelp = true,

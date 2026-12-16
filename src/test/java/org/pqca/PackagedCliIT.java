@@ -52,15 +52,6 @@ class PackagedCliIT {
             @Nonnull Path cwd,
             @Nonnull String command,
             @Nonnull String target,
-            @Nonnull Path output)
-            throws Exception {
-        return invoke(cwd, command, target, output, Map.of());
-    }
-
-    static int invoke(
-            @Nonnull Path cwd,
-            @Nonnull String command,
-            @Nonnull String target,
             @Nonnull Path output,
             @Nonnull Map<String, String> env)
             throws Exception {
@@ -746,7 +737,7 @@ class PackagedCliIT {
 
         // Ignored code never reaches the analyzers.
         Path checkout = temp.resolve("checkout");
-        copyTree(CHECKOUT, checkout);
+        copyCheckout(checkout);
         Files.writeString(checkout.resolve(".cbomkitignore"), "python/\n");
         var code = new ArrayList<String>();
         for (JsonNode component :
@@ -785,10 +776,10 @@ class PackagedCliIT {
         return locations.stream().distinct().sorted().toList();
     }
 
-    private static void copyTree(@Nonnull Path from, @Nonnull Path to) throws Exception {
-        try (var paths = Files.walk(from)) {
+    private static void copyCheckout(@Nonnull Path to) throws Exception {
+        try (var paths = Files.walk(CHECKOUT)) {
             for (Path path : paths.toList()) {
-                Path target = to.resolve(from.relativize(path).toString());
+                Path target = to.resolve(CHECKOUT.relativize(path));
                 if (Files.isDirectory(path)) {
                     Files.createDirectories(target);
                 } else {
@@ -825,7 +816,8 @@ class PackagedCliIT {
                         temp,
                         "dir",
                         temp.resolve("missing").toString(),
-                        temp.resolve("empty.json")));
+                        temp.resolve("empty.json"),
+                        Map.of()));
         assertEquals(before, Files.readString(temp.resolve("empty.json")));
     }
 }

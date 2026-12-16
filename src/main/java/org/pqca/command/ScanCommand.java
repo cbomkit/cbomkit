@@ -33,6 +33,7 @@ public final class ScanCommand {
 
     @Nonnull
     public static CommandLine create() {
+        @SuppressWarnings("InstantiationOfUtilityClass") // Picocli reads @Command from this instance.
         var scan = new CommandLine(new ScanCommand());
         for (ScannerPlugin plugin : ServiceLoader.load(ScannerPlugin.class)) {
             scan.addSubcommand(plugin.commandName(), new ScanTarget(plugin).commandLine());
@@ -58,11 +59,15 @@ public final class ScanCommand {
         @Nonnull private final LifecycleOption lifecycle = new LifecycleOption();
         @Nonnull private final ConfidenceOption confidence = new ConfidenceOption();
 
+        // Picocli injects the command spec, arguments and options reflectively.
+        @SuppressWarnings("unused")
         @Spec private CommandSpec spec;
 
+        @SuppressWarnings("unused")
         @Parameters(index = "0")
         private String target;
 
+        @SuppressWarnings("unused")
         @Option(
                 names = {"-o", "--output"},
                 required = true,
@@ -70,12 +75,14 @@ public final class ScanCommand {
                 description = "Write the CycloneDX JSON CBOM to FILE.")
         private Path output;
 
+        @SuppressWarnings("unused")
         @Option(
                 names = "--spec-version",
                 paramLabel = "VERSION",
                 description = "CycloneDX version: 1.6 or 1.7 (default: ${DEFAULT-VALUE}).")
         private Version specVersion;
 
+        @SuppressWarnings("FieldMayBeFinal")
         @Option(
                 names = "--ignore",
                 paramLabel = "PATTERN",
@@ -126,6 +133,7 @@ public final class ScanCommand {
     }
 
     private static final class LifecycleOption {
+        @SuppressWarnings("unused")
         @Option(
                 names = "--phase",
                 paramLabel = "PHASE",
@@ -137,6 +145,7 @@ public final class ScanCommand {
     }
 
     private static final class ConfidenceOption {
+        @SuppressWarnings("FieldMayBeFinal")
         @Option(
                 names = "--confidence",
                 paramLabel = "LEVEL",

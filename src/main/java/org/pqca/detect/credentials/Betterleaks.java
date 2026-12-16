@@ -21,6 +21,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -73,7 +74,7 @@ final class Betterleaks {
             int end) {}
 
     /** Classpath resource of the pinned rule file. */
-    @Nonnull static final String RULES = "/betterleaks/betterleaks.toml";
+    @Nonnull private static final String RULES = "/betterleaks/betterleaks.toml";
 
     // Betterleaks' default allow comments.
     @Nonnull
@@ -108,7 +109,7 @@ final class Betterleaks {
     }
 
     private static final class Default {
-        @Nonnull static final Betterleaks ENGINE = load(RULES);
+        @Nonnull static final Betterleaks ENGINE = loadDefaultRules();
     }
 
     /** The engine over the pinned default rules, loaded on first use. */
@@ -118,10 +119,10 @@ final class Betterleaks {
     }
 
     @Nonnull
-    static Betterleaks load(@Nonnull String resource) {
-        try (InputStream input = Betterleaks.class.getResourceAsStream(resource)) {
+    private static Betterleaks loadDefaultRules() {
+        try (InputStream input = Betterleaks.class.getResourceAsStream(RULES)) {
             if (input == null) {
-                throw new IllegalStateException("Missing " + resource);
+                throw new IllegalStateException("Missing " + RULES);
             }
             return of(new TomlMapper().readTree(input));
         } catch (IOException e) {
@@ -271,16 +272,17 @@ final class Betterleaks {
         List<Finding> findings = new ArrayList<>();
         for (Accepted match : accepted) {
             // A later, more specific match can suppress one accepted earlier, as filterIndexed does.
-            if (!suppressed(match, accepted)) {
-                findings.add(
-                        new Finding(
-                                match.rule.id,
-                                match.confidence,
-                                match.startLine,
-                                Expression.text(match.secret),
-                                match.valueStart,
-                                match.valueEnd));
+            if (suppressed(match, accepted)) {
+                continue;
             }
+            findings.add(
+                    new Finding(
+                            match.rule.id,
+                            match.confidence,
+                            match.startLine,
+                            Expression.text(match.secret),
+                            match.valueStart,
+                            match.valueEnd));
         }
         return findings;
     }
@@ -477,17 +479,8 @@ final class Betterleaks {
         }
 
         int lineAt(int offset) {
-            int low = 0;
-            int high = starts.length - 1;
-            while (low < high) {
-                int middle = (low + high + 1) >>> 1;
-                if (starts[middle] <= offset) {
-                    low = middle;
-                } else {
-                    high = middle - 1;
-                }
-            }
-            return low + 1;
+            int index = Arrays.binarySearch(starts, offset);
+            return index >= 0 ? index + 1 : -index - 1;
         }
 
         int start(int line) {
@@ -513,13 +506,13 @@ final class Betterleaks {
             Map.of(
                     "entropy", args -> entropy(Expression.string(args.getFirst())),
                     "tokenRatio", args -> tokenRatio(Expression.string(args.getFirst())),
-                    "matchesAny", args -> matchesAny(args.get(0), args.get(1)),
-                    "containsAny", args -> containsAny(args.get(0), args.get(1)),
-                    "startsWithAny", args -> startsWithAny(args.get(0), args.get(1)),
+                    "matchesAny", args -> matchesAny(args.getFirst(), args.get(1)),
+                    "containsAny", args -> containsAny(args.getFirst(), args.get(1)),
+                    "startsWithAny", args -> startsWithAny(args.getFirst(), args.get(1)),
                     "findMatch",
                             args ->
                                     findMatch(
-                                            Expression.string(args.get(0)),
+                                            Expression.string(args.getFirst()),
                                             Expression.string(args.get(1))));
 
     /** The names of the functions a filter can call besides Expr's builtins. */
