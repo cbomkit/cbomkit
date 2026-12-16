@@ -5,29 +5,27 @@ import jakarta.annotation.Nonnull;
 import org.pqca.command.ScanCommand;
 
 import picocli.CommandLine;
-import picocli.CommandLine.Model.CommandSpec;
-import picocli.CommandLine.Model.OptionSpec;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.ScopeType;
 
 import java.util.ServiceConfigurationError;
 
+@Command(name = "cbomkit", description = "Create a CycloneDX JSON cryptography bill of materials.")
 public final class Main {
+    @Option(
+            names = {"-h", "--help"},
+            usageHelp = true,
+            scope = ScopeType.INHERIT,
+            description = "Show help for this command.")
+    private boolean help;
+
     private Main() {}
 
     public static void main(@Nonnull String[] args) {
-        CommandSpec root = CommandSpec.create().name("cbomkit");
-        root.usageMessage().description("Create a CycloneDX JSON cryptography bill of materials.");
-        root.addOption(
-                OptionSpec.builder("-h", "--help")
-                        .usageHelp(true)
-                        .scopeType(ScopeType.INHERIT)
-                        .description("Show help for this command.")
-                        .build());
-
-        // Discover the available scanners before picocli parses commands or renders help.
-        CommandLine cli = new CommandLine(root);
+        CommandLine cli = new CommandLine(new Main());
         try {
-            ScanCommand.register(cli);
+            cli.addSubcommand(ScanCommand.create());
         } catch (ServiceConfigurationError | CommandLine.InitializationException error) {
             cli.getErr().println("cbomkit: " + error.getMessage());
             System.exit(CommandLine.ExitCode.SOFTWARE);
