@@ -41,7 +41,7 @@ Sonar Cryptography
 
 com.ibm:sonar-cryptography-lib
   Independently authored library code: Apache-2.0
-  https://github.com/cbomkit/sonar-cryptography
+  https://github.com/cbomkit/sonar-cryptography/tree/2.0.0
 
 The library includes SonarJava and SonarPython frontends under LGPL-3.0.
 See META-INF/THIRD-PARTY-NOTICES.txt in the Sonar Cryptography JAR for

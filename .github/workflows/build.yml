@@ -1,8 +1,7 @@
 # Copyright (C) 2026 PQCA
 # SPDX-License-Identifier: Apache-2.0
 
-# Builds the CLI against sonar-cryptography's main branch and replays Betterleaks' rule tests
-# against the credential engine. The rule tests hold realistic-looking tokens, so they are
+# Betterleaks' rule tests hold realistic-looking tokens, so they are
 # exported from the pinned Betterleaks tag here and never committed.
 name: Build
 
@@ -20,6 +19,9 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
 
@@ -28,13 +30,6 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
           cache: maven
-
-      # The CLI builds against an unreleased sonar-cryptography-lib snapshot (#1).
-      - name: Install sonar-cryptography-lib from main
-        run: |
-          git clone --depth 1 https://github.com/cbomkit/sonar-cryptography.git "$RUNNER_TEMP/sonar-cryptography"
-          mvn -B -q -f "$RUNNER_TEMP/sonar-cryptography/pom.xml" -Psonar-cryptography-lib \
-            -pl sonar-cryptography-lib -am -DskipTests install
 
       - name: Read the pinned Betterleaks version
         id: betterleaks
@@ -56,9 +51,11 @@ jobs:
           go run ./cmd/export-rule-tests "$RUNNER_TEMP/betterleaks-rule-tests.json"
 
       - name: Build and verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: mvn -B spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
 
-      # Use the same verified JARs, including the snapshot, on every platform.
+      # Use the same verified JARs on every platform.
       - uses: actions/upload-artifact@v7
         if: github.event_name == 'release'
         with:

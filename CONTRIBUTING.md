@@ -9,12 +9,18 @@ Report bugs and request features in [GitHub Issues](https://github.com/n1ckl0sk0
 
 Install **JDK 21**, **Maven 3.9 or newer**, and **Git**. Run `mvn -version` to check which JDK Maven uses.
 
-First install the [unreleased Sonar Cryptography library](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/1) in your local Maven repository:
+Maven downloads [Sonar Cryptography 2.0.0](https://github.com/cbomkit/sonar-cryptography/releases/tag/2.0.0) from [GitHub Packages](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry). Set `GITHUB_ACTOR` to your GitHub username and `GITHUB_TOKEN` to a personal access token (classic) with `read:packages`. Configure the `github` server in `~/.m2/settings.xml`:
 
-```sh
-git clone --depth 1 https://github.com/cbomkit/sonar-cryptography.git
-mvn -f sonar-cryptography/pom.xml -Psonar-cryptography-lib \
-  -pl sonar-cryptography-lib -am -DskipTests install
+```xml
+<settings>
+  <servers>
+    <server>
+      <id>github</id>
+      <username>${env.GITHUB_ACTOR}</username>
+      <password>${env.GITHUB_TOKEN}</password>
+    </server>
+  </servers>
+</settings>
 ```
 
 Build the CLI and add the development launcher to your current shell’s `PATH`:
@@ -118,4 +124,4 @@ Override these methods to expose scanner-specific options:
 
 The `upstream` issue label marks work that depends on an upstream change. The `blocked` label marks work that cannot start yet. To find temporary workarounds and their issue references, run `git grep -n 'TODO(sonar-cryptography)' -- src`.
 
-The CLI currently uses `com.ibm:sonar-cryptography-lib:2.0.0-SNAPSHOT`. [Issue #1](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/1) tracks switching `sonar-cryptography.version` in [pom.xml](pom.xml) to the first release that includes the required changes. [GitHub Packages](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) requires a Maven server with ID `github` and package-read credentials.
+The `sonar-cryptography.version` property in [pom.xml](pom.xml) pins `com.ibm:sonar-cryptography-lib` for local and CI builds.

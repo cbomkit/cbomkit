@@ -7,7 +7,7 @@ See [Installation and usage](../README.md#installation) to run your first scan. 
 
 ## Source code
 
-`scan code` groups files under the nearest module recognized by the [Sonar Cryptography indexers](https://github.com/cbomkit/sonar-cryptography/tree/main/sonar-cryptography-lib). It includes loose files and test sources. Evidence paths are relative to the checkout. When multiple languages use the same algorithm, the report lists all occurrences under one component.
+`scan code` groups files under the nearest module recognized by the [Sonar Cryptography indexers](https://github.com/cbomkit/sonar-cryptography/tree/2.0.0/sonar-cryptography-lib). It includes loose files and test sources. Evidence paths are relative to the checkout. When multiple languages use the same algorithm, the report lists all occurrences under one component.
 
 Java analysis works on unbuilt source. Compiled classes and dependency JARs in the checkout can help the analyzer resolve types.
 
