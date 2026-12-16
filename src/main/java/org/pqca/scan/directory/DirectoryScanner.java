@@ -44,7 +44,7 @@ public final class DirectoryScanner implements ScannerPlugin {
                         .appliedTo(
                                 excludingReport(root, request.output())
                                         .withoutFile(IgnorePatterns.FILE_NAME));
-        return FileAnalyzer.analyze(new DirectoryTree(root, filter), null);
+        return FileAnalyzer.analyze(new DirectoryTree(root, filter), null, request.specVersion());
     }
 
     @Nonnull

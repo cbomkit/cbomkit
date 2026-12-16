@@ -15,7 +15,6 @@ import land.oras.Registry;
 import land.oras.exception.OrasException;
 
 import org.pqca.detect.FileAnalyzer;
-import org.pqca.files.IgnorePatterns;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.image.ImageReference.Layout;
@@ -56,13 +55,13 @@ public final class ImageScanner implements ScannerPlugin {
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws IOException {
         return switch (ImageReference.parse(request.target())) {
-            case Layout layout -> scanLayout(layout, request.ignore());
-            case Remote remote -> scanRemote(remote, request.ignore());
+            case Layout layout -> scanLayout(layout, request);
+            case Remote remote -> scanRemote(remote, request);
         };
     }
 
     @Nonnull
-    private static Bom scanRemote(@Nonnull Remote remote, @Nonnull IgnorePatterns ignore)
+    private static Bom scanRemote(@Nonnull Remote remote, @Nonnull ScanRequest request)
             throws IOException {
         // Public pulls can negotiate anonymous bearer tokens without opening the credential store.
         Registry.Builder anonymous = Registry.builder();
@@ -71,7 +70,7 @@ public final class ImageScanner implements ScannerPlugin {
         }
         System.err.println("Resolving image manifest...");
         try {
-            return scanRegistry(anonymous.build(), remote.ref(), ignore);
+            return scanRegistry(anonymous.build(), remote.ref(), request);
         } catch (OrasException error) {
             if (remote.insecure() || !RETRY_WITH_CREDENTIALS.contains(error.getStatusCode())) {
                 throw error;
@@ -80,13 +79,13 @@ public final class ImageScanner implements ScannerPlugin {
                     "Registry returned HTTP "
                             + error.getStatusCode()
                             + ". Retrying with configured credentials...");
-            return scanRegistry(Registry.builder().defaults().build(), remote.ref(), ignore);
+            return scanRegistry(Registry.builder().defaults().build(), remote.ref(), request);
         }
     }
 
     @Nonnull
     private static Bom scanRegistry(
-            @Nonnull Registry registry, @Nonnull ContainerRef ref, @Nonnull IgnorePatterns ignore)
+            @Nonnull Registry registry, @Nonnull ContainerRef ref, @Nonnull ScanRequest request)
             throws IOException {
         // Resolve any platform index and pin the manifest digest used for the entire scan.
         ManifestSelector selector = new ManifestSelector();
@@ -99,11 +98,11 @@ public final class ImageScanner implements ScannerPlugin {
         if (descriptor.getDigest() != null) {
             ref = ref.withDigest(ManifestSelector.digest(descriptor.getDigest()));
         }
-        return scanLayers(registry, ref, registry.getManifest(ref), ignore);
+        return scanLayers(registry, ref, registry.getManifest(ref), request);
     }
 
     @Nonnull
-    private static Bom scanLayout(@Nonnull Layout target, @Nonnull IgnorePatterns ignore)
+    private static Bom scanLayout(@Nonnull Layout target, @Nonnull ScanRequest request)
             throws IOException {
         // Read existing layout metadata without letting a builder initialize a missing layout.
         Path folder = target.folder();
@@ -128,7 +127,7 @@ public final class ImageScanner implements ScannerPlugin {
                     "Expected an OCI or Docker image manifest: " + manifest.getMediaType());
         }
         String digest = ManifestSelector.digest(manifest.getDigest());
-        return scanLayers(layout, base, Manifest.fromJson(blob(layout, base, digest)), ignore);
+        return scanLayers(layout, base, Manifest.fromJson(blob(layout, base, digest)), request);
     }
 
     @Nonnull
@@ -142,7 +141,7 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull OCI<T> store,
             @Nonnull T ref,
             @Nonnull Manifest manifest,
-            @Nonnull IgnorePatterns ignore)
+            @Nonnull ScanRequest request)
             throws IOException {
         // Spool regular file bodies under generated names. Archive paths only exist in the logical
         // overlay.
@@ -168,7 +167,9 @@ public final class ImageScanner implements ScannerPlugin {
             // phase.
             System.err.println("Scanning files in the final image filesystem...");
             return FileAnalyzer.analyze(
-                    ignore.appliedTo(filesystem), LifecycleChoice.Phase.POST_BUILD);
+                    request.ignore().appliedTo(filesystem),
+                    LifecycleChoice.Phase.POST_BUILD,
+                    request.specVersion());
         }
     }
 }

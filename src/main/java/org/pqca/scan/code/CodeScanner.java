@@ -64,9 +64,9 @@ public final class CodeScanner implements ScannerPlugin {
         // Every analyzer sends its findings to one collector, so an asset found in several
         // languages becomes one component with all of its occurrences. The collector and each
         // analyzer report evidence relative to the checkout.
-        CBOMOutputFile report =
-                new CBOMOutputFileFactory(CBOMOptions.builder().projectDirectory(root).build())
-                        .createOutputFormat(List.of());
+        CBOMOptions options =
+                CBOMOptions.builder().projectDirectory(root).specVersion(request.specVersion()).build();
+        CBOMOutputFile report = new CBOMOutputFileFactory(options).createOutputFormat(List.of());
         for (Language language : Language.values()) {
             List<ProjectModule> projects =
                     modules.getOrDefault(language, Map.of()).entrySet().stream()

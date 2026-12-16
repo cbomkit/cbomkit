@@ -107,17 +107,11 @@ class PackagedCliIT {
             @Nonnull String name,
             @Nonnull String... options)
             throws Exception {
-        // Validate the JSON actually written by the packaged CLI against the 1.6 schema.
         Path output = cwd.resolve(name);
         var args = new ArrayList<>(List.of("scan", command, target, "-o", output.toString()));
         args.addAll(List.of(options));
         assertEquals(0, invoke(cwd, Map.of(), args.toArray(String[]::new)), () -> log(cwd));
-        var errors = new JsonParser().validate(output.toFile(), Version.VERSION_16);
-        assertTrue(errors.isEmpty(), errors::toString);
-        JsonNode report = JSON.readTree(output.toFile());
-        assertEquals("1.6", report.path("specVersion").asText());
-        assertTrue(report.path("serialNumber").asText().startsWith("urn:uuid:"));
-        assertEquals("CBOMkit", report.at("/metadata/tools/services/0/name").asText());
+        JsonNode report = readReport(output, Version.VERSION_17);
 
         // Schema validation cannot detect dangling cross-component references.
         Map<String, JsonNode> components = byReference(report);
@@ -127,6 +121,18 @@ class PackagedCliIT {
                 assertTrue(components.containsKey(ref.asText()));
             }
         }
+        return report;
+    }
+
+    @Nonnull
+    static JsonNode readReport(@Nonnull Path output, @Nonnull Version expected) throws Exception {
+        // Check the schema we requested, independently of the version the report claims.
+        var errors = new JsonParser().validate(output.toFile(), expected);
+        assertTrue(errors.isEmpty(), errors::toString);
+        JsonNode report = JSON.readTree(output.toFile());
+        assertEquals(expected.getVersionString(), report.path("specVersion").asText());
+        assertTrue(report.path("serialNumber").asText().startsWith("urn:uuid:"));
+        assertEquals("CBOMkit", report.at("/metadata/tools/services/0/name").asText());
         return report;
     }
 
@@ -163,6 +169,7 @@ class PackagedCliIT {
         JsonNode report = scan(temp, "code", CHECKOUT.toString(), "code.json");
         assertEquals(List.of("CBOMkit", "Sonar Cryptography Plugin"), toolNames(report));
         assertEquals("build", report.at("/metadata/lifecycles/0/phase").asText());
+        assertTrue(report.findValuesAsText("algorithmFamily").contains("SHA-2"));
         var findings = new ArrayList<String>();
         for (JsonNode component : report.path("components")) {
             for (JsonNode hit : component.at("/evidence/occurrences")) {
@@ -269,6 +276,14 @@ class PackagedCliIT {
                 mlkem.at("/cryptoProperties/relatedCryptoMaterialProperties/algorithmRef").asText();
         assertEquals("ML-KEM-768", components.get(algorithmRef).path("name").asText());
         assertEquals(List.of(algorithmRef), dependsOn(report, mlkem));
+        JsonNode links =
+                mlkem.at("/cryptoProperties/relatedCryptoMaterialProperties/relatedCryptographicAssets");
+        assertEquals(1, links.size());
+        assertEquals("algorithm", links.get(0).path("type").asText());
+        assertEquals(algorithmRef, links.get(0).path("ref").asText());
+        assertEquals(
+                "ML-KEM",
+                components.get(algorithmRef).at("/cryptoProperties/algorithmProperties/algorithmFamily").asText());
 
         // The certificate resolves its subject key and its issuer's signature algorithm.
         JsonNode certificate =
@@ -406,6 +421,9 @@ class PackagedCliIT {
                         .orElseThrow();
         assertEquals(
                 "secp256r1", algorithm.at("/cryptoProperties/algorithmProperties/curve").asText());
+        assertEquals(
+                "nist/P-256",
+                algorithm.at("/cryptoProperties/algorithmProperties/ellipticCurve").asText());
         assertEquals(3, components.size());
     }
 
@@ -531,6 +549,28 @@ class PackagedCliIT {
     }
 
     @Test
+    void version16KeepsFindingsWithoutVersion17Fields() throws Exception {
+        for (var target : Map.of("code", CHECKOUT, "dir", FILE_FIXTURES).entrySet()) {
+            Path output = temp.resolve(target.getKey() + ".json");
+            assertEquals(
+                    0,
+                    invoke(
+                            temp, Map.of(), "scan", target.getKey(), target.getValue().toString(),
+                            "--spec-version", "1.6", "-o", output.toString()),
+                    () -> log(temp));
+            JsonNode report = readReport(output, Version.VERSION_16);
+            assertTrue(report.findValuesAsText("name").contains("SHA-256"));
+            assertTrue(report.findValues("algorithmFamily").isEmpty());
+            assertTrue(report.findValues("ellipticCurve").isEmpty());
+            assertTrue(report.findValues("relatedCryptographicAssets").isEmpty());
+            if (target.getKey().equals("dir")) {
+                assertTrue(report.findValuesAsText("curve").contains("secp256r1"));
+                assertFalse(report.findValues("algorithmRef").isEmpty());
+            }
+        }
+    }
+
+    @Test
     void packagedHelpAndOptionsWorkAtEachCommandLevel() throws Exception {
         // Help should work before any target or required options are supplied.
         for (String[] args :
@@ -542,17 +582,26 @@ class PackagedCliIT {
                         new String[] {"scan", "image", "--help"})) {
             assertEquals(0, invoke(temp, Map.of(), args));
             assertTrue(log(temp).startsWith("Usage: cbomkit"));
+            if (args.length == 3) {
+                assertTrue(log(temp).contains("--spec-version"));
+                assertTrue(log(temp).contains("default: 1.7"));
+            }
         }
 
         // Accept long options before the target and reject missing arguments without a write.
         Path root = Files.createDirectory(temp.resolve("empty"));
         assertEquals(
                 0,
-                invoke(temp, Map.of(), "scan", "dir", "--output", "valid.json", root.toString()));
-        assertTrue(
-                new JsonParser()
-                        .validate(temp.resolve("valid.json").toFile(), Version.VERSION_16)
-                        .isEmpty());
+                invoke(
+                        temp, Map.of(), "scan", "dir", "--spec-version", "1.7",
+                        "--output", "valid.json", root.toString()));
+        readReport(temp.resolve("valid.json"), Version.VERSION_17);
+        assertEquals(
+                2,
+                invoke(
+                        temp, Map.of(), "scan", "dir", root.toString(), "--spec-version", "1.5",
+                        "-o", "missing.json"));
+        assertTrue(log(temp).contains("1.6 or 1.7"), () -> log(temp));
         assertEquals(2, invoke(temp, Map.of(), "scan", "dir", root.toString()));
         assertEquals(2, invoke(temp, Map.of(), "scan", "dir", "-o", "missing.json"));
         assertEquals(2, invoke(temp, Map.of(), "scan", "bad-command"));

@@ -2,6 +2,7 @@ package org.pqca.command;
 
 import jakarta.annotation.Nonnull;
 
+import org.cyclonedx.Version;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.output.CbomWriter;
 import org.pqca.scan.ScanRequest;
@@ -12,6 +13,7 @@ import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Model.OptionSpec;
 import picocli.CommandLine.Model.PositionalParamSpec;
 import picocli.CommandLine.ParameterException;
+import picocli.CommandLine.TypeConversionException;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -49,7 +51,15 @@ public final class ScanCommand {
                         .required(true)
                         .type(Path.class)
                         .paramLabel("FILE")
-                        .description("Write the CycloneDX 1.6 JSON CBOM to FILE.")
+                        .description("Write the CycloneDX JSON CBOM to FILE.")
+                        .build();
+        OptionSpec specVersion =
+                OptionSpec.builder("--spec-version")
+                        .type(Version.class)
+                        .converters(ScanCommand::specVersion)
+                        .paramLabel("VERSION")
+                        .defaultValue(ScanRequest.DEFAULT_SPEC_VERSION.getVersionString())
+                        .description("CycloneDX version: 1.6 or 1.7 (default: ${DEFAULT-VALUE}).")
                         .build();
         OptionSpec ignore =
                 OptionSpec.builder("--ignore")
@@ -71,8 +81,9 @@ public final class ScanCommand {
                                 new ScanRequest(
                                         target.getValue(),
                                         output.getValue(),
-                                        IgnorePatterns.of(valuesOf(ignore)));
-                        CbomWriter.write(plugin.scan(request), request.output());
+                                        IgnorePatterns.of(valuesOf(ignore)),
+                                        specVersion.getValue());
+                        CbomWriter.write(plugin.scan(request), request.output(), request.specVersion());
                         System.err.println("Wrote CBOM to " + request.output());
                         return CommandLine.ExitCode.OK;
                     } catch (IgnorePatterns.InvalidPatternException invalid) {
@@ -81,9 +92,18 @@ public final class ScanCommand {
                     }
                 };
         CommandSpec command = CommandSpec.wrapWithoutInspection(run);
-        command.addPositional(target).addOption(output).addOption(ignore);
+        command.addPositional(target).addOption(output).addOption(specVersion).addOption(ignore);
         command.usageMessage().description(plugin.description());
         return command;
+    }
+
+    @Nonnull
+    private static Version specVersion(@Nonnull String value) {
+        return switch (value) {
+            case "1.6" -> Version.VERSION_16;
+            case "1.7" -> Version.VERSION_17;
+            default -> throw new TypeConversionException("Expected CycloneDX version 1.6 or 1.7");
+        };
     }
 
     @Nonnull

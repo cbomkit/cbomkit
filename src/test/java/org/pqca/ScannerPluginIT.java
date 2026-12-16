@@ -7,7 +7,6 @@ import jakarta.annotation.Nonnull;
 import org.pqca.fixture.ExampleScanner;
 import org.pqca.scan.ScannerPlugin;
 import org.cyclonedx.Version;
-import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -63,15 +62,14 @@ class ScannerPluginIT {
                         "scan",
                         "example",
                         target,
+                        "--spec-version",
+                        "1.6",
                         "-o",
                         "reports/example.json"),
                 () -> PackagedCliIT.log(temp));
         Path output = temp.resolve("reports/example.json");
-        var errors = new JsonParser().validate(output.toFile(), Version.VERSION_16);
-        assertTrue(errors.isEmpty(), errors::toString);
-        var report = PackagedCliIT.JSON.readTree(output.toFile());
+        var report = PackagedCliIT.readReport(output, Version.VERSION_16);
         assertEquals(target, report.at("/components/0/name").asText());
-        assertEquals("CBOMkit", report.at("/metadata/tools/services/0/name").asText());
     }
 
     private static void writePluginJar(@Nonnull Path path) throws IOException {
