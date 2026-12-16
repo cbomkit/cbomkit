@@ -86,10 +86,6 @@ final class MaterialMapper {
         // The fingerprint of the DER encoding identifies a certificate across files and encodings,
         // so each copy adds an occurrence to one component. The subject key and the issuer's
         // signature algorithm can belong to different families.
-        // TODO(sonar-cryptography) Drop this note once merged certificates keep a format only
-        //  when every copy agrees (cbomkit/sonar-cryptography#715, cbomkit-cli#9). Until then a
-        //  certificate found as PEM and DER states the format of whichever copy the walk reached
-        //  first.
         return new Certificate(
                 location,
                 fingerprint(holder),

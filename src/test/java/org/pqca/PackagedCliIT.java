@@ -520,6 +520,7 @@ class PackagedCliIT {
         // Each copy is an occurrence of the certificate and of its subject key.
         JsonNode certificate = certificates.getFirst();
         assertTrue(certificate.path("name").asText().matches("certificate@id:[0-9a-f]{64}"));
+        assertFalse(certificate.at("/cryptoProperties/certificateProperties").has("certificateFormat"));
         var locations = new ArrayList<String>();
         certificate.at("/evidence/occurrences")
                 .forEach(o -> locations.add(o.path("location").asText() + ":" + o.path("line").asText()));
@@ -564,9 +565,51 @@ class PackagedCliIT {
             assertTrue(report.findValues("ellipticCurve").isEmpty());
             assertTrue(report.findValues("relatedCryptographicAssets").isEmpty());
             if (target.getKey().equals("dir")) {
+                assertFalse(report.path("metadata").has("lifecycles"));
                 assertTrue(report.findValuesAsText("curve").contains("secp256r1"));
                 assertFalse(report.findValues("algorithmRef").isEmpty());
             }
+        }
+    }
+
+    @Test
+    void directoryPhaseDescribesTheScannedFiles() throws Exception {
+        JsonNode built =
+                scan(temp, "dir", FILE_FIXTURES.toString(), "built.json", "--phase", "post-build");
+        assertEquals(
+                JSON.readTree("[{\"phase\":\"post-build\"}]"), built.at("/metadata/lifecycles"));
+        assertEquals(List.of("CBOMkit"), toolNames(built));
+
+        Path output = temp.resolve("deployed.json");
+        assertEquals(
+                0,
+                invoke(
+                        temp, Map.of(), "scan", "dir", "--phase", "operations",
+                        "--spec-version", "1.6", FILE_FIXTURES.toString(), "-o", output.toString()),
+                () -> log(temp));
+        JsonNode deployed = readReport(output, Version.VERSION_16);
+        assertEquals(
+                JSON.readTree("[{\"phase\":\"operations\"}]"), deployed.at("/metadata/lifecycles"));
+        assertEquals(List.of("CBOMkit"), toolNames(deployed));
+        assertEquals(locations(built), locations(deployed));
+    }
+
+    @Test
+    void invalidOrUnsupportedPhaseIsAUsageError() throws Exception {
+        Path output = Files.writeString(temp.resolve("report.json"), "previous");
+        for (String command : List.of("dir", "code", "image")) {
+            String phase = command.equals("dir") ? "unknown" : "build";
+            assertEquals(
+                    2,
+                    invoke(
+                            temp, Map.of(), "scan", command, "target", "--phase", phase,
+                            "-o", output.toString()),
+                    () -> log(temp));
+            assertTrue(log(temp).contains("--phase"), () -> log(temp));
+            if (command.equals("dir")) {
+                assertTrue(log(temp).contains("Unknown CycloneDX lifecycle phase 'unknown'"), () -> log(temp));
+            }
+            assertEquals("previous", Files.readString(output));
         }
     }
 
@@ -585,6 +628,7 @@ class PackagedCliIT {
             if (args.length == 3) {
                 assertTrue(log(temp).contains("--spec-version"));
                 assertTrue(log(temp).contains("default: 1.7"));
+                assertEquals(args[1].equals("dir"), log(temp).contains("--phase"));
             }
         }
 

@@ -87,7 +87,7 @@ class ProtectionMapperTest {
     @Test
     void legacyPemAndOpenSshCiphersMatchTheirOpenSslNames() {
         assertEquals("AES-256-CBC", algorithm(new PemCipher("AES-256-CBC")).asString());
-        assertEquals("DESede168-CBC", algorithm(new PemCipher("DES-EDE3-CBC")).asString());
+        assertEquals("3DES-168-CBC", algorithm(new PemCipher("DES-EDE3-CBC")).asString());
         assertEquals("AES-256-CTR", algorithm(new OpenSshCipher("aes256-ctr", "bcrypt")).asString());
         assertEquals(
                 "ChaCha20-Poly1305",

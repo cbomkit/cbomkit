@@ -8,15 +8,14 @@ import com.ibm.output.cyclondx.CBOMOutputFile;
 import com.ibm.output.cyclondx.CBOMOutputFileFactory;
 
 import org.cyclonedx.Version;
+import org.cyclonedx.model.Bom;
+import org.cyclonedx.model.LifecycleChoice;
 import org.pqca.detect.config.OpenSslConfigDetector;
 import org.pqca.detect.credentials.CredentialDetector;
 import org.pqca.detect.keys.KeyMaterialDetector;
 import org.pqca.files.FileContent;
 import org.pqca.files.FileTree;
-import org.cyclonedx.model.Bom;
-import org.cyclonedx.model.LifecycleChoice;
-import org.cyclonedx.model.Lifecycles;
-import org.cyclonedx.model.Metadata;
+import org.pqca.output.CbomWriter;
 
 import java.io.IOException;
 import java.util.List;
@@ -38,8 +37,13 @@ public final class FileAnalyzer {
     public static Bom analyze(
             @Nonnull FileTree tree, @Nullable LifecycleChoice.Phase phase, @Nonnull Version specVersion)
             throws IOException {
-        CBOMOptions options = CBOMOptions.builder().specVersion(specVersion).build();
-        CBOMOutputFile output = new CBOMOutputFileFactory(options).createOutputFormat(List.of());
+        CBOMOptions.Builder options =
+                CBOMOptions.builder().specVersion(specVersion).tool(CbomWriter.TOOL);
+        if (phase != null) {
+            options.phase(phase);
+        }
+        CBOMOutputFile output =
+                new CBOMOutputFileFactory(options.build()).createOutputFormat(List.of());
         tree.forEach(
                 file -> {
                     Optional<FileContent> content = FileContent.read(file);
@@ -53,21 +57,11 @@ public final class FileAnalyzer {
                 });
         Bom bom = output.getBom();
 
-        // TODO(sonar-cryptography) Pass the phase and tool through CBOMOptions once it accepts
-        //  them (cbomkit/sonar-cryptography#713, cbomkit-cli#9). Until then the output states the
-        //  plugin's analyzers and the build phase of a code scan, so both are replaced here.
-        Metadata metadata = bom.getMetadata();
-        metadata.setToolChoice(null);
-        metadata.setLifecycles(phase == null ? null : lifecycles(phase));
+        if (phase == null) {
+            // CBOMOptions requires a phase and defaults to build. A directory alone doesn't
+            // tell us its phase, so omit the default unless the caller supplied --phase.
+            bom.getMetadata().setLifecycles(null);
+        }
         return bom;
-    }
-
-    @Nonnull
-    private static Lifecycles lifecycles(@Nonnull LifecycleChoice.Phase phase) {
-        LifecycleChoice choice = new LifecycleChoice();
-        choice.setPhase(phase);
-        Lifecycles lifecycles = new Lifecycles();
-        lifecycles.setLifecycleChoice(List.of(choice));
-        return lifecycles;
     }
 }

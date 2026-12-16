@@ -1,8 +1,10 @@
 package org.pqca.scan;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import org.cyclonedx.Version;
+import org.cyclonedx.model.LifecycleChoice;
 import org.pqca.files.IgnorePatterns;
 
 import java.io.IOException;
@@ -13,12 +15,15 @@ import java.util.Objects;
 /**
  * The target as entered on the command line, the absolute, normalized report destination, the
  * ignore patterns given with {@code --ignore} and the CycloneDX version to produce.
+ *
+ * @param phase the lifecycle phase supplied with {@code --phase}, or {@code null} if omitted
  */
 public record ScanRequest(
         @Nonnull String target,
         @Nonnull Path output,
         @Nonnull IgnorePatterns ignore,
-        @Nonnull Version specVersion) {
+        @Nonnull Version specVersion,
+        @Nullable LifecycleChoice.Phase phase) {
     @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
 
     public ScanRequest {
@@ -26,6 +31,14 @@ public record ScanRequest(
         Objects.requireNonNull(ignore, "ignore");
         Objects.requireNonNull(specVersion, "specVersion");
         output = output.toAbsolutePath().normalize();
+    }
+
+    public ScanRequest(
+            @Nonnull String target,
+            @Nonnull Path output,
+            @Nonnull IgnorePatterns ignore,
+            @Nonnull Version specVersion) {
+        this(target, output, ignore, specVersion, null);
     }
 
     public ScanRequest(@Nonnull String target, @Nonnull Path output, @Nonnull IgnorePatterns ignore) {

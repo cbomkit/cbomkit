@@ -5,15 +5,26 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.cyclonedx.Version;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.LifecycleChoice;
+import org.cyclonedx.model.Service;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.pqca.files.FileTree;
+import org.pqca.files.ScanFile;
+import org.pqca.fixture.Pkcs7Bundles;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 class FileAnalyzerTest {
     @Test
-    void reportsNameTheGivenPhaseAndNoAnalyzer() throws Exception {
-        Bom bom = FileAnalyzer.analyze(visitor -> {}, LifecycleChoice.Phase.POST_BUILD, Version.VERSION_17);
-        assertNull(bom.getMetadata().getToolChoice());
+    void reportsNameCbomkitAndTheGivenPhase() throws Exception {
+        Bom bom =
+                FileAnalyzer.analyze(
+                        visitor -> {}, LifecycleChoice.Phase.POST_BUILD, Version.VERSION_17);
+        List<Service> tools = bom.getMetadata().getToolChoice().getServices();
+        assertEquals(List.of("CBOMkit"), tools.stream().map(Service::getName).toList());
+        assertEquals("PQCA", tools.getFirst().getProvider().getName());
         assertEquals(
                 List.of(LifecycleChoice.Phase.POST_BUILD),
                 bom.getMetadata().getLifecycles().getLifecycleChoice().stream()
@@ -26,5 +37,33 @@ class FileAnalyzerTest {
         Bom bom = FileAnalyzer.analyze(visitor -> {}, null, Version.VERSION_16);
         assertNull(bom.getMetadata().getLifecycles());
         assertNotNull(bom.getMetadata().getTimestamp());
+    }
+
+    @Test
+    void mixedCertificateFormatsAreOmittedInEitherWalkOrder(@TempDir Path root) throws Exception {
+        byte[] certificate = Pkcs7Bundles.certificate("ca").getEncoded();
+        Path pem =
+                Files.writeString(
+                        root.resolve("ca.pem"), Pkcs7Bundles.pem("CERTIFICATE", certificate));
+        Path der = Files.write(root.resolve("ca.der"), certificate);
+        List<ScanFile> copies = List.of(new ScanFile("ca.pem", pem), new ScanFile("ca.der", der));
+
+        for (var order : List.of(copies, copies.reversed())) {
+            FileTree tree =
+                    visitor -> {
+                        for (ScanFile file : order) {
+                            visitor.visit(file);
+                        }
+                    };
+            Bom bom = FileAnalyzer.analyze(tree, null, Version.VERSION_17);
+            var certificates =
+                    bom.getComponents().stream()
+                            .filter(c -> c.getCryptoProperties().getCertificateProperties() != null)
+                            .toList();
+            assertEquals(1, certificates.size());
+            var merged = certificates.getFirst();
+            assertEquals(2, merged.getEvidence().getOccurrences().size());
+            assertNull(merged.getCryptoProperties().getCertificateProperties().getCertificateFormat());
+        }
     }
 }
