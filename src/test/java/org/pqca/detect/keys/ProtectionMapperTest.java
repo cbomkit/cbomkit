@@ -89,14 +89,27 @@ class ProtectionMapperTest {
     void legacyPemAndOpenSshCiphersMatchTheirOpenSslNames() {
         assertEquals("AES-256-CBC", algorithm(new PemCipher("AES-256-CBC")).asString());
         assertEquals("3DES-168-CBC", algorithm(new PemCipher("DES-EDE3-CBC")).asString());
-        assertEquals("AES-256-CTR", algorithm(new OpenSshCipher("aes256-ctr", "bcrypt")).asString());
+        assertEquals("AES-256-CTR", algorithm(new OpenSshCipher("aes256-ctr", "bcrypt", 16L)).asString());
         assertEquals(
                 "ChaCha20-Poly1305",
-                algorithm(new OpenSshCipher("chacha20-poly1305@openssh.com", "bcrypt")).asString());
+                algorithm(new OpenSshCipher("chacha20-poly1305@openssh.com", "bcrypt", 16L))
+                        .asString());
         // The 3DES of an OpenSSH container is the cipher a DEK-Info header names the same way.
         assertEquals(
                 algorithm(new PemCipher("DES-EDE3-CBC")).asString(),
-                algorithm(new OpenSshCipher("3des-cbc", "bcrypt")).asString());
+                algorithm(new OpenSshCipher("3des-cbc", "bcrypt", 16L)).asString());
+    }
+
+    @Test
+    void onlyBcryptReportsAKdfEvenWhenItsRoundsAreUnknown() {
+        SecuredBy bcrypt =
+                ProtectionMapper.securedBy(new OpenSshCipher("aes256-ctr", "bcrypt", null), LOCATION);
+        assertEquals("bcrypt_pbkdf", bcrypt.getKdf().orElseThrow().asString());
+
+        SecuredBy other =
+                ProtectionMapper.securedBy(new OpenSshCipher("aes256-ctr", "other", null), LOCATION);
+        assertEquals("AES-256-CTR", other.getAlgorithm().orElseThrow().asString());
+        assertTrue(other.getKdf().isEmpty());
     }
 
     @Test
@@ -107,7 +120,7 @@ class ProtectionMapperTest {
         assertEquals("1.2.3.4", oid(scheme));
         assertTrue(scheme.is(Unknown.class));
 
-        Algorithm ssh = algorithm(new OpenSshCipher("rijndael-cbc@lysator.liu.se", "bcrypt"));
+        Algorithm ssh = algorithm(new OpenSshCipher("rijndael-cbc@lysator.liu.se", "bcrypt", 16L));
         assertEquals("rijndael-cbc@lysator.liu.se", ssh.asString());
         assertTrue(ssh.is(Unknown.class));
 

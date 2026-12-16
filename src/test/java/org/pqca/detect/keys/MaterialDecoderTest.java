@@ -12,13 +12,10 @@ import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x509.Certificate;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
-import org.bouncycastle.crypto.util.OpenSSHPublicKeyUtil;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
 import org.bouncycastle.openssl.jcajce.JcePEMEncryptorBuilder;
 import org.junit.jupiter.api.Test;
-import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.detect.keys.DecodedMaterial.EncryptedPrivateKey;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshCipher;
@@ -26,13 +23,13 @@ import org.pqca.detect.keys.DecodedMaterial.OpenSshPrivateKey;
 import org.pqca.detect.keys.DecodedMaterial.PemCipher;
 import org.pqca.detect.keys.DecodedMaterial.Pkcs8Scheme;
 import org.pqca.detect.keys.EncodedObject.Encoding;
+import org.pqca.fixture.OpenSshKeys;
+import org.pqca.fixture.Pkcs7Bundles;
 
-import java.io.ByteArrayOutputStream;
 import java.io.StringWriter;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
-import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -78,15 +75,28 @@ class MaterialDecoderTest {
     }
 
     @Test
-    void openSshContainersNameTheirCipherAndKdfInClear() throws Exception {
-        OpenSshPrivateKey encrypted =
-                (OpenSshPrivateKey) single(openSsh("aes256-ctr", "bcrypt"));
-        assertEquals(new OpenSshCipher("aes256-ctr", "bcrypt"), encrypted.protection());
+    void openSshBcryptRoundsAreUnsignedAndSpecificToBcrypt() throws Exception {
+        byte[] options = OpenSshKeys.bcryptOptions(0x80000001);
+        OpenSshPrivateKey encrypted = openSsh("aes256-ctr", "bcrypt", options);
+        assertEquals(new OpenSshCipher("aes256-ctr", "bcrypt", 2147483649L), encrypted.protection());
         assertNotNull(encrypted.publicKey());
 
-        OpenSshPrivateKey plain = (OpenSshPrivateKey) single(openSsh("none", "none"));
+        OpenSshPrivateKey other = openSsh("aes256-ctr", "other", options);
+        assertEquals(new OpenSshCipher("aes256-ctr", "other", null), other.protection());
+
+        OpenSshPrivateKey plain = openSsh("none", "none", new byte[0]);
         assertNull(plain.protection());
         assertNotNull(plain.publicKey());
+    }
+
+    @Test
+    void unreadableBcryptOptionsKeepTheKeyWithoutGuessingRounds() throws Exception {
+        byte[] options = OpenSshKeys.bcryptOptions(16);
+        for (byte[] malformed : List.of(new byte[0], Arrays.copyOf(options, options.length - 1))) {
+            OpenSshPrivateKey key = openSsh("aes256-ctr", "bcrypt", malformed);
+            assertEquals(new OpenSshCipher("aes256-ctr", "bcrypt", null), key.protection());
+            assertNotNull(key.publicKey());
+        }
     }
 
     @Test
@@ -182,23 +192,9 @@ class MaterialDecoderTest {
                 Encoding.PEM, label, text.getBytes(StandardCharsets.US_ASCII), LOCATION, 0);
     }
 
-    /** A container header up to the first public key; the decoder reads no further. */
-    private static EncodedObject openSsh(String cipher, String kdf) throws Exception {
-        byte[] publicKey =
-                OpenSSHPublicKeyUtil.encodePublicKey(
-                        new Ed25519PrivateKeyParameters(new SecureRandom()).generatePublicKey());
-        ByteArrayOutputStream container = new ByteArrayOutputStream();
-        container.write("openssh-key-v1\0".getBytes(StandardCharsets.US_ASCII));
-        container.write(sshString(cipher.getBytes(StandardCharsets.US_ASCII)));
-        container.write(sshString(kdf.getBytes(StandardCharsets.US_ASCII)));
-        container.write(sshString(new byte[0]));
-        container.write(ByteBuffer.allocate(4).putInt(1).array());
-        container.write(sshString(publicKey));
-        return pem("OPENSSH PRIVATE KEY", container.toByteArray());
-    }
-
-    private static byte[] sshString(byte[] value) {
-        return ByteBuffer.allocate(4 + value.length).putInt(value.length).put(value).array();
+    private static OpenSshPrivateKey openSsh(String cipher, String kdf, byte[] options) throws Exception {
+        String pem = OpenSshKeys.pem(cipher, kdf, options);
+        return (OpenSshPrivateKey) single(pemObject("OPENSSH PRIVATE KEY", pem));
     }
 
     private static byte[] resource(String name) throws Exception {
