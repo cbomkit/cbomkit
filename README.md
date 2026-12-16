@@ -1,12 +1,14 @@
 <!-- Copyright (C) 2026 PQCA -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# CBOMkit CLI
+# CBOMkit 3.x
 
-[![Build](https://github.com/n1ckl0sk0rtge/cbomkit-cli/actions/workflows/build.yml/badge.svg)](https://github.com/n1ckl0sk0rtge/cbomkit-cli/actions/workflows/build.yml)
+[![Build CLI](https://github.com/cbomkit/cbomkit/actions/workflows/build.yml/badge.svg?branch=3.x)](https://github.com/cbomkit/cbomkit/actions/workflows/build.yml?query=branch%3A3.x)
 [![Apache License 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE.txt)
 
-CBOMkit CLI scans source code, directories, and container images for cryptographic assets. Each scan writes a [Cryptography Bill of Materials (CBOM)](https://cyclonedx.org/capabilities/cbom/) in CycloneDX JSON. Open the report in [CBOMkit](https://github.com/cbomkit/cbomkit) to explore the assets and where they occur.
+CBOMkit scans source code, directories, and container images for cryptographic assets. Each scan writes a [Cryptography Bill of Materials (CBOM)](https://cyclonedx.org/capabilities/cbom/) in CycloneDX JSON.
+
+**This is the 3.x development branch.** See the [migration guide](docs/migration.md) for CBOMkit 2.x, Theia and CBOMkit Action. The [2.x branch](https://github.com/cbomkit/cbomkit/tree/2.x#quick-start) contains the web app, API, database and deployment instructions.
 
 ## Features
 
@@ -17,27 +19,20 @@ CBOMkit CLI scans source code, directories, and container images for cryptograph
 
 ## Installation
 
-Install the [latest release](https://github.com/n1ckl0sk0rtge/cbomkit-cli/releases/latest) on **Linux or macOS** (x64 and arm64) or **Windows** (x64, Git Bash). Each bundle includes Java 21.
-
-For private repository access, sign in with `gh auth login` and run:
+To try the current branch, [build from source](CONTRIBUTING.md#build-from-source). For a published [3.x release](https://github.com/cbomkit/cbomkit/releases), download and run **its** `install.sh`. Each installer fetches the bundles for its own tag, including prereleases. For example, after the first beta is published:
 
 ```bash
-gh release download -R n1ckl0sk0rtge/cbomkit-cli -p install.sh -O - | bash
+curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh -o cbomkit-install.sh
+bash cbomkit-install.sh
 ```
 
-For public releases, use `curl`:
-
-```bash
-curl -fsSL https://github.com/n1ckl0sk0rtge/cbomkit-cli/releases/latest/download/install.sh | bash
-```
-
-The [installer](install.sh) selects your platform, verifies the SHA-256 checksum, and installs `cbomkit` in `~/.local/bin`. If that directory isn’t on your `PATH`, run this line and add it to your shell profile:
+The [installer](install.sh) selects the bundle for **Linux or macOS** (x64 and arm64) or **Windows** (x64, Git Bash), verifies its SHA-256 checksum and installs `cbomkit` in `~/.local/bin`. Each bundle includes Java 21. If that directory isn’t on your `PATH`, run this line and add it to your shell profile:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Run `cbomkit scan --help` to check the installation. Rerun the installer to upgrade. To build an unreleased version, see [Build from source](CONTRIBUTING.md#build-from-source).
+Run `cbomkit scan --help` to check the installation. To upgrade, use the installer from the new release.
 
 ## Usage
 
@@ -122,7 +117,7 @@ A successful scan replaces the output file. A failed scan preserves the previous
 
 Source builds use [Sonar Cryptography 2.0.0](https://github.com/cbomkit/sonar-cryptography/releases/tag/2.0.0). [Configure Maven for GitHub Packages](CONTRIBUTING.md#build-from-source) before running the build.
 
-Run `mvn test` for unit tests or `mvn verify` to include the packaged CLI integration tests. See the [contributor guide](CONTRIBUTING.md) for Spotless, optional tests, and adding a scanner. Report bugs and request features in [GitHub Issues](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues).
+Run `mvn test` for unit tests or `mvn verify` to include the packaged CLI integration tests. See the [contributor guide](CONTRIBUTING.md) for Spotless, optional tests, and adding a scanner. Report bugs and request features in [GitHub Issues](https://github.com/cbomkit/cbomkit/issues).
 
 ## License
 

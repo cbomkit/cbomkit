@@ -4,22 +4,21 @@
 
 set -euo pipefail
 
+# The release workflow sets this to the tag attached to this installer.
+version=
+
 fail() {
     echo "cbomkit: $*" >&2
     exit 1
 }
 
 download() {
-    local repo=n1ckl0sk0rtge/cbomkit-cli
-    if command -v gh >/dev/null && gh auth status --hostname github.com >/dev/null 2>&1; then
-        gh release download --repo "$repo" --dir "$work" \
-            --pattern "$archive" --pattern "$archive.sha256"
-    else
-        local url="https://github.com/$repo/releases/latest/download"
-        curl -fsSL --retry 3 "$url/$archive.sha256" -o "$work/$archive.sha256" ||
-            fail "Cannot fetch the latest release. For private access, run 'gh auth login' first."
-        curl -fsSL --retry 3 "$url/$archive" -o "$work/$archive"
-    fi
+    [[ "$version" =~ ^3\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
+        fail "Use install.sh from a CBOMkit 3.x release or supply a local bundle directory."
+    local url="https://github.com/cbomkit/cbomkit/releases/download/$version"
+    echo "Downloading $archive for CBOMkit $version..."
+    curl -fsSL --retry 3 "$url/$archive.sha256" -o "$work/$archive.sha256"
+    curl -fsSL --retry 3 "$url/$archive" -o "$work/$archive"
 }
 
 cleanup() {
@@ -74,7 +73,6 @@ EOF
     if [[ $# -eq 1 ]]; then
         cp "$1/$archive" "$1/$archive.sha256" "$work/"
     elif [[ $# -eq 0 ]]; then
-        echo "Downloading $archive from the latest GitHub release..."
         download
     else
         fail "Usage: bash install.sh [bundle-directory]"

@@ -103,7 +103,7 @@ cbomkit scan dir ./checkout --confidence low -o all.json  # all levels
 cbomkit scan dir ./checkout --confidence high -o high.json
 ```
 
-The [initial comparison](https://github.com/n1ckl0sk0rtge/cbomkit-cli/pull/31) used 1,893 Betterleaks rule tests as files, [GitHub’s public fixtures](https://github.com/advanced-security/secret-scanning-custom-patterns) with 49 labeled secret lines, and 2,344 tracked files from `cbomkit/sonar-cryptography`, which held one real credential.
+The initial comparison of the [credential engine](https://github.com/cbomkit/cbomkit/commit/5ff770375c4b21cb15ef4aa84deae453eeb0ef59) used 1,893 Betterleaks rule tests as files, [GitHub’s public fixtures](https://github.com/advanced-security/secret-scanning-custom-patterns) with 49 labeled secret lines, and 2,344 tracked files from `cbomkit/sonar-cryptography`.
 
 | `--confidence` | Rule tests: found | Rule tests: false alarms | GitHub: found | GitHub: other lines | sonar-cryptography: lines |
 | --- | --- | --- | --- | --- | --- |
@@ -115,8 +115,8 @@ Of 504 pinned rules, 410 can report credentials and 8 run only as optional parts
 
 The CLI skips 86 rules:
 
-- 36 rules that require another match nearby, such as `azure-ad-client-secret` with its tenant and client IDs, and 43 other component-only rules ([#35](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/35)).
-- 7 rules limited to specific filenames, such as `pkcs12-file` and `kubernetes-secret-yaml` ([#34](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/34)).
+- 36 rules that require another match nearby, such as `azure-ad-client-secret` with its tenant and client IDs, and 43 other component-only rules.
+- 7 rules limited to specific filenames, such as `pkcs12-file` and `kubernetes-secret-yaml`.
 
 Betterleaks scans fragments of about 100 KB, while the CLI evaluates a whole file of up to 4 MiB at once. This can change the context a filter sees. Betterleaks also scans decoded base64, hex, percent, and Unicode escapes. The CLI scans text as written, so it misses a JWT that appears only in base64-encoded text.
 

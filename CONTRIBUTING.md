@@ -3,7 +3,7 @@
 
 # Contributing to CBOMkit CLI
 
-Report bugs and request features in [GitHub Issues](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues).
+Target `3.x` for CLI pull requests. For the web app or API, see [CBOMkit 2.x](https://github.com/cbomkit/cbomkit/tree/2.x). Report bugs and request features in [GitHub Issues](https://github.com/cbomkit/cbomkit/issues). See the [code of conduct](CODE_OF_CONDUCT.md) and [security reporting instructions](SECURITY.md).
 
 ## Build from source
 
@@ -26,8 +26,8 @@ Maven downloads [Sonar Cryptography 2.0.0](https://github.com/cbomkit/sonar-cryp
 Build the CLI and add the development launcher to your current shell’s `PATH`:
 
 ```sh
-git clone https://github.com/n1ckl0sk0rtge/cbomkit-cli.git
-cd cbomkit-cli
+git clone --branch 3.x https://github.com/cbomkit/cbomkit.git
+cd cbomkit
 mvn package
 export PATH="$PWD/target/cbomkit-dist/cbomkit:$PATH"
 cbomkit scan --help
@@ -53,11 +53,11 @@ target/cbomkit-dist/cbomkit/cbomkit scan code --help
 
 If you already installed a custom library under a different version, select it with `mvn -Dsonar-cryptography.version="$CUSTOM_VERSION" clean verify`.
 
-Run the [Build workflow](.github/workflows/build.yml) manually to verify a fresh Maven download and smoke-test the unpacked distribution against the sample project, Theia fixtures and `docker.io/library/nginx:alpine`.
-
 ## Release bundles
 
-Publishing a GitHub release triggers the [Build workflow](.github/workflows/build.yml). It verifies the tagged code once, then runs JDK 21’s `jpackage` on Linux and macOS (x64 and arm64) and Windows (x64) using the same Maven archive. Each runner installs its bundle and scans the sample project. Once all platforms pass, the workflow attaches `install.sh`, the archives and their SHA-256 checksums to the release. The installer selects GitHub’s latest stable release.
+The [Build CLI workflow](.github/workflows/build.yml) verifies pull requests against `3.x`. On pushes to `3.x` and `3.*` tags, it also runs JDK 21’s `jpackage` on Linux and macOS (x64 and arm64) and Windows (x64) using the same Maven archive. Each runner installs its bundle and scans the sample project.
+
+To prepare a release, push the version tag (for example `3.0.0-beta.1`) at the tested `3.x` commit. Tag builds scan the sample project, Theia fixtures and `docker.io/library/nginx:alpine` with the unpacked distribution. After all platforms pass, the workflow creates a draft with a tag-specific `install.sh`, the archives and their SHA-256 checksums. Review the notes and assets before publishing. A tag with a prerelease suffix leaves the latest stable release on 2.x.
 
 To build and test a bundle locally after `mvn package`, put JDK 21’s `jpackage` on `PATH` and run:
 
