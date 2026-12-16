@@ -1,0 +1,81 @@
+package org.pqca.detect.credentials;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Replays Betterleaks' own rule tests against the engine, for every rule it runs.
+ *
+ * <p>The tests are exported from the Betterleaks checkout at the pinned tag (see {@code
+ * src/test/betterleaks}) and passed as {@code -DbetterleaksRuleTests=FILE}. They hold
+ * realistic-looking tokens, so they are not in the repository. As Betterleaks' own runner does,
+ * each test runs its rule alone and compares the secrets found, in any order. Tests of rules the
+ * engine skips are left out; every other test must pass.
+ */
+@EnabledIfSystemProperty(named = "betterleaksRuleTests", matches = ".+")
+class BetterleaksConformanceTest {
+    @Test
+    void everyRuleTheEngineRunsPassesBetterleaksRuleTests() throws Exception {
+        JsonNode rules =
+                new ObjectMapper()
+                        .readTree(Files.readString(Path.of(System.getProperty("betterleaksRuleTests"))));
+        Betterleaks engine = Betterleaks.defaultRules();
+        Set<String> running = Set.copyOf(engine.ruleIds());
+
+        int run = 0;
+        List<String> failures = new ArrayList<>();
+        for (JsonNode rule : rules) {
+            String id = rule.path("id").asText();
+            if (!running.contains(id)) {
+                continue;
+            }
+            Betterleaks one = engine.only(id);
+            for (JsonNode test : rule.path("tests")) {
+                // A "match" test covers a rule that is only ever part of another; none runs here.
+                if (test.path("mode").asText().equals("match")) {
+                    continue;
+                }
+                run++;
+                List<RuntimeException> errors = new ArrayList<>();
+                List<String> found = new ArrayList<>();
+                for (Betterleaks.Finding finding :
+                        one.scan(
+                                test.path("attributes").path("path").asText(""),
+                                test.path("input").asText(),
+                                errors::add)) {
+                    found.add(finding.secret());
+                }
+                List<String> expected = new ArrayList<>();
+                test.path("expect").forEach(e -> expected.add(e.path("secret").asText()));
+                found.sort(null);
+                expected.sort(null);
+                // Report counts only. Messages must not quote a test's token-like input.
+                if (!errors.isEmpty()) {
+                    failures.add(id + " / " + test.path("name").asText() + ": filter failed");
+                } else if (!found.equals(expected)) {
+                    failures.add(
+                            id
+                                    + " / "
+                                    + test.path("name").asText()
+                                    + ": expected "
+                                    + expected.size()
+                                    + " secrets, found "
+                                    + found.size());
+                }
+            }
+        }
+        assertTrue(run > 1000, "Only " + run + " rule tests ran");
+        assertEquals(List.of(), failures, run + " rule tests ran");
+    }
+}

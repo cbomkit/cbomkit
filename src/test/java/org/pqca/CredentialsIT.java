@@ -1,0 +1,75 @@
+package org.pqca;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import jakarta.annotation.Nonnull;
+
+import com.ibm.mapper.model.Credential;
+import com.ibm.mapper.model.INode;
+
+import org.pqca.detect.Findings;
+import org.pqca.detect.credentials.CredentialDetector;
+import org.pqca.files.FileContent;
+import org.pqca.scan.ScanRequest.Confidence;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+class CredentialsIT {
+    @Nonnull private static final Path SECRETS = PackagedCliIT.FILE_FIXTURES.resolve("secrets");
+
+    @Nonnull
+    private static List<Credential> credentials(
+            @Nonnull String path, @Nonnull String text, @Nonnull Findings findings) {
+        new CredentialDetector(Confidence.DEFAULT).detect(FileContent.ofText(path, text), findings);
+        List<Credential> credentials = new ArrayList<>();
+        for (INode node : findings.nodes()) {
+            if (node instanceof Credential credential) {
+                credentials.add(credential);
+            }
+        }
+        return credentials;
+    }
+
+    @Test
+    void pinnedRulesRetainSevenFileCoverageBaseline() throws Exception {
+        // Record only the rule and physical line from each public fixture.
+        var hits = new ArrayList<String>();
+        try (var files = Files.walk(SECRETS)) {
+            var fixtures = files.filter(Files::isRegularFile).toList();
+            assertEquals(7, fixtures.size());
+            for (Path file : fixtures) {
+                String path =
+                        SECRETS.relativize(file)
+                                .toString()
+                                .replace(file.getFileSystem().getSeparator(), "/");
+                for (Credential hit : credentials(path, Files.readString(file), new Findings())) {
+                    hits.add(
+                            path + ":" + hit.getDetectionContext().lineNumber() + " " + hit.asString());
+                }
+            }
+        }
+
+        // The Datadog fixture holds placeholders of zeros and ones, below the rules' entropy
+        // threshold.
+        assertEquals(
+                List.of(
+                        "jwt/test_jwt.txt:1 jwt",
+                        "jwt/test_jwt.txt:2 jwt",
+                        "rsa/ssh_rsa:1 private-key",
+                        "vendors/sendgrid.py:1 sendgrid-api-token"),
+                hits.stream().sorted().toList());
+    }
+
+    @Test
+    void decodedKeyLinesAreNotReportedAgain() throws Exception {
+        // The key detector owns lines 1 through 39 of the OpenSSH private key.
+        Findings claimed = new Findings();
+        claimed.claim(1, 39);
+        String key = Files.readString(SECRETS.resolve("rsa/ssh_rsa"));
+        assertEquals(List.of(), credentials("rsa/ssh_rsa", key, claimed));
+    }
+}

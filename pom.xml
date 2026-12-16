@@ -10,11 +10,12 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <sonar-cryptography.version>2.0.0-SNAPSHOT</sonar-cryptography.version>
         <bouncycastle.version>1.87</bouncycastle.version>
-        <secretsifter.version>1.0.0</secretsifter.version>
-        <secretsifter.addon>${project.build.directory}/upstream/secretsifter-${secretsifter.version}.zap</secretsifter.addon>
-        <secretsifter.engine>${project.build.directory}/upstream/secretsifter-engine-${secretsifter.version}.jar</secretsifter.engine>
-        <secretsifter.includes>com/secretscanner/**,rules/**</secretsifter.includes>
-        <secretsifter.sha256>cbf88a571a568e381a5f54bfff9a01f3d83471f29232235079bd394ba1efe98f</secretsifter.sha256>
+        <!-- Betterleaks' default rules, run by detect/credentials -->
+        <betterleaks.version>2.0.2</betterleaks.version>
+        <betterleaks.rules>${project.build.directory}/upstream/betterleaks-${betterleaks.version}.toml</betterleaks.rules>
+        <betterleaks.rules.sha256>91436b80f6853affaaa25000cfae9babe1e2f4ed1696314d0157893803e7d7da</betterleaks.rules.sha256>
+        <betterleaks.license>${project.build.directory}/upstream/betterleaks-${betterleaks.version}-LICENSE</betterleaks.license>
+        <betterleaks.license.sha256>caea114592a8f8e5e05a116d63a99e0ccd79a3ff74f4ddf270bcf4c929eb021e</betterleaks.license.sha256>
         <!-- cbomkit-theia v1.3.0 acceptance fixtures -->
         <theia.revision>387eaa419b7c810c34677c7e7ea2f0ae5623eb25</theia.revision>
         <theia.archive>${project.build.directory}/upstream/theia-${theia.revision}.zip</theia.archive>
@@ -82,6 +83,23 @@
             <artifactId>bcpkix-jdk18on</artifactId>
             <version>${bouncycastle.version}</version>
         </dependency>
+        <!-- Betterleaks' regexes are RE2; RE2J matches them as Go does, in linear time. -->
+        <dependency>
+            <groupId>com.google.re2j</groupId>
+            <artifactId>re2j</artifactId>
+            <version>1.9</version>
+        </dependency>
+        <!-- The cl100k_base tokenizer behind Betterleaks' tokenRatio filter function. -->
+        <dependency>
+            <groupId>com.knuddels</groupId>
+            <artifactId>jtokkit</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-toml</artifactId>
+            <version>2.23.0</version>
+        </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-simple</artifactId>
@@ -95,23 +113,6 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
-    <profiles>
-        <!-- IntelliJ indexes dependency JARs, but not the classes unpacked into target/classes. -->
-        <profile>
-            <id>intellij-secretsifter</id>
-            <activation>
-                <property><name>idea.maven.embedder.version</name></property>
-            </activation>
-            <dependencies>
-                <dependency>
-                    <groupId>org.cbomkit.thirdparty</groupId>
-                    <artifactId>secretsifter-engine</artifactId>
-                    <version>${secretsifter.version}</version>
-                    <scope>provided</scope>
-                </dependency>
-            </dependencies>
-        </profile>
-    </profiles>
     <build>
         <finalName>cbomkit</finalName>
         <plugins>
@@ -126,26 +127,28 @@
                 <version>3.2.0</version>
                 <executions>
                     <execution>
-                        <id>extract-secretsifter-engine</id>
+                        <id>fetch-betterleaks-rules</id>
                         <phase>generate-resources</phase>
                         <goals><goal>run</goal></goals>
                         <configuration>
                             <target>
                                 <mkdir dir="${project.build.directory}/upstream"/>
-                                <get src="https://github.com/OWASP/SecretSifter/releases/download/zap-v${secretsifter.version}/zap-secretsifter-alpha-${secretsifter.version}.zap"
-                                     dest="${secretsifter.addon}" skipexisting="true"/>
-                                <fail message="SecretSifter checksum mismatch. Run mvn clean to fetch the add-on again.">
+                                <get src="https://raw.githubusercontent.com/betterleaks/betterleaks/v${betterleaks.version}/config/betterleaks.toml"
+                                     dest="${betterleaks.rules}" skipexisting="true"/>
+                                <get src="https://raw.githubusercontent.com/betterleaks/betterleaks/v${betterleaks.version}/LICENSE"
+                                     dest="${betterleaks.license}" skipexisting="true"/>
+                                <fail message="Betterleaks rules checksum mismatch. Run mvn clean to fetch the file again.">
                                     <condition><not>
-                                        <checksum file="${secretsifter.addon}" algorithm="SHA-256" property="${secretsifter.sha256}"/>
+                                        <checksum file="${betterleaks.rules}" algorithm="SHA-256" property="${betterleaks.rules.sha256}"/>
                                     </not></condition>
                                 </fail>
-                                <!-- The add-on also bundles Gson and SnakeYAML, which the library supplies. -->
-                                <unzip src="${secretsifter.addon}" dest="${project.build.outputDirectory}">
-                                    <patternset includes="${secretsifter.includes}"/>
-                                </unzip>
-                                <jar destfile="${secretsifter.engine}">
-                                    <zipfileset src="${secretsifter.addon}" includes="${secretsifter.includes}"/>
-                                </jar>
+                                <fail message="Betterleaks license checksum mismatch. Run mvn clean to fetch the file again.">
+                                    <condition><not>
+                                        <checksum file="${betterleaks.license}" algorithm="SHA-256" property="${betterleaks.license.sha256}"/>
+                                    </not></condition>
+                                </fail>
+                                <copy file="${betterleaks.rules}" tofile="${project.build.outputDirectory}/betterleaks/betterleaks.toml"/>
+                                <copy file="${betterleaks.license}" tofile="${project.build.outputDirectory}/META-INF/licenses/Betterleaks-LICENSE"/>
                             </target>
                         </configuration>
                     </execution>
@@ -168,24 +171,6 @@
                                     <regexpmapper from="^[^/]+/testdata/([^/]+)/dir/(.+)$" to="\1/\2"/>
                                 </unzip>
                             </target>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-install-plugin</artifactId>
-                <version>3.1.4</version>
-                <executions>
-                    <execution>
-                        <id>secretsifter</id>
-                        <goals><goal>install-file</goal></goals>
-                        <configuration>
-                            <file>${secretsifter.engine}</file>
-                            <groupId>org.cbomkit.thirdparty</groupId>
-                            <artifactId>secretsifter-engine</artifactId>
-                            <version>${secretsifter.version}</version>
-                            <packaging>jar</packaging>
                         </configuration>
                     </execution>
                 </executions>

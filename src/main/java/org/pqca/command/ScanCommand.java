@@ -8,6 +8,7 @@ import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.output.CbomWriter;
 import org.pqca.scan.ScanRequest;
+import org.pqca.scan.ScanRequest.Confidence;
 import org.pqca.scan.ScannerPlugin;
 
 import picocli.CommandLine;
@@ -22,6 +23,7 @@ import picocli.CommandLine.TypeConversionException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
 
@@ -37,16 +39,24 @@ public final class ScanCommand {
         }
         return scan.registerConverter(Version.class, ScanCommand::specVersion)
                 .registerConverter(Phase.class, ScanCommand::phase)
+                .registerConverter(Confidence.class, ScanCommand::confidence)
                 .setDefaultValueProvider(
-                        arg -> arg.type() == Version.class
-                                ? ScanRequest.DEFAULT_SPEC_VERSION.getVersionString()
-                                : null);
+                        arg -> {
+                            if (arg.type() == Version.class) {
+                                return ScanRequest.DEFAULT_SPEC_VERSION.getVersionString();
+                            }
+                            if (arg.type() == Confidence.class) {
+                                return Confidence.DEFAULT.name().toLowerCase(Locale.ROOT);
+                            }
+                            return null;
+                        });
     }
 
     @Command
     private static final class ScanTarget implements Callable<Integer> {
         @Nonnull private final ScannerPlugin plugin;
         @Nonnull private final LifecycleOption lifecycle = new LifecycleOption();
+        @Nonnull private final ConfidenceOption confidence = new ConfidenceOption();
 
         @Spec private CommandSpec spec;
 
@@ -89,6 +99,9 @@ public final class ScanCommand {
             if (plugin.acceptsPhase()) {
                 command.addMixin("lifecycle", lifecycle);
             }
+            if (plugin.reportsCredentials()) {
+                command.addMixin("confidence", confidence);
+            }
             return command;
         }
 
@@ -97,7 +110,12 @@ public final class ScanCommand {
             try {
                 ScanRequest request =
                         new ScanRequest(
-                                target, output, IgnorePatterns.of(ignore), specVersion, lifecycle.phase);
+                                target,
+                                output,
+                                IgnorePatterns.of(ignore),
+                                specVersion,
+                                lifecycle.phase,
+                                confidence.level);
                 CbomWriter.write(plugin.scan(request), request.output(), specVersion);
                 spec.commandLine().getErr().println("Wrote CBOM to " + request.output());
                 return CommandLine.ExitCode.OK;
@@ -118,6 +136,16 @@ public final class ScanCommand {
         @Nullable private Phase phase;
     }
 
+    private static final class ConfidenceOption {
+        @Option(
+                names = "--confidence",
+                paramLabel = "LEVEL",
+                description =
+                        "Report the credentials found in files that are rated at least LEVEL: "
+                                + "low, medium or high (default: ${DEFAULT-VALUE}).")
+        @Nonnull private Confidence level = Confidence.DEFAULT;
+    }
+
     @Nonnull
     private static Phase phase(@Nonnull String value) {
         try {
@@ -125,6 +153,16 @@ public final class ScanCommand {
         } catch (IllegalArgumentException invalid) {
             throw new TypeConversionException("Unknown CycloneDX lifecycle phase '" + value + "'");
         }
+    }
+
+    @Nonnull
+    private static Confidence confidence(@Nonnull String value) {
+        return switch (value) {
+            case "low" -> Confidence.LOW;
+            case "medium" -> Confidence.MEDIUM;
+            case "high" -> Confidence.HIGH;
+            default -> throw new TypeConversionException("Expected low, medium or high");
+        };
     }
 
     @Nonnull

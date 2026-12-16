@@ -316,14 +316,15 @@ class PackagedCliIT {
                 credentials.put(component.path("name").asText(), hits.stream().sorted().toList());
             }
         }
+        // Each credential is named after its Betterleaks rule. The decoded key is a key, not a
+        // private-key credential.
         assertEquals(
-                List.of("secrets/jwt/test_jwt.txt:1", "secrets/jwt/test_jwt.txt:2"),
-                credentials.get("credential@JSON Web Token (JWT)"));
-        assertEquals(
-                List.of("secrets/vendors/sendgrid.py:1"),
-                credentials.get("credential@SendGrid API Key"));
-        assertFalse(credentials.containsKey("credential@PEM Private Key"), credentials::toString);
-        assertFalse(credentials.containsKey("credential@Square Access Token"), credentials::toString);
+                Map.of(
+                        "credential@jwt",
+                        List.of("secrets/jwt/test_jwt.txt:1", "secrets/jwt/test_jwt.txt:2"),
+                        "credential@sendgrid-api-token",
+                        List.of("secrets/vendors/sendgrid.py:1")),
+                credentials);
 
         // The OpenSSL settings keep their section, and the configuration depends on its assets.
         JsonNode configuration =
@@ -632,6 +633,8 @@ class PackagedCliIT {
                 assertTrue(log(temp).contains("--spec-version"));
                 assertTrue(log(temp).contains("default: 1.7"));
                 assertEquals(args[1].equals("dir"), log(temp).contains("--phase"));
+                // Only the scanners that run the file detectors report credentials.
+                assertEquals(!args[1].equals("code"), log(temp).contains("--confidence"), () -> log(temp));
             }
         }
 
@@ -649,10 +652,60 @@ class PackagedCliIT {
                         temp, Map.of(), "scan", "dir", root.toString(), "--spec-version", "1.5",
                         "-o", "missing.json"));
         assertTrue(log(temp).contains("1.6 or 1.7"), () -> log(temp));
+        assertEquals(
+                2,
+                invoke(
+                        temp, Map.of(), "scan", "dir", root.toString(), "--confidence", "certain",
+                        "-o", "missing.json"));
+        assertTrue(log(temp).contains("low, medium or high"), () -> log(temp));
         assertEquals(2, invoke(temp, Map.of(), "scan", "dir", root.toString()));
         assertEquals(2, invoke(temp, Map.of(), "scan", "dir", "-o", "missing.json"));
         assertEquals(2, invoke(temp, Map.of(), "scan", "bad-command"));
         assertFalse(Files.exists(temp.resolve("missing.json")));
+    }
+
+    @Test
+    void confidenceSelectsWhichCredentialsAreReported() throws Exception {
+        // A hard-coded password in code is a low-confidence generic match; a JWT is high.
+        String jwt =
+                Files.readAllLines(FILE_FIXTURES.resolve("secrets/jwt/test_jwt.txt")).stream()
+                        .map(l -> l.replaceAll(".*?(eyJ[A-Za-z0-9._-]+).*", "$1"))
+                        .filter(l -> l.startsWith("eyJ"))
+                        .findFirst()
+                        .orElseThrow();
+        Path root = Files.createDirectories(temp.resolve("app"));
+        Files.writeString(
+                root.resolve("Login.java"),
+                "class Login {\n    String password = \"Wint3r-Sun-42\";\n}\n");
+        Files.writeString(root.resolve("token.env"), "TOKEN=" + jwt + "\n");
+
+        Map<String, List<String>> byLevel = new HashMap<>();
+        for (String level : List.of("low", "medium", "high")) {
+            var names = new ArrayList<String>();
+            for (JsonNode component :
+                    scan(temp, "dir", root.toString(), level + ".json", "--confidence", level)
+                            .path("components")) {
+                if (component
+                        .at("/cryptoProperties/relatedCryptoMaterialProperties/type")
+                        .asText()
+                        .equals("credential")) {
+                    names.add(component.path("name").asText());
+                }
+            }
+            byLevel.put(level, names.stream().sorted().toList());
+        }
+        assertEquals(
+                Map.of(
+                        "low", List.of("credential@generic-password", "credential@jwt"),
+                        "medium", List.of("credential@jwt"),
+                        "high", List.of("credential@jwt")),
+                byLevel);
+        // Medium is the default.
+        assertEquals(
+                1,
+                scan(temp, "dir", root.toString(), "default.json").path("components").findValues("name").stream()
+                        .filter(n -> n.asText().startsWith("credential@"))
+                        .count());
     }
 
     @Test

@@ -23,6 +23,14 @@ public interface ScannerPlugin {
         return false;
     }
 
+    /**
+     * Whether the scanner reports credentials found in files, so the caller can choose their
+     * lowest confidence with {@code --confidence}.
+     */
+    default boolean reportsCredentials() {
+        return false;
+    }
+
     /** Scan one target and return the report for the CLI to publish. */
     @Nonnull
     Bom scan(@Nonnull ScanRequest request) throws Exception;

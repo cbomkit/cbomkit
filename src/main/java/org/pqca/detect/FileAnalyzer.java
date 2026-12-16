@@ -16,6 +16,7 @@ import org.pqca.detect.keys.KeyMaterialDetector;
 import org.pqca.files.FileContent;
 import org.pqca.files.FileTree;
 import org.pqca.output.CbomWriter;
+import org.pqca.scan.ScanRequest.Confidence;
 
 import java.io.IOException;
 import java.util.List;
@@ -23,11 +24,6 @@ import java.util.Optional;
 
 /** Runs the file detectors over every file of a tree and collects one report. */
 public final class FileAnalyzer {
-    // Keys claim their blocks first, so credentials and settings never repeat them.
-    @Nonnull
-    private static final List<Detector> DETECTORS =
-            List.of(new KeyMaterialDetector(), new CredentialDetector(), new OpenSslConfigDetector());
-
     private FileAnalyzer() {}
 
     /**
@@ -37,6 +33,26 @@ public final class FileAnalyzer {
     public static Bom analyze(
             @Nonnull FileTree tree, @Nullable LifecycleChoice.Phase phase, @Nonnull Version specVersion)
             throws IOException {
+        return analyze(tree, phase, specVersion, Confidence.DEFAULT);
+    }
+
+    /**
+     * @param phase the lifecycle phase of the scanned files, or {@code null} if it is not known
+     * @param confidence the lowest confidence of the credentials to report
+     */
+    @Nonnull
+    public static Bom analyze(
+            @Nonnull FileTree tree,
+            @Nullable LifecycleChoice.Phase phase,
+            @Nonnull Version specVersion,
+            @Nonnull Confidence confidence)
+            throws IOException {
+        // Keys claim their blocks first, so credentials and settings never repeat them.
+        List<Detector> detectors =
+                List.of(
+                        new KeyMaterialDetector(),
+                        new CredentialDetector(confidence),
+                        new OpenSslConfigDetector());
         CBOMOptions.Builder options =
                 CBOMOptions.builder().specVersion(specVersion).tool(CbomWriter.TOOL);
         if (phase != null) {
@@ -49,7 +65,7 @@ public final class FileAnalyzer {
                     Optional<FileContent> content = FileContent.read(file);
                     if (content.isPresent()) {
                         Findings findings = new Findings();
-                        for (Detector detector : DETECTORS) {
+                        for (Detector detector : detectors) {
                             detector.detect(content.get(), findings);
                         }
                         output.add(findings.nodes());
