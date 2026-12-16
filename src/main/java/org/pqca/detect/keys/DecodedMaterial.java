@@ -3,6 +3,8 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
+
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
@@ -41,6 +43,15 @@ sealed interface DecodedMaterial {
             @Nullable SubjectPublicKeyInfo publicKey, @Nullable OpenSshCipher protection)
             implements DecodedMaterial {}
 
+    /** A primary key or subkey. Only the public part and packet metadata leave the decoder. */
+    record OpenPgpKey(
+            @Nonnull SubjectPublicKeyInfo info,
+            int algorithmTag,
+            int bits,
+            boolean secret,
+            @Nullable OpenPgpProtection protection)
+            implements DecodedMaterial {}
+
     /** How an envelope encrypts a private key, as its encoding names it. */
     sealed interface Protection {}
 
@@ -52,5 +63,9 @@ sealed interface DecodedMaterial {
 
     /** The OpenSSH cipher and KDF names, plus the unsigned bcrypt round count when available. */
     record OpenSshCipher(@Nonnull String cipher, @Nonnull String kdf, @Nullable Long rounds)
+            implements Protection {}
+
+    /** The usage octet, cipher and mode IDs, and optional string-to-key parameters of one packet. */
+    record OpenPgpProtection(int usage, int cipher, int aead, @Nullable Specifier s2k)
             implements Protection {}
 }

@@ -3,7 +3,10 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.mapper.mapper.openpgp.OpenPgpPublicKeyMapper;
+import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
+import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
@@ -29,7 +32,9 @@ import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPrivateKey;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPublicKey;
 import org.pqca.detect.keys.DecodedMaterial.EncryptedPrivateKey;
+import org.pqca.detect.keys.DecodedMaterial.OpenPgpKey;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshPrivateKey;
+import org.pqca.detect.keys.DecodedMaterial.Protection;
 import org.pqca.detect.mapping.AlgorithmIdentifiers;
 
 import java.io.IOException;
@@ -43,6 +48,8 @@ import javax.security.auth.x500.X500Principal;
 
 /** Maps decoded keys and certificates to the shared mapper's key and certificate nodes. */
 final class MaterialMapper {
+    @Nonnull private static final OpenPgpPublicKeyMapper OPENPGP = new OpenPgpPublicKeyMapper();
+
     // RFC 2253 would print these common attributes as encoded values.
     @Nonnull
     private static final Map<String, String> DN_KEYWORDS =
@@ -74,6 +81,7 @@ final class MaterialMapper {
                                             .orElse(null),
                             ProtectionMapper.securedBy(key.protection(), location));
             case OpenSshPrivateKey key -> openSshPrivateKey(key, location);
+            case OpenPgpKey key -> openPgpKey(key, location);
         };
     }
 
@@ -147,14 +155,32 @@ final class MaterialMapper {
     }
 
     @Nonnull
+    private static Key openPgpKey(@Nonnull OpenPgpKey packet, @Nonnull DetectionLocation location)
+            throws IOException {
+        @Nullable
+        IAlgorithm algorithm =
+                AlgorithmIdentifiers.keyAlgorithm(packet.info().getAlgorithm(), location).orElse(null);
+        if (algorithm instanceof Algorithm decoded) {
+            algorithm = OPENPGP.resolve(packet.algorithmTag(), decoded);
+        }
+        Key key;
+        if (packet.secret()) {
+            key = new PrivateKey(location, "OpenPGP", algorithm, securedBy(packet.protection(), location));
+        } else {
+            key = new PublicKey(
+                    location, "DER", algorithm, packet.info().getEncoded(ASN1Encoding.DER));
+        }
+        if (packet.bits() > 0) {
+            key.put(new KeyLength(packet.bits(), location));
+        }
+        return key;
+    }
+
+    @Nonnull
     private static PrivateKey openSshPrivateKey(
             @Nonnull OpenSshPrivateKey key, @Nonnull DetectionLocation location) {
         // The container's cipher protects the key, whose algorithm its public half names.
-        @Nullable
-        SecuredBy securedBy =
-                key.protection() == null
-                        ? null
-                        : ProtectionMapper.securedBy(key.protection(), location);
+        @Nullable SecuredBy securedBy = securedBy(key.protection(), location);
         SubjectPublicKeyInfo info = key.publicKey();
         if (info == null) {
             return new PrivateKey(location, "OpenSSH", null, securedBy);
@@ -167,6 +193,12 @@ final class MaterialMapper {
                         AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
                         securedBy);
         return withKeyLength(privateKey, id, () -> rsaModulus(info), location);
+    }
+
+    @Nullable
+    private static SecuredBy securedBy(
+            @Nullable Protection protection, @Nonnull DetectionLocation location) {
+        return protection == null ? null : ProtectionMapper.securedBy(protection, location);
     }
 
     @FunctionalInterface

@@ -72,7 +72,7 @@
             <artifactId>oras-java-sdk</artifactId>
             <version>0.10.0</version>
         </dependency>
-        <!-- Keep the provider used by ORAS and the source scanner aligned with PKIX. -->
+        <!-- Keep the provider used by ORAS and the source scanner aligned with PKIX and OpenPGP. -->
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
@@ -81,6 +81,11 @@
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcpkix-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpg-jdk18on</artifactId>
             <version>${bouncycastle.version}</version>
         </dependency>
         <!-- Betterleaks' regexes are RE2; RE2J matches them as Go does, in linear time. -->

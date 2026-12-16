@@ -3,6 +3,7 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.mapper.mapper.openpgp.OpenPgpCipherMapper;
 import com.ibm.mapper.mapper.openssh.OpenSshCipherMapper;
 import com.ibm.mapper.mapper.openssl.OpenSslCipherMapper;
 import com.ibm.mapper.mapper.pkcs.Pkcs8PbeMapper;
@@ -25,6 +26,7 @@ import org.bouncycastle.asn1.pkcs.PBES2Parameters;
 import org.bouncycastle.asn1.pkcs.PBKDF2Params;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.pqca.detect.keys.DecodedMaterial.OpenPgpProtection;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshCipher;
 import org.pqca.detect.keys.DecodedMaterial.PemCipher;
 import org.pqca.detect.keys.DecodedMaterial.Pkcs8Scheme;
@@ -39,6 +41,7 @@ final class ProtectionMapper {
     @Nonnull private static final Pkcs8PbeMapper PKCS8 = new Pkcs8PbeMapper();
     @Nonnull private static final OpenSslCipherMapper OPENSSL = new OpenSslCipherMapper();
     @Nonnull private static final OpenSshCipherMapper OPENSSH = new OpenSshCipherMapper();
+    @Nonnull private static final OpenPgpCipherMapper OPENPGP = new OpenPgpCipherMapper();
 
     private ProtectionMapper() {}
 
@@ -57,6 +60,12 @@ final class ProtectionMapper {
                 yield new SecuredBy(cipher);
             }
             case OpenSshCipher ssh -> openSsh(ssh, location);
+            case OpenPgpProtection pgp -> {
+                String name = "OpenPGP-cipher-" + pgp.cipher();
+                yield OPENPGP.parseProtection(
+                                pgp.usage(), pgp.cipher(), pgp.aead(), pgp.s2k(), location)
+                        .orElseGet(() -> new SecuredBy(unknown(name, location)));
+            }
         };
     }
 

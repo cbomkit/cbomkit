@@ -13,13 +13,13 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Locates PEM blocks, OpenSSH public-key lines and whole-file DER structures. */
+/** Locates armored blocks, OpenSSH public-key lines and whole-file binary key material. */
 final class EncodedObjects {
-    // Key and certificate labels, and the PKCS7 and CMS labels of a certificate bundle.
     @Nonnull
-    private static final Pattern PEM_START =
+    private static final Pattern BLOCK_START =
             Pattern.compile(
-                    "-----BEGIN ((?:[A-Z0-9 ]+ )?(?:KEY|CERTIFICATE)|PKCS7|CMS)-----[ \\t]*");
+                    "-----BEGIN ((?:[A-Z0-9 ]+ )?(?:KEY|CERTIFICATE)|PKCS7|CMS"
+                            + "|PGP (?:PRIVATE|PUBLIC) KEY BLOCK)-----[ \\t]*");
 
     @Nonnull
     private static final Pattern SSH_PUBLIC =
@@ -27,16 +27,25 @@ final class EncodedObjects {
 
     private EncodedObjects() {}
 
-    /** The file itself, if its bytes are exactly one DER structure. Text files can qualify too. */
+    /** A candidate binary file. The decoder validates the entire structure before claiming it. */
     @Nonnull
-    static Optional<EncodedObject> wholeFileDer(@Nonnull FileContent file) {
+    static Optional<EncodedObject> wholeFile(@Nonnull FileContent file) {
         byte[] bytes = file.bytes();
+        // Both OpenPGP packet header formats set the high bit of the first octet.
+        if (bytes.length > 0 && bytes[0] < 0) {
+            return Optional.of(new EncodedObject(Encoding.OPENPGP, "", bytes, file.location(), 0));
+        }
         return spansWholeFile(bytes)
                 ? Optional.of(new EncodedObject(Encoding.DER, "", bytes, file.location(), 0))
                 : Optional.empty();
     }
 
-    /** The PEM blocks and OpenSSH public-key lines of a text file, in file order. */
+    @Nonnull
+    private static Encoding encoding(@Nonnull String label) {
+        return label.endsWith(" KEY BLOCK") ? Encoding.OPENPGP : Encoding.PEM;
+    }
+
+    /** The armored blocks and OpenSSH public-key lines of a text file, in file order. */
     @Nonnull
     static List<EncodedObject> inText(@Nonnull FileContent file) {
         List<EncodedObject> objects = new ArrayList<>();
@@ -63,13 +72,13 @@ final class EncodedObjects {
             }
 
             // A new header recovers from an unterminated block earlier in the file.
-            Matcher header = PEM_START.matcher(text);
+            Matcher header = BLOCK_START.matcher(text);
             if (header.matches()) {
                 label = header.group(1);
                 begin = line;
                 block.setLength(0);
             } else if (text.contains("-----BEGIN ") && text.contains("\\n")) {
-                addEscapedPem(objects, file, line, text);
+                addEscapedBlocks(objects, file, line, text);
                 label = null;
                 continue;
             }
@@ -80,7 +89,7 @@ final class EncodedObjects {
             if (text.stripTrailing().equals("-----END " + label + "-----")) {
                 objects.add(
                         new EncodedObject(
-                                Encoding.PEM,
+                                encoding(label),
                                 label,
                                 block.toString().getBytes(StandardCharsets.UTF_8),
                                 file.location(begin),
@@ -92,12 +101,12 @@ final class EncodedObjects {
     }
 
     /** Unescape line breaks only inside a complete block, keeping its source coordinates. */
-    private static void addEscapedPem(
+    private static void addEscapedBlocks(
             @Nonnull List<EncodedObject> objects,
             @Nonnull FileContent file,
             int line,
             @Nonnull String text) {
-        Matcher header = PEM_START.matcher(text);
+        Matcher header = BLOCK_START.matcher(text);
         while (header.find()) {
             if (!text.startsWith("\\n", header.end()) && !text.startsWith("\\r\\n", header.end())) {
                 continue;
@@ -109,15 +118,15 @@ final class EncodedObjects {
             if (end < 0 || !text.startsWith("\\n", end - 2) || !text.startsWith(footer, end)) {
                 continue;
             }
-            String pem =
+            String block =
                     text.substring(header.start(), end + footer.length())
                             .replace("\\r\\n", "\n")
                             .replace("\\n", "\n");
             objects.add(
                     new EncodedObject(
-                            Encoding.PEM,
+                            encoding(label),
                             label,
-                            pem.getBytes(StandardCharsets.UTF_8),
+                            block.getBytes(StandardCharsets.UTF_8),
                             file.location(line, header.start()),
                             line));
         }

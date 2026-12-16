@@ -10,11 +10,21 @@ import jakarta.annotation.Nonnull;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
+import org.bouncycastle.bcpg.PublicKeyPacket;
+import org.bouncycastle.bcpg.PublicSubkeyPacket;
+import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.crypto.agreement.DHStandardGroups;
 import org.bouncycastle.jcajce.spec.DHDomainParameterSpec;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.openpgp.api.OpenPGPKeyGenerator;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPKeyGenerator;
+import org.bouncycastle.openpgp.operator.PBESecretKeyEncryptorFactory;
+import org.bouncycastle.openpgp.operator.PGPKeyPairGenerator;
+import org.bouncycastle.openpgp.operator.bc.BcCFBSecretKeyEncryptorFactory;
 import org.bouncycastle.openssl.PKCS8Generator;
 import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
 import org.bouncycastle.openssl.jcajce.JcaPKCS8Generator;
@@ -23,6 +33,7 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.bouncycastle.pkcs.jcajce.JcePKCSPBEOutputEncryptorBuilder;
 import org.bouncycastle.util.io.pem.PemWriter;
 import org.cyclonedx.Version;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -35,8 +46,10 @@ import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
+import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,6 +58,154 @@ import javax.crypto.spec.DHParameterSpec;
 
 class KeyAlgorithmsIT {
     @Nonnull @TempDir Path temp;
+
+    @Test
+    void armoredOpenPgpBlocksReportBothRsaKeysWithoutCredentials() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("keys"));
+        var ring =
+                new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_4)
+                        .withPrimaryKey(g -> g.generateRsaKeyPair(4096))
+                        .addEncryptionSubkey(g -> g.generateRsaKeyPair(4096))
+                        .build();
+        String secret = ring.toAsciiArmoredString();
+        long publicLine = secret.lines().count() + 1;
+        Files.writeString(
+                root.resolve("export.asc"), secret + ring.toCertificate().toAsciiArmoredString());
+        for (Version version : List.of(Version.VERSION_16, Version.VERSION_17)) {
+            JsonNode report = scanCheckout("dir", root, version);
+            var components = byReference(report);
+            JsonNode rsa = algorithm(components, "RSA-4096", "pke");
+            var publicValues = new HashSet<String>();
+            // Two private keys, two public keys and one algorithm, no credential.
+            assertEquals(5, components.size());
+            for (JsonNode key : components.values()) {
+                if (key.equals(rsa)) {
+                    continue;
+                }
+                JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
+                assertEquals(4096, material.path("size").asInt());
+                assertEquals(rsa.get("bom-ref"), material.get("algorithmRef"));
+                assertEquals(List.of(rsa.get("bom-ref").asText()), dependsOn(report, key));
+                assertFalse(material.has("securedBy"));
+                assertEquals("export.asc", location(key));
+                int line = key.at("/evidence/occurrences/0/line").asInt();
+                if ("private-key".equals(material.path("type").asText())) {
+                    assertEquals(1, line);
+                    assertEquals("OpenPGP", material.path("format").asText());
+                    assertFalse(material.has("value"));
+                } else {
+                    assertEquals("public-key", material.path("type").asText());
+                    assertEquals(publicLine, line);
+                    assertEquals("DER", material.path("format").asText());
+                    String value = material.path("value").asText();
+                    var info = SubjectPublicKeyInfo.getInstance(Base64.getDecoder().decode(value));
+                    assertEquals(
+                            PKCSObjectIdentifiers.rsaEncryption, info.getAlgorithm().getAlgorithm());
+                    assertTrue(publicValues.add(value));
+                }
+            }
+            assertEquals(2, publicValues.size());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
+    void openPgpPrimaryAndSubkeyShareACipherButKeepTheirOwnS2kCosts(Version version)
+            throws Exception {
+        Path root = Files.createDirectory(temp.resolve("keys"));
+        Files.write(root.resolve("ring"), openPgpRingWithDifferentCosts());
+        JsonNode report = scanCheckout("dir", root, version);
+        var components = byReference(report);
+        JsonNode ed = algorithm(components, "Ed25519", "signature");
+        JsonNode x = algorithm(components, "x25519", "key-agree");
+        assertEquals("Edwards25519", ed.at("/cryptoProperties/algorithmProperties/curve").asText());
+        assertEquals("Curve25519", x.at("/cryptoProperties/algorithmProperties/curve").asText());
+        var counts = Map.of(
+                ed.get("bom-ref").asText(), "65536-octets",
+                x.get("bom-ref").asText(), "131072-octets");
+        JsonNode aes = algorithm(components, "AES-128-CFB", "block-cipher");
+        String digest = algorithm(components, "SHA-256", "hash").get("bom-ref").asText();
+        Set<String> algorithms = new HashSet<>();
+        for (JsonNode key : components.values()) {
+            JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if (!material.isObject()) {
+                continue;
+            }
+            assertEquals("private-key", material.path("type").asText());
+            assertEquals(256, material.path("size").asInt());
+            assertFalse(material.has("value"));
+            assertEquals("ring", location(key));
+            assertFalse(key.at("/evidence/occurrences/0").has("line"));
+            String ref = material.path("algorithmRef").asText();
+            assertTrue(algorithms.add(ref));
+            String count = counts.get(ref);
+            assertNotNull(count, ref);
+            JsonNode kdf =
+                    algorithm(components, "OpenPGP-S2K-Iterated-Salted-SHA-256-" + count, "kdf");
+            assertOpenPgpProtection(report, key, aes, kdf, count);
+            assertEquals(List.of(digest), dependsOn(report, kdf));
+        }
+        assertEquals(counts.keySet(), algorithms);
+    }
+
+    private static byte[] openPgpRingWithDifferentCosts() throws Exception {
+        var bc = new BcOpenPGPImplementation();
+        // The encoded counts 0x60 and 0x70 expand to 65,536 and 131,072 octets respectively.
+        PBESecretKeyEncryptorFactory protect =
+                (passphrase, key) ->
+                        new BcCFBSecretKeyEncryptorFactory(
+                                        SymmetricKeyAlgorithmTags.AES_128,
+                                        key instanceof PublicSubkeyPacket ? 0x70 : 0x60)
+                                .build(passphrase, key);
+        return new OpenPGPKeyGenerator(
+                        bc,
+                        PublicKeyPacket.VERSION_6,
+                        bc.pgpKeyPairGeneratorProvider(),
+                        bc.pgpDigestCalculatorProvider(),
+                        protect,
+                        bc.keyFingerPrintCalculator(),
+                        new Date())
+                .withPrimaryKey(PGPKeyPairGenerator::generateEd25519KeyPair)
+                .addEncryptionSubkey(PGPKeyPairGenerator::generateX25519KeyPair)
+                .build("test".toCharArray())
+                .getEncoded();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
+    void openPgpAeadKeyReportsArgon2idWithMemoryPassesAndLanes(Version version) throws Exception {
+        Path root = Files.createDirectory(temp.resolve("keys"));
+        var ring =
+                new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_6)
+                        .withPrimaryKey(PGPKeyPairGenerator::generateEd25519KeyPair)
+                        .build("test".toCharArray());
+        Files.writeString(root.resolve("protected.asc"), ring.toAsciiArmoredString());
+        JsonNode report = scanCheckout("dir", root, version);
+        var components = byReference(report);
+        JsonNode key = privateKey(components, "protected.asc");
+        JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
+        JsonNode ed = algorithm(components, "Ed25519", "signature");
+        JsonNode aes = algorithm(components, "AES-256-OCB", "block-cipher");
+        JsonNode kdf = algorithm(components, "Argon2id-65536-3-4", "kdf");
+        assertEquals(ed.get("bom-ref"), material.get("algorithmRef"));
+        assertOpenPgpProtection(report, key, aes, kdf, "id");
+    }
+
+    private static void assertOpenPgpProtection(
+            JsonNode report, JsonNode key, JsonNode cipher, JsonNode kdf, String parameterSet) {
+        JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
+        assertEquals(cipher.get("bom-ref"), material.at("/securedBy/algorithmRef"));
+        assertEquals(
+                parameterSet,
+                kdf.at("/cryptoProperties/algorithmProperties/parameterSetIdentifier").asText());
+        assertEquals(
+                Set.of(
+                        material.get("algorithmRef").asText(),
+                        cipher.get("bom-ref").asText(),
+                        kdf.get("bom-ref").asText()),
+                Set.copyOf(dependsOn(report, key)));
+        assertTrue(dependsOn(report, cipher).isEmpty());
+    }
 
     @ParameterizedTest
     @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
