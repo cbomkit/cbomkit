@@ -1,0 +1,402 @@
+/*
+ * CBOMkit CLI
+ * Copyright (C) 2026 PQCA
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.pqca.detect.keys;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.ibm.mapper.model.Algorithm;
+import com.ibm.mapper.model.Certificate;
+import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.Oid;
+import com.ibm.mapper.model.PrivateKey;
+import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.model.PublicKeyEncryption;
+
+import org.bouncycastle.asn1.ASN1Integer;
+import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.oiw.OIWObjectIdentifiers;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
+import org.bouncycastle.bcpg.ArmoredOutputStream;
+import org.bouncycastle.bcpg.PublicKeyAlgorithmTags;
+import org.bouncycastle.bcpg.PublicKeyPacket;
+import org.bouncycastle.crypto.agreement.DHStandardGroups;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPKeyGenerator;
+import org.bouncycastle.openpgp.operator.PGPKeyPairGenerator;
+import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
+import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyPair;
+import org.bouncycastle.util.Arrays;
+import org.junit.jupiter.api.Test;
+import org.pqca.detect.Findings;
+import org.pqca.files.FileContent;
+import org.pqca.fixture.Pkcs7Bundles;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.spec.ECGenParameterSpec;
+import java.util.Base64;
+import java.util.Date;
+import java.util.HexFormat;
+import java.util.List;
+
+import javax.crypto.spec.DHParameterSpec;
+
+class KeyMaterialDetectorTest {
+    private static final byte[] EC_PUBLIC_KEY = ecPublicKey();
+
+    private static byte[] ecPublicKey() {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+            generator.initialize(new ECGenParameterSpec("secp256r1"));
+            return generator.generateKeyPair().getPublic().getEncoded();
+        } catch (Exception error) {
+            throw new AssertionError(error);
+        }
+    }
+
+    private static String pem(String label, byte[] der) {
+        return "-----BEGIN " + label + "-----\n"
+                + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII)).encodeToString(der)
+                + "\n-----END " + label + "-----\n";
+    }
+
+    private static Findings detect(FileContent file) {
+        Findings findings = new Findings();
+        new KeyMaterialDetector().detect(file, findings);
+        return findings;
+    }
+
+    @Test
+    void pemBlocksAreLocatedAtTheirHeaderAndClaimTheirLines() {
+        String text = "intro\n\n" + pem("PUBLIC KEY", EC_PUBLIC_KEY) + "after\n";
+        Findings findings = detect(FileContent.ofText("keys/a.pem", text));
+        PublicKey key = (PublicKey) findings.nodes().getFirst();
+        assertEquals(3, key.getDetectionContext().lineNumber());
+        assertEquals("DER", key.getKeyFormat().orElseThrow());
+        assertArrayEquals(EC_PUBLIC_KEY, key.getPublicKeyContent().orElseThrow());
+        int last = text.lines().toList().indexOf("-----END PUBLIC KEY-----") + 1;
+        assertFalse(findings.claimed(2));
+        assertTrue(findings.claimed(3));
+        assertTrue(findings.claimed(last));
+        assertFalse(findings.claimed(last + 1));
+    }
+
+    @Test
+    void escapedBlocksShareOnePhysicalLineAndKeepTheirHeaderOffsets() {
+        String escaped = pem("PUBLIC KEY", EC_PUBLIC_KEY).replace("\n", "\\n");
+        String line = "keys = [\"" + escaped + "\", \"" + escaped + "\"]";
+        Findings findings = detect(FileContent.ofText("config.py", "# keys\n" + line + "\nafter\n"));
+        assertEquals(2, findings.nodes().size());
+        var first = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        var second = assertInstanceOf(PublicKey.class, findings.nodes().getLast());
+        assertEquals(2, first.getDetectionContext().lineNumber());
+        assertEquals(line.indexOf(escaped), first.getDetectionContext().offSet());
+        assertEquals(line.lastIndexOf(escaped), second.getDetectionContext().offSet());
+        assertFalse(findings.claimed(1));
+        assertTrue(findings.claimed(2));
+        assertFalse(findings.claimed(3));
+    }
+
+    @Test
+    void incompleteAndInvalidLiteralsDoNotClaimLinesOrHideLaterKeys() {
+        String header = "-----BEGIN PUBLIC KEY-----\\n";
+        String invalid = header + "AAAA\\n-----END PUBLIC KEY-----";
+        String escaped = pem("PUBLIC KEY", EC_PUBLIC_KEY).replace("\n", "\\n");
+        String mismatched = escaped.replace("END PUBLIC KEY", "END PRIVATE KEY");
+        String text = """
+                String header = "%s";
+                String invalid = "%s";
+                String mismatched = "%s";
+                String[] keys = {"%s", "%s"};
+                """.formatted(header, invalid, mismatched, header, escaped);
+        Findings findings = detect(FileContent.ofText("Keys.java", text));
+        assertEquals(1, findings.nodes().size());
+        assertFalse(findings.claimed(1));
+        assertFalse(findings.claimed(2));
+        assertFalse(findings.claimed(3));
+        assertTrue(findings.claimed(4));
+    }
+
+    @Test
+    void wholeFileDerHasPathOnlyEvidenceAndTheSameValueAsPem() {
+        Findings der = detect(FileContent.ofBytes("keys/a.der", EC_PUBLIC_KEY));
+        PublicKey key = (PublicKey) der.nodes().getFirst();
+        assertNull(key.getDetectionContext().lineNumber());
+        assertArrayEquals(EC_PUBLIC_KEY, key.getPublicKeyContent().orElseThrow());
+        assertTrue(der.claimed(1));
+    }
+
+    @Test
+    void dsaKeysWithInheritedOrMalformedParametersKeepTheirAlgorithmWithoutASize() throws Exception {
+        // A DSA certificate may inherit p, q and g. The public value y never gives the key size.
+        for (AlgorithmIdentifier id :
+                List.of(
+                        new AlgorithmIdentifier(X9ObjectIdentifiers.id_dsa),
+                        new AlgorithmIdentifier(X9ObjectIdentifiers.id_dsa, new DERSequence()))) {
+            byte[] der = new SubjectPublicKeyInfo(id, new ASN1Integer(17)).getEncoded();
+            PublicKey key = (PublicKey) detect(FileContent.ofBytes("dsa.pub", der)).nodes().getFirst();
+            assertEquals("DSA", key.getName());
+            assertTrue(key.hasChildOfType(KeyLength.class).isEmpty());
+        }
+    }
+
+    @Test
+    void truncatedAndUnterminatedBlocksAreSkipped() {
+        String broken = "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n";
+        String open = "-----BEGIN PUBLIC KEY-----\n" + Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);
+        assertEquals(List.of(), detect(FileContent.ofText("a.pem", broken)).nodes());
+        assertEquals(List.of(), detect(FileContent.ofText("b.pem", open)).nodes());
+        assertFalse(detect(FileContent.ofText("a.pem", broken)).claimed(1));
+    }
+
+    @Test
+    void aNewHeaderRecoversFromAnUnterminatedBlock() {
+        String text = "-----BEGIN PUBLIC KEY-----\nAAAA\n" + pem("PUBLIC KEY", EC_PUBLIC_KEY);
+        List<INode> nodes = detect(FileContent.ofText("a.pem", text)).nodes();
+        assertEquals(1, nodes.size());
+        assertEquals(3, ((PublicKey) nodes.getFirst()).getDetectionContext().lineNumber());
+    }
+
+    @Test
+    void encryptedKeysKeepTheirFormatAndProtectionWithoutAnAlgorithm() throws Exception {
+        byte[] encrypted = resource("encrypted-key.der");
+        PrivateKey pem =
+                (PrivateKey)
+                        detect(FileContent.ofText("k.pem", pem("ENCRYPTED PRIVATE KEY", encrypted)))
+                                .nodes()
+                                .getFirst();
+        PrivateKey der = (PrivateKey) detect(FileContent.ofBytes("k.der", encrypted)).nodes().getFirst();
+        assertEquals("PEM", pem.getKeyFormat().orElseThrow());
+        assertEquals("DER", der.getKeyFormat().orElseThrow());
+        for (PrivateKey key : List.of(pem, der)) {
+            // The envelope's scheme protects the key and is never taken as its algorithm.
+            assertTrue(key.getChildren().values().stream().noneMatch(Algorithm.class::isInstance));
+            assertEquals(
+                    "PBES2-AES-256-CBC",
+                    key.getSecuredBy().orElseThrow().getAlgorithm().orElseThrow().asString());
+        }
+    }
+
+    @Test
+    void sshPublicKeyLinesAreKeys() {
+        String line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdamAGCsQq31Uv+08lkBzoO4XLz2qYjJa8CGmj3B1Ea user@host";
+        Findings findings = detect(FileContent.ofText("id_ed25519.pub", "# comment\n" + line + "\n"));
+        PublicKey key = (PublicKey) findings.nodes().getFirst();
+        assertEquals(2, key.getDetectionContext().lineNumber());
+        assertEquals("Ed25519", key.getName());
+        assertTrue(findings.claimed(2));
+    }
+
+    @Test
+    void openPgpPublicRingsPreserveEcRolesAndLegacyCurve25519Encodings() throws Exception {
+        var generator = new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_4);
+        var ec =
+                generator.withPrimaryKey(PGPKeyPairGenerator::generateNistP256ECDSAKeyPair)
+                        .addEncryptionSubkey(PGPKeyPairGenerator::generateNistP256ECDHKeyPair)
+                        .addEncryptionSubkey(PGPKeyPairGenerator::generateNistP384ECDHKeyPair)
+                        .build()
+                        .toCertificate();
+        var legacy =
+                generator.withPrimaryKey(PGPKeyPairGenerator::generateLegacyEd25519KeyPair)
+                        .addEncryptionSubkey(PGPKeyPairGenerator::generateLegacyX25519KeyPair)
+                        .build()
+                        .toCertificate();
+        byte[] rings = Arrays.concatenate(ec.getEncoded(), legacy.getEncoded());
+        Findings findings = detect(FileContent.ofBytes("keyring", rings));
+        assertTrue(findings.claimed(1));
+        assertEquals(5, findings.nodes().size());
+        assertPgpPublicKey(findings.nodes().get(0), "ECDSA-secp256r1", 256);
+        assertPgpPublicKey(findings.nodes().get(1), "ECDH-secp256r1", 256);
+        assertPgpPublicKey(findings.nodes().get(2), "ECDH-secp384r1", 384);
+        assertPgpPublicKey(findings.nodes().get(3), "Ed25519", 256);
+        assertPgpPublicKey(findings.nodes().get(4), "x25519", 256);
+    }
+
+    @Test
+    void openPgpDsaAndElGamalKeysReportTheirModulusSizes() throws Exception {
+        var provider = new BouncyCastleProvider();
+        var dsa = KeyPairGenerator.getInstance("DSA", provider);
+        dsa.initialize(1024);
+        var elGamal = KeyPairGenerator.getInstance("ElGamal", provider);
+        var group = DHStandardGroups.rfc7919_ffdhe2048;
+        elGamal.initialize(new DHParameterSpec(group.getP(), group.getG()));
+        var primary =
+                new JcaPGPKeyPair(
+                        PublicKeyPacket.VERSION_4,
+                        PublicKeyAlgorithmTags.DSA,
+                        dsa.generateKeyPair(),
+                        new Date());
+        var subkey =
+                new JcaPGPKeyPair(
+                                PublicKeyPacket.VERSION_4,
+                                PublicKeyAlgorithmTags.ELGAMAL_ENCRYPT,
+                                elGamal.generateKeyPair(),
+                                new Date())
+                        .asSubkey(new BcKeyFingerprintCalculator());
+        var ring = new PGPPublicKeyRing(List.of(primary.getPublicKey(), subkey.getPublicKey()));
+        Findings findings = detect(FileContent.ofBytes("pubring.gpg", ring.getEncoded()));
+        assertEquals(2, findings.nodes().size());
+        assertPgpPublicKey(findings.nodes().getFirst(), "DSA", 1024);
+        var algorithm = assertPgpPublicKey(findings.nodes().getLast(), "ElGamal", 2048);
+        assertEquals(PublicKeyEncryption.class, algorithm.getKind());
+        assertEquals(
+                OIWObjectIdentifiers.elGamalAlgorithm.getId(),
+                algorithm.hasChildOfType(Oid.class).orElseThrow().asString());
+    }
+
+    private static INode assertPgpPublicKey(INode node, String name, int bits) {
+        PublicKey key = assertInstanceOf(PublicKey.class, node);
+        assertEquals(Integer.toString(bits), key.getChildren().get(KeyLength.class).asString());
+        var algorithm =
+                key.getChildren().values().stream()
+                        .filter(Algorithm.class::isInstance)
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(name, algorithm.asString());
+        assertNull(key.getDetectionContext().lineNumber());
+        return algorithm;
+    }
+
+    @Test
+    void onlyDecodedOpenPgpBlocksClaimTheirLines() throws Exception {
+        var key =
+                new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_6)
+                        .withPrimaryKey(PGPKeyPairGenerator::generateEd25519KeyPair)
+                        .build();
+        byte[] truncated = Arrays.copyOf(key.getEncoded(), 12);
+        assertFalse(detect(FileContent.ofBytes("bad.gpg", truncated)).claimed(1));
+
+        var bytes = new ByteArrayOutputStream();
+        try (var armor = ArmoredOutputStream.builder().build(bytes)) {
+            armor.write(truncated);
+        }
+        String broken = bytes.toString(StandardCharsets.US_ASCII);
+        String block = key.toAsciiArmoredString();
+        Findings findings = detect(FileContent.ofText("keys.asc", broken + block + "after\n"));
+        assertEquals(1, findings.nodes().size());
+        var secret = assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
+        assertTrue(secret.getSecuredBy().isEmpty());
+        int first = (int) broken.lines().count() + 1;
+        int last = (int) (broken + block).lines().count();
+        assertFalse(findings.claimed(1));
+        assertEquals(first, secret.getDetectionContext().lineNumber());
+        assertTrue(findings.claimed(first));
+        assertTrue(findings.claimed(last));
+        assertFalse(findings.claimed(last + 1));
+    }
+
+    @Test
+    void unrelatedDerIsIgnored() {
+        // DigestInfo pairs an identifier with an octet string, like an encrypted key.
+        byte[] digestInfo = Base64.getDecoder().decode("MCEwCQYFKw4DAhoFAAQUEfatjsUqKYSrqv18O1FlA3hcIHI=");
+        assertEquals(List.of(), detect(FileContent.ofBytes("sig.bin", digestInfo)).nodes());
+        assertFalse(detect(FileContent.ofBytes("sig.bin", digestInfo)).claimed(1));
+        assertEquals(List.of(), detect(FileContent.ofBytes("x", new byte[] {0x30, 0x00})).nodes());
+    }
+
+    @Test
+    void certificatesAreMappedWithBothRelationships() throws Exception {
+        String text = new String(resource("ec-certificate.pem"), StandardCharsets.US_ASCII);
+        Certificate certificate =
+                (Certificate) detect(FileContent.ofText("c.pem", text)).nodes().getFirst();
+        assertEquals("PEM", certificate.getCertificateFormat().orElseThrow());
+        // RFC 2253 reverses the certificate's attribute order.
+        assertEquals("O=Example,CN=cbomkit test", certificate.getSubjectName().orElseThrow());
+        assertTrue(certificate.getSubjectPublicKey().isPresent());
+        assertEquals(
+                "1.2.840.10045.4.3.2",
+                certificate
+                        .getSignatureAlgorithm()
+                        .orElseThrow()
+                        .getChildren()
+                        .get(Oid.class)
+                        .asString());
+    }
+
+    @Test
+    void pkcs7BundlesReportEachCertificateAtTheBundle() throws Exception {
+        List<org.bouncycastle.asn1.x509.Certificate> chain =
+                List.of(
+                        Pkcs7Bundles.certificate("ca").toASN1Structure(),
+                        Pkcs7Bundles.certificate("leaf").toASN1Structure());
+        byte[] der = Pkcs7Bundles.der(chain);
+
+        // A binary bundle has path-only evidence for every certificate, and claims the file.
+        Findings binary = detect(FileContent.ofBytes("certs/chain.p7b", der));
+        assertEquals(2, binary.nodes().size());
+        for (INode node : binary.nodes()) {
+            Certificate certificate = (Certificate) node;
+            assertNull(certificate.getDetectionContext().lineNumber());
+            assertEquals("DER", certificate.getCertificateFormat().orElseThrow());
+            assertTrue(certificate.getSubjectPublicKey().isPresent());
+            assertTrue(certificate.getSignatureAlgorithm().isPresent());
+        }
+        assertTrue(binary.claimed(1));
+
+        // A PEM bundle is located at its opening line and claims every line of the block.
+        String text = "# chain\n" + Pkcs7Bundles.pem("PKCS7", der) + "after\n";
+        Findings pem = detect(FileContent.ofText("certs/chain.p7b", text));
+        assertEquals(2, pem.nodes().size());
+        int last = text.lines().toList().indexOf("-----END PKCS7-----") + 1;
+        for (INode node : pem.nodes()) {
+            assertEquals(2, ((Certificate) node).getDetectionContext().lineNumber());
+            assertEquals("PEM", ((Certificate) node).getCertificateFormat().orElseThrow());
+        }
+        assertFalse(pem.claimed(1));
+        assertTrue(pem.claimed(last));
+        assertFalse(pem.claimed(last + 1));
+
+        // Both encodings identify the same certificates.
+        assertEquals(identities(binary), identities(pem));
+    }
+
+    private static List<String> identities(Findings findings) {
+        return findings.nodes().stream()
+                .map(node -> ((Certificate) node).getIdentity().orElseThrow())
+                .sorted()
+                .toList();
+    }
+
+    @Test
+    void pemAndDerCopiesOfACertificateShareItsFingerprint() throws Exception {
+        String text = new String(resource("ec-certificate.pem"), StandardCharsets.US_ASCII);
+        Certificate pem = (Certificate) detect(FileContent.ofText("a.pem", text)).nodes().getFirst();
+        byte[] der = Base64.getMimeDecoder().decode(text.replaceAll("-----[A-Z ]+-----", ""));
+        Certificate binary =
+                (Certificate) detect(FileContent.ofBytes("b.der", der)).nodes().getFirst();
+
+        String fingerprint =
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(der));
+        assertEquals(fingerprint, pem.getIdentity().orElseThrow());
+        assertEquals(fingerprint, binary.getIdentity().orElseThrow());
+        assertEquals("DER", binary.getCertificateFormat().orElseThrow());
+    }
+
+    private static byte[] resource(String name) throws Exception {
+        try (var input = KeyMaterialDetectorTest.class.getResourceAsStream("/fixtures/" + name)) {
+            assertNotNull(input, "Missing test fixture: " + name);
+            return input.readAllBytes();
+        }
+    }
+}

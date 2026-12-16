@@ -1,2 +1,9 @@
-# Declare css libs as vendored code
-frontend/src/styles/* linguist-vendored
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+*.sh text eol=lf
+bin/cbomkit text eol=lf
+mvnw text eol=lf
+mvnw.cmd -text
+# A single space is a literal ignore pattern in the first field.
+src/test/resources/ignore/theia-verdicts.tsv whitespace=-space-before-tab

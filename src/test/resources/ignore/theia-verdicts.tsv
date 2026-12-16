@@ -1,0 +1,2603 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+# Verdicts of cbomkit-theia v1.3.0 (provider/filesystem/filtered.go with doublestar v4.10.4) for valid
+# patterns: pattern, path, file or dir, ignored. Hand-picked cases first, then a sample of random ones.
+a/**	a	file	true
+a/**	a/	file	true
+a/**/b	a/b	file	true
+**/b	b	file	true
+**	x	file	true
+a**	ab/c	file	false
+a**	abc	file	true
+a/**b	a/xb	file	true
+a/**b	a/x/b	file	false
+{a,b}/x	b/x	file	true
+{a/b,c}/x	a/b/x	file	true
+{a,{b,c}}/x	c/x	file	true
+{a,}x	x	file	true
+{}x	x	file	true
+x[^a]y	x/y	file	true
+[a-]	-	file	true
+\*	*	file	true
+\*	x	file	false
+a\/b	a/b	file	true
+*	.hidden	file	true
+?	é	file	true
+[a-z]	A	file	false
+[[]	[	file	true
+a,b	a,b	file	true
+x/*/y	x//y	file	true
+*/	a	file	true
+*.pem	a/b.pem	file	true
+**/*.pem	b.pem	file	true
+**/x/	x/y	file	true
+**/x/	a/x	dir	true
+x/	x	file	true
+x/	x	dir	true
+/**	a/b	file	true
+./x	x	file	true
+.//x	x	file	true
+//x	x	file	true
+x//	x/y	file	false
+a/*/	a/b	dir	true
+**/	a/b	dir	true
+a/**/	a/b	dir	true
+a/**/**	a	file	false
+**/**/x	x	file	true
+a/b**	a/bc/d	file	false
+a/**.txt	a/b/c.txt	file	false
+a/**.txt	a/c.txt	file	true
+x[/]y	x/y	file	true
+x[!b]y	x/y	file	true
+x?y	x/y	file	false
+x*y	x/y	file	false
+[\]]	]	file	true
+[a\-z]	-	file	true
+[z-a]	b	file	false
+x/{a,b/c}	x/b/c	file	true
+{**/a,b}	x/a	file	true
+a/{**,b}/c	a/x/y/c	file	true
+**/**	x	file	true
+**/**	x/y	file	true
+a/**/**	a/b	file	true
+a/**/**	a/b/c	file	true
+**a	xa	file	true
+**a	y/xa	file	true
+a**/b	axy/b	file	true
+*/**	a	file	true
+*/**	a/b	file	true
+{a,b}	b	file	true
+{a,b}	x/b	file	true
+{a/b,c}	x/a/b	file	false
+a/b	x/a/b	file	false
+*	a/b	file	true
+*	a/b	dir	false
+b/	a/b/c	file	false
+**/b/	a/b/c	file	true
+**/b	a/b/c	file	false
+b	a/b	dir	false
+a b	a b	file	true
+ a 	a	file	true
+É	é	file	false
+\a	a	file	true
+a\\b	a\b	file	true
+{a,b\,c}	b,c	file	true
+{a\}b}	a}b	file	true
+a/**/	a	dir	false
+a/	a/b	dir	true
+**/	x	file	true
+/	x	file	false
+./	x	file	false
+.	x	file	false
+..	x	file	false
+**\/[a-c]a/{,x}/[[!a]	a b/ab/*	dir	false
+**	c/c/a,b	dir	true
+{a/b,c}	.hidden/b/é/b	dir	false
+*b/ a/[a-c]	/x.pem/ab/a b/a,b	file	false
+*	c/c	file	true
+{,x}{a,}/,/{a,}/,	a,b/[id]/é/.hidden	dir	false
+\[a/*/?/*//	c/c/b/b	dir	false
+***/b	[id]	dir	false
+**	a/a,b/*/*	file	true
+//{a/b,c},/[!a]/ab/b//	a	file	false
+*{,x}/{?/ab}/**//	/é/x.pem/ab	file	false
+./-/-{a,}/?x.pem	ab/.hidden/a/b	file	false
+./**	a b/x.pem/[id]	file	true
+{a/b,c}/**\[/**/é/**	é	file	false
+{a,b}**/**	ab/x.pem/c/é	file	true
+[a-]	c	file	false
+{,x}/ab/,ab/*	ab	file	false
+{a/b,c}/.//	/.hidden	file	false
+,{,x}	*/*/a	file	false
+**	*/c/.hidden	file	true
+// {a,b}/.	ab	file	false
+{,x}[^b]/\*/*/{a,b}*	é	dir	false
+[^b]	ab/c	file	true
+[ab]/a[^b]/[^b]/	a,b/x.pem/.hidden	dir	false
+,/ab//	a b/é/ab/a	file	false
+ab[a-]/**é	[id]/a b/[id]/c	file	false
+**/	a/x.pem/a,b/c	file	true
+,.	é	file	false
+?a/é{,x}/-/ 	[id]	file	false
+{a,b}*/ab/**	[id]/ab	file	false
+***	c/b/c/x.pem	file	true
+x.pemé/ab	é	dir	false
+[!a][ab]/{a,}x.pem/{a,}	/a/[id]	file	false
+.	a b/é	dir	false
+**/{a/b,c}	a b/.hidden	file	false
+./. /	[id]	file	false
+ab	*/ab	file	true
+[ab]*/ab{,x}	.hidden	file	false
+**/{a/b,c}/x.pemb/**/\*,//	/ab/.hidden	file	false
+ab\[/[a-c]a	a/c/b/a	file	false
+[a-c]/*/	c/*/a/[id]	file	true
+{a,b}ab/**[!a]	c/.hidden/b	file	false
+é\*	a,b/b	file	false
+**/\*\//	/c/.hidden/.hidden/a,b	dir	false
+[/[ab]{,x}/./[a-]	ab/c/.hidden	file	false
+?/	c/ab/[id]	dir	true
+[a-]	a,b	file	false
+b{a,}	ab/a,b/a b/c	file	false
+**/-{,x}/[ab][a-]/{a/b,c}	é/c	dir	false
+b/\*/*,/./	ab	dir	false
+{a,b}	a,b/ab/a	file	true
+/.,/b**/x.pem/{a/b,c}.	x.pem/.hidden/a,b/a b	dir	false
+./{a,}/{,x}	[id]/a	file	false
+?	*/c	file	true
+x.pemx.pem	/c/[id]/a,b/*	file	false
+ab*/[!a]/ \[/[ab]/	/[id]	dir	false
+abx.pem/ 	*/a	file	false
+ /**	é/ab/c/*	file	true
+[[ab]/é-	a/[id]	file	false
+ a/x.pem{a,}/./**/**	a b	file	false
+,/a,	*/c	dir	false
+**/**/**	x.pem/*	dir	true
+[/b /}/[]a]/**	/a/x.pem/ab	file	false
+,ab/{a/b,c}//	/*	file	false
+.	é/*	dir	false
+**/[a-]\*/./[ab]a/,é/**	x.pem/[id]/b	dir	false
+./[^b]//	é/a b	dir	false
+./**{a,}//	/c/a,b	dir	false
+[^b]	é/ab/a/é	file	true
+\/{a/b,c}/	a/*/b/*	file	false
+\[ab]	a,b/a b/a,b/é	file	false
+-	c/a,b	dir	false
+**	*/c/.hidden	file	true
+a\*/-[^b]/a/b//	x.pem/c/a	file	false
+[!a]/[ab]/[a-c]?/?	a/.hidden/é/*	dir	false
+{a,}	a/.hidden/é/.hidden	file	false
+**/x.pem[a-c]/-\*	[id]/.hidden/a b	file	false
+**{a,}	*/a/x.pem	file	true
+{a,}a	[id]/é/ab/b	file	false
+{a/b,c}\*	[id]/a/[id]	dir	false
+ *	ab/.hidden/[id]	file	true
+b**/b/x.pem[!a]//	/b/ab/a,b/c	file	false
+abab/\[/[a-c]	/a/b	dir	false
+{a/b,c}[/[]a]	a b/c/a b/*	file	false
+{,x}	x.pem/a b	dir	false
+**[a-c]/- /b/\//	a,b/*	file	false
+{a/b,c}/\[	a b	dir	false
+**	a b/*	file	true
+//\*/-x.pem//	.hidden/ab/x.pem	dir	false
+/\-/**	a/[id]/x.pem/a,b	file	false
+aba/\[ //	ab/x.pem/b/é	dir	false
+,,/*	x.pem	dir	false
+**/[^b]	a,b/a/a b/a	file	true
+./[^b]	/a,b/c	file	false
+-[!a]/{a/b,c}\*	ab/b/ab/ab	dir	false
+./[^b]/[[a-]	a/a,b/b	file	false
+//[a-]?//	a,b	dir	false
+[ab]	a	file	true
+[**/ab[]a]	a,b/.hidden	file	false
+[!a]/b/**	a,b/.hidden	file	false
+//?/**	.hidden	dir	false
+{a,}/é/{,x}	*	dir	false
+**	x.pem	file	true
+[ab]/b[ab]/[a-c]/[a-c]é	a,b/.hidden/b/a,b	file	false
+//x.pem/?./*a/{,x}a//	ab/é	file	false
+é	*/.hidden	file	false
+?	é/a,b/a b/c	file	true
+[ab]	/é/*/ab	file	false
+/,[a-]/[ab]	/ab/c/*/a	dir	false
+**	a/.hidden/b/c	file	true
+.*/é-/{,x}/{,x}	x.pem/*	file	false
+//?/\*	*/a,b/x.pem/[id]	file	false
+\[/{a,}	[id]	file	false
+[ab]{a,}/--/{,x}	c/b/b	dir	false
+[a-c]	c/c/a b/c	file	true
+ab,	b	file	false
+[a-c]/*/*	a b/*	file	false
+**?	é	file	true
+{,x}/\[[!a]	c/a b/[id]/a b	file	false
+[a-c]/,/**	/.hidden/b/ab	file	false
+**/[^b]	/x.pem/a	file	true
+{/é/***/[a-]}//	ab/x.pem/a,b	dir	false
+\[ab]	a b/.hidden/é/.hidden	file	false
+./ */**	*/[id]/*/a	file	false
+./{a/b,c}/[./[a-]	x.pem/b/x.pem/é	dir	false
+./?	b	file	true
+./[!a]	ab/a b/a	file	false
+[^b]/**	c/ab/é/a	file	true
+\/\*/ b/a	a b/[id]/x.pem/.hidden	file	false
+/b**	/ab	file	false
+*/-[/*é/a[a-]	x.pem/[id]/*/.hidden	file	false
+*?/,x.pem	a b/é/x.pem	dir	false
+**	x.pem	dir	true
+é[a-c]/[ab]	a b/a,b/*/.hidden	file	false
+**-/ {,x}/[!a]	[id]/x.pem/a,b/ab	file	false
+**/b /x.pem	*/b/.hidden/a b	dir	false
+**/ **/?/\*	ab	file	false
+\[./x.pem{a/b,c}	é/[id]/b/.hidden	file	false
+{a,}a/é/*/**	é/é/[id]/x.pem	file	false
+{,x}?/,a/ //	ab/c/a,b/b	file	false
+*b/	b/[id]/.hidden/ab	file	true
+//[ab]é/a[^b]/x.pem	x.pem/[id]	file	false
+//,\*/[[/}\[/[!a]\[	é/a,b/*	file	false
+ /**	a/a b/é	file	true
+/[!a]/b/{a,}	é/.hidden/*/c	dir	false
+{a/b,c}\[/*{,x}/\/,	/b/.hidden/ab	file	false
+[!a]/é/.x.pem/	/a b	file	false
+**/ 	[id]	file	true
+{,x}/{a,}/{a/b,c}[a-c]/[a-]ab//	/é/é	dir	false
+{a,}	.hidden/[id]/a	file	true
+{,x}/*/	/a	file	false
+a[/}/\[/[ab]{,x}	.hidden/*	file	false
+[ab]/\*/[!a]	c/c/c/*	file	false
+,{a,}/[a-c]	*	file	false
+[a-]	a,b/b/x.pem	file	false
+ab//	a,b/.hidden/.hidden/a b	dir	false
+**/x.pem	.hidden/ab/x.pem	file	true
+./[^b].	*/a,b/c	file	false
+\*[a-c]/\[/**	ab/[id]	file	false
+{a,}[!a]/\*b/**	a/b	file	false
+**/[!a]/{a/b,c}\*/[-/[a-c]	é/c	file	false
+./**/**	b/b	file	true
+/-/\*/,ab//	é/a b	file	false
+{,x}x.pem/[a-c]é/{{a/b,c}/}	a,b/a/.hidden/a,b	file	false
+ab\*/[!a]\*/b[^b]/{,x}	.hidden/[id]	file	false
+ ./[a-c]	a	file	true
+**/\[b/{a,}é/{a,}é	a,b/*/a	file	false
+,-/,	a	file	false
+-/[a-c]./\é/**	a,b/ab	dir	false
+,é/[!a]\[/**	c/a,b	dir	false
+./[a-]	x.pem/.hidden	dir	false
+{a,b}/b,	/c/.hidden/c	dir	false
+[a-]é	a b/b/a b	file	false
+*	.hidden/b/[id]	file	true
+/.	x.pem/ab/a b	file	false
+ -	b/a/b/a b	dir	false
+,/[^b]/x.pem	x.pem/c	file	false
+**[^b]/**	é/a,b	file	true
+{a,}/[a-]/[a-]/{a,}ab	.hidden/*/a,b	dir	false
+./{,x}	.hidden/.hidden/.hidden/ab	file	false
+{a,b}b	b/é	dir	false
+ [!a]	b	file	true
+[^b]./{/[!a]a/\{a,}	[id]/b/.hidden	file	false
+ /**	c/b/ab	file	true
+**/{,x}{a,b}/,	/x.pem/[id]/a b	file	false
+?/{a,}/{a,b}b	.hidden/ab/[id]	file	false
+b/ [a-]/*	é	file	false
+[/[^b]/**[!a]/x.pem	[id]/c/b/é	file	false
+[ab]	é/b	file	true
+é/[a-]/[!a]	ab/c	dir	false
+é\//	ab	dir	false
+x.pem/\[x.pem/{a/b,c}	a	file	false
+\*/[^b]	[id]/ab	dir	false
+[!a]x.pem/a /[a-]/-	a b/é/c	dir	false
+././ab/ 	ab/c/b/.hidden	file	true
+b/\[?/\[/b\[//	/*/c	dir	false
+?	a	file	true
+./{a,b}{a,b}/\*/?\[	ab	dir	false
+[a-c][!a]/ /ab\[/\[./	ab/a b/a,b/b	file	false
+/a{a,}/[}/[ab]	*	file	false
+{a,b} 	/a,b/b/[id]/b	file	true
+[!a]//	a	file	false
+?,/[a-]	b/[id]/*/c	file	false
+?/	*	file	true
+?/b{a/b,c}	a,b/c/c/.hidden	dir	false
+a /x.pem**/?*	a,b	file	false
+*/**	.hidden/é/a/a,b	dir	true
+**,/{a,b}**	b	file	false
+**/{,x}{a/b,c}	/b/ab/c/é	dir	false
+\[/\\*/[ab]	a b	dir	false
+.*	c/*/*/[id]	file	false
+./**	a b/b/a/.hidden	file	true
+[a-]**/[^b]*/	/x.pem/a,b	file	false
+{a,}{a,}	a/.hidden/ab	dir	false
+[^b]	a b/c/é/c	file	true
+\[/\[x.pem	.hidden/[id]/*/a,b	file	false
+x.pema/**/?b	/[id]	file	false
+{a/b,c}//	b	dir	false
+[!a]//	b/a b	file	false
+ab[ab]	[id]/x.pem	dir	false
+./**	/a/é/ab/x.pem	dir	true
+[a-]/**	/b/é/b/é	file	false
+[a-c]/\[[a-]/é{a,}	b/é/é/c	file	false
+./[^b]/x.pemb/	a,b/x.pem/é	file	false
+a[!a]/[ab]x.pem	c/a b/[id]	dir	false
+**/x.pem	*/a/x.pem	file	true
+../é/a/\*{a,b}	[id]/a	file	false
+**/.	a,b/b/.hidden	dir	false
+a/**	/a/ab/ab	file	true
+b / \*/{a/b,c}	x.pem/b	file	false
+[ab]**	é/.hidden/a b	file	true
+[ab]/\*	[id]/*/b/a,b	file	false
+b	é/a	file	false
+[ab]/-?/**	*/x.pem	file	false
+[a-]	a/a	file	true
+,?/ é/[!a]/x.pem	b/b/a	file	false
+x.pem/{a,b}/	.hidden/[id]/*	dir	false
+{a,b}/[^b] 	/[id]/x.pem/[id]	file	false
+-/é[a-c]/[a-]/	.hidden/b/ab	dir	false
+{a,}**	*	file	true
+**/?[a-c]/b	*/.hidden/x.pem	file	false
+/é /? /x.pem/[ab] 	x.pem	file	false
+[!a][!a]	ab	file	false
+x.pem\[/,	a b/c/b	dir	false
+?	ab/c	file	true
+{,x}\/[!a] 	/a b/a,b	dir	false
+\*x.pem//	/[id]	file	false
+*/**	ab	file	true
+[^b]\*//	[id]/*/*/a,b	file	false
+[ab]/\[**/[^b]\/[a-][a-c]	c/b/c	file	false
+[^b]	.hidden/c/.hidden	file	false
+é/ 	/a	file	false
+{a,b},/	a	dir	false
+/ a/x.pem{a/b,c}	ab/x.pem/é	file	false
+**	a,b/ab/b/.hidden	file	true
+.*/\*[/[^b]{a,}/,	x.pem/b	file	false
+//b{a,}	a,b	file	false
+{,x}{a,b}/[!a][a-]/[^b]/{a,}/	.hidden/a,b/[id]/a,b	file	false
+[ab]?	.hidden/ab/ab	file	true
+{a/b,c}/{a/b,c}{a,b}	.hidden/x.pem/é/c	dir	false
+//{,x}/?/,{a/b,c}/{a,}	[id]/.hidden/a/[id]	file	false
+\/{a,}[a-c]	ab/b	dir	false
+/?/\[/ /**	x.pem/.hidden/*/x.pem	file	false
+**/**/	*/ab/b	file	true
+//[!a]ab	*/é/a,b/.hidden	file	false
+ab?/b//	*/a/[id]/a	file	false
+ab/\\*/,/?	.hidden/a b/é	file	false
+{,x}**	x.pem/a	file	true
+**{a,}/?./[a-]	.hidden	dir	false
+\*/****//	é	file	false
+//./?\[/a/,//	a	file	false
+**/x.pem[a-]	a b	dir	false
+\*/{a,}	é/.hidden/*/*	file	false
+*	[id]/a b/a	file	true
+**/[a-]é/	[id]/a b/a b/ab	dir	false
+*/.[^b]/{a/b,c}	b/c	file	false
+//ab/[a-c]a/é[ab]	x.pem/x.pem	file	false
+/{a,b}a	x.pem	file	false
+*{a,}	/ab/[id]/x.pem/c	file	true
+\/aa/ab,	é	file	false
+bab/ a/{a/b,c}\[	[id]/*	file	false
+\*/**	*/a b/a	file	true
+{a,}/é	b/[id]	file	false
+ //	[id]/é	file	false
+[!a]\[/b./[ab]/	a/*/.hidden	file	false
+**/[a-c]	[id]/a b/x.pem/a	file	true
+{a/b,c}/\[	a b/[id]/ab	file	false
+//\*	*/ab	dir	false
+ab{a/b,c}//	ab/a/b/é	file	false
+[a-]/./[^b]/[^b]	/a/x.pem/*	dir	false
+x.pem/[a-c][ab]/-	*	file	false
+**	.hidden/a	file	true
+\[ab]/?é	é	file	false
+{a/b,c}/,	/b	file	false
+{a,}	/a/b	file	false
+**/{,x}/?{a/b,c}	/c/[id]/a/*	file	false
+./?,/[^b]	.hidden	file	false
+ab/	/ab/c/a,b	file	true
+ax.pem/[[^b]	[id]	file	false
+**/ ab/{a,}[ab]/	é/a b	dir	false
+x.pem/[ab]/-{,x}/\//	.hidden/a/b/x.pem	file	false
+x.pem[a-c]	x.pem	file	false
+\/  //	*/b/[id]/a	file	false
+./*/**	x.pem/a b/é	file	true
+[a-c]	x.pem/ab/a,b/.hidden	file	false
+{a/b,c}{,x}/{,x}[a-]	a,b/x.pem/.hidden	dir	false
+éx.pem/?/[a-]/{,x}{a/b,c}	x.pem	file	false
+[ab]/./[ab]/[^b]	[id]	file	false
+{a,b}	a/a/b	file	true
+/-[ab]	c/a,b	dir	false
+\*/[^b]/[!a]	x.pem/ab/a,b	file	false
+x.pem/{a,}/?/ab[^b]	a b/.hidden	file	false
+//\*\/{a,b}	/a,b/a b	file	false
+//[!a]/**	b/x.pem	file	true
+{,x}/abb/[^b]	ab	dir	false
+[a-c][ab]/é/[ab]/[^b]/	/ab	file	false
+[a-c]/,	a b/b/c	file	false
+./**	.hidden	file	true
+x.pem	b/é/c	file	false
+//x.pem[a-]/{a/b,c}/x.pem[!a]	b/[id]/.hidden/[id]	file	false
+//[a-]	.hidden/[id]	file	false
+./**	a b/a b/x.pem	dir	true
+[!a]/é/-[a-]/.?/**	é	dir	false
+[!a]a	[id]/é/a	file	false
+-/\*,/[!a]/[a-c]	a,b	file	false
+-/**	a b	file	false
+**/**	[id]/a b	file	true
+a[^b]/é/	a/.hidden	file	false
+.x.pem/**[ab]	é	file	false
+*	*	file	true
+[a-]	/ab/é/x.pem/é	dir	false
+ab/a/	a/é	dir	false
+ab/[!a]//	a,b/a,b/.hidden/a	dir	false
+{a,b}*	a,b/a,b/a b	file	true
+{/}	a,b/a,b/a,b/a b	file	false
+?/*/{a,b}{a,}	ab/*	file	false
+./?[!a]/**[a-c]/ab	b	file	false
+**/?	.hidden/[id]/a,b/é	file	true
+**/[/-/[a-]/{a,}/	b/b/*/.hidden	file	false
+/x.pem\[/{a/b,c}**	ab/a,b/.hidden/a,b	file	false
+[ab]	é	dir	false
+//**/**	é/.hidden/x.pem	file	true
+b/?é/**	/[id]/c/a b/c	dir	false
+-/[a-c]/\/,*	c/a b/x.pem/[id]	file	false
+[a-]/[/a[!a]	[id]/a/ab	file	false
+.x.pem/a/[a-][a-c]//	a/.hidden	file	false
+*	ab/a b	file	true
+{a,b}?/**	[id]	file	false
+//[ab]\/\*/-	ab/é/x.pem/x.pem	file	false
+[a-c]/	c/b	dir	true
+[^b]/{a/b,c}{a/b,c}//	/a b/ab/[id]/a,b	file	false
+**/[!a][ab]/,/a{a/b,c}/b//	a,b/ab/c/b	file	false
+./**	b/a,b/[id]	dir	true
+?-/[a-]	a,b/a,b	file	false
+{a,}{a,}/[!a]**//	.hidden/x.pem	file	false
+./\ab/[a-]ab	*/c/*/a,b	file	false
+{a,b},/,ab/[!a]	é/ab/.hidden/b	file	false
+**/-	[id]/a b/x.pem	dir	false
+[^b]/**	*	dir	true
+[ab]/**{a,}/ab[a-]/-	x.pem/é	file	false
+/ 	/[id]/é/[id]	dir	false
+x.pem**//	a,b/b/a,b	file	false
+**	ab/x.pem/a/.hidden	file	true
+.{,x}/{}/[a-]	/a/ab/é	dir	false
+//[a-]//	ab/é	dir	false
+[ab]{a,b}//	ab	file	false
+[^b]	/c/*/c	file	true
+[!a]	a b/ab	file	false
+[a-c][^b]	b/x.pem/[id]/.hidden	file	false
+*\[//	a b/ab	file	false
+{a,b}**	ab/ab	file	true
+[^b][!a]	é	dir	false
+./\[	a b	file	false
+?	a b/é	file	true
+/é,/{a,b}/é 	a b/*/c/a	file	false
+é[a-c]/{a,}/[!a]	é/.hidden/a/é	dir	false
+./x.pem/\[[a-]/\*	ab/c	file	false
+./x.pem[ab]	/a b/[id]/*	file	false
+{a,}é/? 	a,b/.hidden/b/a,b	file	false
+\/{,x}/**-	b/ab	dir	false
+{a,b}/	b/b/ab/ab	file	true
+\[/\[//	é/é/[id]/ab	dir	false
+//{a/b,c}[a-]/?/{,x},/é	ab	dir	false
+\/-/\[[ab]/\[	x.pem/x.pem	file	false
+\[	*/a	file	false
+[!a]	a/*	file	true
+x.pem/-ab/[/[^b]	é/é/*	file	false
+{a,b}{a/b,c}/**./[^b]/{,x},/**	a/a b	dir	false
+*\*/	é	dir	false
+[^b]	ab/é/é	file	true
+-/[^b]\/{a,b}\*/*[a-c]//	b/a,b/ab/[id]	dir	false
+[a-]	a,b/*/ab/a,b	file	false
+[a-c]	/b/x.pem/.hidden/b	dir	false
+{,x}	b	file	false
+/[^b][a-c]/**	ab	dir	true
+*/{a,}/.{a/b,c}	a b/a,b	dir	false
+{,x}{a/b,c}//	x.pem/[id]	file	false
+?/	a/é/a	dir	true
+ab/[ab]{a,}/{,x}/-	a b/a,b/a/*	file	false
+/{a/b,c}	a/a,b/*/x.pem	dir	false
+{a,b}/	b/c	file	true
+x.pem{a,b}/a/{a,}{a/b,c}/x.pem	.hidden/[id]/x.pem/*	dir	false
+{,x}ab	c/ab/.hidden/a,b	file	false
+**//	ab/é/a/x.pem	dir	false
+é{a,}/**	é/x.pem	dir	true
+./[a-c]{a,b}	[id]/a,b/é	file	false
+**/./\*/[!a]x.pem/-/	a,b	file	false
+,	b/ab	dir	false
+**/**	é/a	file	true
+**/,a/\*	a/é/a b	file	false
+[ab]/[!a]a/ab\*	/é/b/c	file	false
+/[a-c]	a b/*/b/.hidden	dir	false
+[ab] 	c/b	file	true
+x.pem	.hidden/a b/.hidden/*	dir	false
+/**	a b	file	true
+é/./**	/é	file	false
+,/\*[!a]/**{,x}	/é/ab/*/x.pem	file	false
+**{a,b}/[ab]*/{a,},/	a b	dir	false
+//{a,b}/ /é[!a]	/b/.hidden/é/[id]	file	false
+*/**	é/a,b/é	dir	true
+\*/?{,x}	/a/b/a b	file	false
+{a,b}	é/a/ab/a	file	true
+./-	a b	dir	false
+ab/.**/*	ab/ab/x.pem	file	false
+?*/\[/?/.	a/c	file	false
+*	a	file	true
+\[!a]/[a-]	x.pem	dir	false
+[^b] /x.pem	a,b	file	false
+{a/b,c}/**	c/.hidden/c	file	true
+**/.*/\[/\[{a,b}	[id]/c/[id]/ab	file	false
+[a-c]/ab\/\*,/{a,b}é	ab/a b/a/c	file	false
+x.pem[^b]/x.pem{a,}/[a-]	/a/x.pem	file	false
+[a-c]{a,}/?/{a,b}	b	file	false
+[^b]	*/*	file	true
+[a-]\*/***/é/,	a b/c	file	false
+x.pem/	c/a,b/a b/ab	dir	false
+/,	é/é/a,b	dir	false
+/.é/{,x}/-/.	[id]/x.pem/b/a	dir	false
+./[^b]	é	file	true
+x.pem*/[a-]/{a/b,c}/x.pem	ab/a	file	false
+./aé/\*{a/b,c}	a/*	dir	false
+,[!a]/{a/b,c}	ab	file	false
+**	ab/x.pem/b	file	true
+./**/x.pem	b/a b/x.pem/a	file	false
+//[/é/[a-c]/[ab]//	b/.hidden/x.pem	dir	false
+{a,b}/**	c/.hidden/a	dir	false
+?a	b/a b/c/x.pem	file	false
+a/[a-c]/{,x}\[	.hidden	file	false
+**	a,b/x.pem	file	true
+./	c/b	dir	false
+[ab]x.pem/[[]a]	a,b/x.pem/a,b/a	file	false
+*	é/ab/x.pem/ab	file	true
+\/é/\//	é	dir	false
+**/[a-],	ab/.hidden/b/.hidden	file	false
+{a,b}	a,b/b/*/a	file	true
+{a,}{,x}	x.pem/c/[id]	dir	false
+./{a,b}a/?/[a-]	c/c/é/a b	dir	false
+*/ 	/c/é/a	file	true
+a	*/é/ab/x.pem	file	false
+a	ab/a b/a b	file	false
+[ab]{a,b}/-*	é	dir	false
+**/{,x}/{a,b}/[a-]{a/b,c}/ 	*/x.pem/ab	dir	false
+é	/é	file	true
+\/[ab]/./.	a,b/*/a/[id]	file	false
+**/[!a]/{a,}{a,b}	é/a	file	true
+{a/b,c}*/a/[!a]?/./	.hidden	file	false
+[^b]?/{,x}/[!a]{,x}	é/b	dir	false
+**/{a,b}/-/a	x.pem/.hidden/b	file	false
+*{a,}/**	.hidden	file	true
+ /**/?é/**	/x.pem	file	false
+./x.pem/{a/b,c}/**	/ab/c/a/a	file	false
+*[/x.pem{,x}/[a-c]b	a b/[id]/.hidden	file	false
+//{a,}/**	/a/é	file	true
+//\*	[id]	file	false
+ 	x.pem	dir	false
+.*	ab/*/é/.hidden	file	true
+?[!a]/	a b/x.pem/a b/a b	file	false
+[!a]x.pem/b/\/.	c/c	file	false
+[a-c]/*	b	dir	false
+x.pem	x.pem	file	true
+/ab/aé	ab/.hidden	file	false
+ 	c/a/é/a b	dir	false
+/[^b]x.pem/[!a]/{a/b,c}ab/-	a,b/x.pem/.hidden	dir	false
+**	b	file	true
+**/b/-b/[!a]/ 	a,b	dir	false
+./ [^b]/**x.pem/[ab]	a	dir	false
+/?/	c/*	file	true
+{a,}	c/[id]	file	false
+\/x.pem-/,\*	x.pem/ab/x.pem	file	false
+/{a,}*/[^b]{a,}	b	dir	false
+*	a/c/.hidden/[id]	file	true
+\*/b{,x}	b/ab/a b/a	file	false
+ab{a/b,c}/**	ab/a b/a/*	file	false
+{a,}	ab/ab	file	false
+{,x}[ab]	a,b/ab	file	false
+*[!a]/**	b/ab/a,b	file	true
+//[^b],	.hidden/a/a b/a,b	dir	false
+{a,}/	x.pem	file	false
+//**	a b	file	true
+/[^b][ab]	a/ab	file	false
+{a,b}/\*[a-]/**/	a,b/[id]	file	false
+[^b]	.hidden/a/é	file	true
+[ab]-	c/*/c/ab	file	false
+//x.pem./{a,b}[a-]	*	file	false
+ /a{a,}/ 	/a/c/b/[id]	file	true
+\*ab/\[-/-{a/b,c}/é/	/[id]	file	false
+[/[!a]/b	a b	file	false
+//[ab]/**	a/b/x.pem/.hidden	file	true
+/\[?	/a,b/.hidden/b	file	false
+b	/x.pem/x.pem/ab	file	false
+/**/	a b	dir	true
+[!a]/ [a-c]/	ab/[id]/[id]	file	false
+ab/{,x}\[	*/a/é	file	false
+./é /\*é/.	*/a,b/[id]	file	false
+*b	a,b/é/a,b/b	file	true
+./b/**	x.pem/ab	file	false
+x.pem/{a/b,c}/é/\**	/[id]	file	false
+*{,x}/ 	é/a,b	file	true
+[a-c].	*	file	false
+[a-c]x.pem/[ab]ab/b/{a/b,c}x.pem	.hidden	dir	false
+,[ab]//	a/a/c/.hidden	file	false
+{,x}**	ab/x.pem/b/a,b	file	true
+\*/{a/b,c}\*/	[id]/x.pem/x.pem	dir	false
+\[/[ab]/	.hidden/x.pem	file	false
+-\[	a b	dir	false
+**/*/	x.pem/.hidden	file	true
+//b/[a-c]/[ab]	[id]/a,b/ab/c	dir	false
+*,/\,/**	x.pem/[id]/é	file	false
+{a,b}.	.hidden	file	false
+{a/b,c}/b/.-/a	[id]/a,b	dir	false
+{a/b,c}	a,b/x.pem/c	dir	false
+?	/a/é	file	true
+**x.pem/b{a,}/-	c/é/a b	dir	false
+{a/b,c}/a.	a/ab/a,b	file	false
+{a/b,c}?	/a,b/a b/a b	file	false
+[ab]/\[.//	a,b/x.pem	dir	false
+?	.hidden/é/ab/c	file	true
+**//	b/[id]/é	file	false
+?[ab]	/é	file	false
+b/[/[!a][!a]/**	ab/a b/a b/c	file	false
+[^b]/*	/c/.hidden	file	true
+[ab]{a/b,c}/{a,b}/\/ {a,b}	a b/é	file	false
+ *	a,b/c/ab	file	true
+\/,/{a,b}**/*	/a b/*/é	file	false
+[^b]/é//	*/[id]	file	false
+//bab	x.pem/a/a	file	false
+**/**	c	file	true
+*/{a,b}/a	*/[id]/b	dir	false
+\[//	c/.hidden/a	dir	false
+a	[id]/c	file	false
+\[{a/b,c}	a,b/.hidden/b	file	false
+\a	a	file	true
+{a/b,c}/-	b	dir	false
+[a-c]{a,b}	c/[id]/a,b/*	file	false
+?/b	a/[id]/b/c	file	false
+{a,},/	a,b	file	false
+/ /[a-]/[a-]/é\[	/b/a,b/*/é	file	false
+./**/ 	a	dir	true
+**/{a/b,c}*/-	/é/.hidden/.hidden	dir	false
+?/x.pem/ {/}	x.pem/a b/a	dir	false
+./**/.//	.hidden/b	file	false
+\*/	*/a b/é	file	true
+é/,/x.pem?/[a-]/**	a b/.hidden	file	false
+//[ab]?//	a,b/.hidden/x.pem	file	false
+**/	/ab	file	true
+./.	x.pem	file	false
+\*?/\*[a-c]/ {,x}	[id]	file	false
+[a-]b	é/é/é/x.pem	file	false
+[^b]b/**	[id]	file	false
+{a,b}	a/ab/a	file	true
+{,x}/{a,b}b/é	x.pem	file	false
+\**/b/é	.hidden	file	false
+[a-]/**	/a/a b/x.pem	file	true
+**/a/\[{a,b}/a*/?	é	file	false
+{,x}-	x.pem/a	file	false
+./\[ab//	a,b	file	false
+**/*[^b]	a/[id]/ab/*	file	true
+{,x}/a	b/a,b/c/x.pem	file	false
+[ab]	ab	file	false
+**x.pem/a/\[//	c/b	dir	false
+/[[a-]	.hidden/.hidden	file	false
+**{a,}/	.hidden/a,b/.hidden/c	file	true
+é/bab	*/.hidden/a/c	dir	false
+?\/ //	a b/é/a/b	file	false
+**/	c/.hidden	file	true
+{a/b,c}/**	x.pem/a/c	dir	false
+/[^b]\[	b/é/é	file	false
+**/[a-c]/\/x.pem/ {a,b}	c/c	dir	false
+*é/?	*/*/[id]/x.pem	file	false
+{a,b}	é/a	file	true
+[a-c][!a]/ab	a/é/é	file	false
+./b/[!a]	a b/ab/é/a b	dir	false
+**	ab	dir	true
+?/{a/b,c}	*	file	false
+[é/[^b]{,x}	c/[id]	file	false
+**/{,x}	b/*	file	false
+{,x}[ab]	a b/.hidden/é/a	file	true
+./\[	[id]	dir	false
+[a-c]/\*/[a-][ab]//	a,b/[id]/c/.hidden	dir	false
+b	a/ab/b/[id]	dir	false
+**	*/[id]/é	file	true
+[a-]/{a,}é/\*[a-c]/.	x.pem/.hidden	dir	false
+[!a]/ab/-/[a-][a-]/**	a	file	false
+a-/\*/	[id]/ab/ab	dir	false
+[ab]	a,b/[id]/c/b	file	true
+./-	.hidden/.hidden/*/.hidden	file	false
+{a/b,c}/\[[^b]	/ab/é	dir	false
+**/\ /**/a	a b	dir	false
+[ab]/	c	file	false
+/é/**	/é/x.pem/é/a	file	true
+-/[a-c]**	/é	file	false
+[a-c]/[!a]b	c/.hidden	file	false
+./a/**	b/a,b	file	false
+**	b	file	true
+abx.pem/[a-]-/-	ab/a	file	false
+./{a,}/**	a/*/a,b	file	true
+é	c	file	false
+[a-]	/c	dir	false
+ab\/aba//	ab/*/.hidden/a,b	dir	false
+[a-]	a	file	true
+./é	a,b	file	false
+./-,/a	ab/ab/é/ab	file	false
+./**	é/b/.hidden/a b	file	true
+[!a]ab	b/a,b/a b/é	dir	false
+//./[a-c]	.hidden/x.pem	dir	false
+\?/[ab]	a,b	file	false
+**/\*/**	*/*/é/a b	dir	true
+x.pem*/{,x}[ab]/[a-]?	c/é/é/b	file	false
+,/  /	a/é/.hidden	file	false
+[a-]/ \[	b/a/ab	dir	false
+*/x.pem	[id]/x.pem/c	dir	false
+[^b]ab/\[/**	[id]/ab	dir	false
+/**	[id]	file	true
+? /**/[a-]/{a/b,c}a	c/a	file	false
+,//	*	dir	false
+[a-c]	a/a,b/ab/c	file	true
+ 	a,b/ab/x.pem/c	file	false
+{a/b,c}/	*/x.pem/a,b	file	false
+{a/b,c}ab/a[a-]/ /{,x}b/**	a b	file	false
+{,x}**/	[id]/é/*	dir	true
+-**	[id]/a b	file	false
+-	é/ab/[id]/ab	file	false
+**/**[ab]/-b/ab[a-]	.hidden/ab	file	false
+[!a]/	/b/*/.hidden/a,b	file	true
+**/.[a-c]	ab	dir	false
+.\*	a/*/a/*	file	false
+[ab]	a/b/b	file	true
+//*[a-c]/\*	é/a,b/x.pem/a,b	dir	false
+//[a-],/{,x}/**/**	ab/*/c/é	file	false
+[ab]/{a/b,c}/{a,}/[ab]x.pem	x.pem/a/[id]	file	false
+\*	/.hidden/*	dir	false
+**	x.pem	dir	true
+{a,b},/[ab][ab]/\//	ab/a,b/b/*	file	false
+//\*/,/b,/\[	ab/.hidden/é	dir	false
+x.pemab/[a-]{,x}/ {,x}/a{a,}	ab/b/a b	dir	false
+ab/b/é/*{a,}	[id]/é	dir	false
+ /**	é/*	file	true
+[a-c]\*	.hidden/ab	dir	false
+é[/[a-]{,x}/	ab/x.pem/ab/a	file	false
+//{a,b}/ab	a,b/a/a,b	file	false
+/é/*/ab	/[id]	file	false
+{a,b}/**	b/ab/é	file	true
+é{a,b}/[!a]\/*	a,b	dir	false
+//a/a/[^b]/-[^b]	/a	dir	false
+**/	/a b/b/*	file	true
+[a-]/[^b]{,x}/aab/[a-c]	a b/a b	file	false
+**/[!a]	.hidden/a/.hidden/b	file	true
+\*	c/b/x.pem	file	false
+./\/[a-c]{,x}/	.hidden	dir	false
+//[ /[a-c]{a,b}/ -/x.pem\*//	a b/c/é/a b	file	false
+[!a]{a/b,c}/*{a,}/ {,x}/**	x.pem/*/c/b	file	false
+[é/}[a-c]	ab/b/é	dir	false
+?{a,}/.-	a,b/*	file	false
+a	a	file	true
+[^b]/./x.pem/**	x.pem/x.pem	file	false
+**x.pem	*/ab/é/a b	file	false
+[^b]*	*	file	true
+[a-c]	a,b/b/a b/a	dir	false
+\*/**\*/\[	/[id]/b/b	file	false
+[!a]	ab/c	file	true
+// **	é/ab/[id]	file	false
+{a,}?/[ab]	/[id]/x.pem/a,b/a,b	file	false
+//\}/b//	/é/b	dir	false
+***	é	file	true
+//{,x}[!a]/ /?\[	.hidden/a	file	false
+./**/\[[a-c]/a,/**	x.pem/.hidden/a b	file	false
+x.pem/{a,b}/\[/{a,}[ab]	x.pem/é/a b	dir	false
+ab/ab/{,x}{,x}/[a-c]-/	/a/é/b	file	false
+ab/-	[id]/a/*/ab	file	false
+*/\[/[!a]/***/	a b/ab	file	false
+\*	x.pem/c/ab/a,b	file	false
+./**	/.hidden	file	true
+ab/\}/x.pemb/[a-]	a b/*/*/é	file	false
+.ab/\**	.hidden/*	dir	false
+.?	x.pem/x.pem	file	false
+[^b]	.hidden/x.pem/é/*	file	true
+{a,}/ab	a b/[id]	dir	false
+[!a]/a//	*	file	false
+x.pem/{a,b}/[a-]b/{a/b,c}	x.pem	dir	false
+*	ab/a b/*	file	true
+[!a]	x.pem/[id]/a,b	dir	false
+x.pem\[/\*[a-]	ab/a,b/é/[id]	file	false
+*	a/c/c/.hidden	file	true
+,	ab/a,b/[id]/é	file	false
+{a/b,c}[a-c]	[id]	dir	false
+./-/[!a]/ //	*/ab	dir	false
+**/ 	x.pem	dir	true
+bx.pem	.hidden	dir	false
+./{a,b}/**-/\[/**	a b/a b	file	false
+**	é/a,b/a	dir	true
+/{,x}b/a{a,}/[a-c]	a,b	file	false
+\*é	.hidden/a b	file	false
+**/[^b]/	a,b/c	file	true
+,?	b	file	false
+b//	b/.hidden	file	false
+ab/[^b]*/[ab]/.	a/[id]/ab	file	false
+?/{,x}/./**	ab/a b/x.pem/c	file	false
+x.pem**/	c/é/*	file	false
+,/ab*/*/?\[	*/a,b	file	false
+**{a,b}	c/[id]/b	file	true
+ \/ {a,b}/{a,b}[ab]/,//	.hidden/*/a,b/b	file	false
+{,x}/{a,}{a/b,c}/**/[a-][!a]	.hidden	file	false
+b**/a[a-c]	a b/a,b/b/a,b	file	false
+é	*/é	file	true
+[a-].	/c/b	file	false
+**/\/*?/x.pem[!a]/**	a,b/é	file	false
+//**	/[id]/.hidden/*/a b	dir	true
+[!a]{a,}/[ab]	/ab/[id]/x.pem	dir	false
+-{,x}/--//	[id]/a b/é	file	false
+x.pem{a,}	a,b	dir	false
+b /[!a]/bx.pem/[a-]/**	a,b/a b	dir	false
+x.pem[ab]	b/.hidden	dir	false
+**	/b/*/b	dir	true
+?b	/a/ab/*/ab	dir	false
+./x.pem/	a b/a/*	dir	false
+[^b]/**	a/b	dir	true
+\[/**./{a/b,c}/a	b/a b	file	false
+{}/.{,x}/{a,}ab	*	file	false
+{,x}/{a,b}[ab]/?[!a]	/é/c/é/a,b	dir	false
+-/[^b][ab]/ 	.hidden	file	false
+\[a-]/**{a,b}/ 	[id]	file	false
+**/ab/**	ab/*	dir	true
+**{,x}/[a-][a-c]	a,b/a,b	dir	false
+x.pem[ab]/?/{a,}/**	c/a,b/.hidden/*	file	false
+{a/b,c}{,x}/*é/{,x}	c	file	false
+?/*	/*/é	file	true
+./\[/\/{a,b}/ /	/*	file	false
+-/[a-]/**/**	ab/*	dir	false
+/**	é/[id]/b	dir	true
+**[a-c]/[^b][^b]/**	[id]	dir	false
+[^b][a-]/-/	.hidden/b	dir	false
+[!a]	b	file	true
+//[/[a-]{,x}/{a,b} 	/.hidden/b/a,b	file	false
+,\*	/c/a,b	file	false
+{a,}?/{a,b}-	[id]/a/ab	file	false
+{,x}[!a]/	c/x.pem	file	true
+{a,}/**/abb	a,b/a	dir	false
+/. 	a b/a b/[id]/x.pem	file	false
+[!a]a	a b	file	false
+[{a,b}/[a-c]/	c/ab	file	true
+é/[^b]/x.pemb	a/ab/[id]	dir	false
+/{a,}/[!a]/*?	b	file	false
+{a/b,c}/\[/**	[id]/[id]/a b/ab	file	false
+//**[^b]	*	file	true
+?a	*/c/b/.hidden	file	false
+\*[ab]//	c/a b/*	file	false
+{a,b}é/**[!a]/**	a	file	false
+{,x}	a/a b/a/a,b	file	false
+**/	/.hidden	dir	true
+?/?//	*/*/[id]	file	false
+{a,b}	*	dir	false
+ab-/b/a	*/x.pem	file	false
+[a-]/\?/\[/.	.hidden/ab/a b	file	false
+[^b]/**	/a/b/c	dir	true
+?\/[a-c]	b/[id]	dir	false
+./a-/**	ab/b	dir	false
+/a	a b/[id]/a b	file	false
+{,x}?/[ab],/abb/\*/	/ab/[id]	file	false
+**	a/a b/b/é	file	true
+\[x.pem/[ab][a-c]	a,b/c/a	file	false
+[!a][^b]/{a/b,c}/	.hidden/ab/c	file	false
+[ab]	c/ab	file	false
+[^b]\/[a-c]/{a/b,c}[ab]	a,b/a,b/ab	file	false
+ /**/	ab	dir	true
+/\[	[id]/é	dir	false
+[a-c]/\é	c/*/*	dir	false
+[ab]/ab**/ /[a-]\//	a,b/é	file	false
+ /?	é	file	true
+\[/*/{,x}/{a,}[^b]	c/a,b	file	false
+[a-]/\*/é{a,}/{a/b,c}	x.pem/[id]	dir	false
+**/é-/	/x.pem/x.pem	dir	false
+[a-]?	ab/[id]/ab	file	true
+\*{,x}	ab/b/a,b	dir	false
+[a-]/ab/[a-c]b/[!a]	b/a,b/a,b	dir	false
+[!a]/\[^b]	x.pem/*	file	false
+./\*	c/é/.hidden/b	file	false
+-	b/*	file	false
+\a/\*/\[ /-a	a,b/ab/b	dir	false
+[ab]**	a/a,b	file	true
+[a-c]?/{a,b}/a[a-c]/**	a,b/é/.hidden/.hidden	file	false
+\*ab/b,	a,b/x.pem	file	false
+\[{a,}/{a/b,c}a//	a/c	dir	false
+[a-][!a]/[a-c]/\[	a b	file	false
+?/**	a/é/a,b	file	true
+é{,x}/**é/**	c/a	dir	false
+{a,b}{a,}/[a-]/b,//	a/a/.hidden/[id]	dir	false
+./	b/x.pem/x.pem/x.pem	file	false
+a/.x.pem/	a,b/a,b/a b	file	false
+*[a-c]	x.pem/b/c	file	true
+**/x.pem**/b{a/b,c}/ab	a/.hidden/ab/c	file	false
+/,	a/c	dir	false
+x.pem\*/[^b]{a,b}/x.pem**	[id]	file	false
+[ab]	/é/b	file	true
+**/b{a,}	/c/x.pem/a,b/[id]	dir	false
+//**/ /*/[ab]a	b/b	file	false
+{,x}/[a-]	b/a,b/*/ab	file	false
+./b	a,b/a/a b	dir	false
+[a-]-/[^b]{,x}/	c	file	false
+[a-]	[id]/b/a	file	true
+/,\[	a b/*/é	file	false
+[!a]**	a b/a/a b	file	false
+{,x}**	*/b/b	file	true
+[!a],/**/[a-]-/.	[id]	file	false
+./,/[a-]	.hidden/.hidden/b/[id]	file	false
+?/, /x.pem	[id]/*/a b	file	false
+./[ab]	.hidden/ab/a,b/b	dir	false
+**/ab/ 	x.pem/b/a,b/ab	dir	true
+{a,b}/[/\*[^b]/\*	c	file	false
+***	*/*/a b	file	true
+/[!a]	a,b/*/a	dir	false
+{/}[a-]	c	dir	false
+[!a]/[a-]	b/é/ab/a b	file	false
+[^b]	/c	file	true
+é 	ab/c	file	false
+-{a/b,c}/é?/[ab]{,x}/\*	x.pem/a	dir	false
+b	a/b	file	true
+[a-]	é/*/a,b/a,b	file	false
+//{a/b,c}/,/?{,x}/[a-c]	a b/é	file	false
+**/*	c/.hidden/c/é	file	true
+//x.pem?/[a-]\/./{,x}	b/x.pem	file	false
+{a/b,c}\/-	a,b/[id]/*/ab	file	false
+./\*[a-]/b /{,x}{,x}/,ab	a/.hidden/a,b	dir	false
+ab./[a-c]	b/c/é/ab	dir	false
+**	ab/a,b/é/c	file	true
+b/,	.hidden	file	false
+{a/b,c}./,/{a/b,c}/	.hidden/[id]/a	file	false
+//-	é	dir	false
+[ab]*	b	file	true
+\[/.**/,[!a]/*?	/c/.hidden/a	dir	false
+{a/b,c}\/é	a/é/*/a,b	dir	false
+[a-],/a\/,/? 	x.pem/é/a b/a,b	file	false
+{a,}/-**	a b/ab	file	false
+\*	é/*	file	true
+?	/b/.hidden	dir	false
+ab/,{,x}	a/*/é/x.pem	file	false
+?**//	[id]	file	false
+//a[^b]/b/é/	b	file	false
+*[!a]/**	ab/[id]/.hidden	file	true
+{a,}/[!a]/*	x.pem	dir	false
+{a/b,c}/b/**/**	x.pem	file	false
+/{,x}/\[ab/ab/  	/a/é	dir	false
+abx.pem/[^b]/***/	b/a,b/ab	file	false
+ é/**	é	file	true
+**/x.pem/x.pem//	a/ab	file	false
+[/[a-][a-c]	é	dir	false
+*/	ab/é/.hidden	dir	true
+é/**[ab]//	é/é/ab	dir	false
+{a,b}\*/x.pem/[a-][a-c]/[ab][a-c]	a b/a	dir	false
+{a/b,c}/[ab]	a/b	file	false
+./**b/*[!a]/-/?/**	ab/x.pem	file	false
+/b/**	b/b/a b/ab	file	true
+é-/[!a]	[id]/a,b/.hidden	dir	false
+**/x.pem/\[/**	a b/a,b/x.pem/é	dir	false
+./\[{a,}/[!a]?/,/./**	b	file	false
+a./[!a]/[a-]*	a/c	file	false
+[a-c]	c/[id]/a	file	true
+./{,x}/{a/b,c}/	a,b/x.pem	file	false
+x.pem[a-c]/[^b]{a,}/{a/b,c}	ab/x.pem	dir	false
+[a-c]/**	a/ab	file	true
+,/{a,}//	ab/ab/c	file	false
+/é./-\*/ab/-ab	/x.pem/a b/b	file	false
+?\[/[ab]\[/\[/{a,}[^b]	x.pem/ab/a,b	file	false
+[ab]**/[^b]{,x}/ /-	a b/a,b/c/*	file	false
+é*/	é/é	file	true
+[/[!a]{a,b}/\/ [!a]	.hidden/a b/ab	file	false
+,	*/a b/ab	file	false
+ [!a]/	/é/a b	file	true
+./\/[ab]{,x}/a[ab]	*	file	false
+{a/b,c}\[/[,/[!a]/[ab]*/	a,b	file	false
+? /{a,b}/*{a,b}	/ab/b/*/[id]	file	false
+,b	b	dir	false
+/[a-c]	/a	file	true
+//-/b?/{,x}/b\*	ab/ab	file	false
+\/b[/.[a-c]/	b/a	dir	false
+//{a/b,c}/[ab]	/ab/é/ab	file	false
+[a-]**	ab	file	true
+ab/\/[!a]**/{a/b,c}	/b/a/c/a,b	file	false
+./\[/[[a-]/	.hidden/é/c	file	false
+**/.a	a b	file	false
+[!a]**/	b/b	file	true
+./{./\{a,b}/{,x}.	c/é/.hidden/x.pem	file	false
+ab	/.hidden/.hidden/[id]	file	false
+**/[!a]/**	/é/b	file	true
+//\**/**	/a,b/a b/c	file	false
+{a/b,c}[ab]	.hidden/a,b/[id]	file	false
+b/x.pem/{a,b}	c	file	false
+/{a,}{,x}/é	/a	dir	false
+**/	x.pem	file	true
+*	a b/.hidden	dir	false
+**	b/[id]	file	true
+[^b]/{,x}/\*	a,b/c/[id]	file	false
+**ab	*/ab/ab/ab	dir	false
+./-/ab 	a b/*/[id]	file	false
+*	a,b/a/[id]	file	true
+{a,b}\*/-/a[^b]	a,b/b/a,b/ab	dir	false
+.\/[a-]	c/a	dir	false
+./[/{a,}/[^b]	a/a,b	file	false
+**	*	file	true
+./{a,}/\*/[a-]/**	b/a	file	false
+**/{a,b}/ab//	x.pem/ab/a,b	dir	false
+[/.[ab]/\[^b]	.hidden/*/.hidden/a b	dir	false
+{a/b,c}/	c/b	file	true
+**/. /ab/é**/\*	a/.hidden	file	false
+**/a/[ab]a/*{a/b,c}	b/.hidden/*/a,b	file	false
+,/\x.pem/?	/ab/b/x.pem	file	false
+x.pem	c/x.pem	file	true
+bab//	/c/[id]/b/a b	dir	false
+[a-c]/[^b]/x.pem	b/c/x.pem/.hidden	dir	false
+[^b]/{a/b,c}{a,b}/\[,/a{a,b}	ab/c/a b	file	false
+-	/ab	file	false
+*	/c/[id]	file	true
+ab[a-c]	a,b/.hidden/*	file	false
+ab/x.pem 	*	file	false
+*	[id]/c/é	file	true
+[a-]{a,b}/{a,b}**/{a,b}[a-c]/**	a b/é	file	false
+b/[,/[a-c]/ab	*/ab/b/é	dir	false
+,{a/b,c}/[ab] /[a-c]	a,b/ab/c/a,b	file	false
+[a-]	[id]/a	file	true
+ab*/é,/{a,}/\*,/**	é/a,b/[id]/c	dir	false
+ /**[a-c]/[ab]-//	a b/[id]	file	false
+*{,x}/	*/é/c/*	file	true
+[^b]/{a,b}{a,b}/**/	[id]/.hidden	file	false
+\./\*/\*	a,b	dir	false
+./	ab/[id]/ab/b	file	false
+[a-c]	*/[id]/b	file	true
+/[ab]/?{,x}/./**	*/a,b/x.pem	file	false
+{a/b,c}/\[/é./,	b/é/x.pem/é	file	false
+./?\//	x.pem/[id]	file	false
+//{a,b}{,x}/{a,b}/**[a-]/?{a,b}/	a b	file	false
+// é/[ab]\[	x.pem/*/a b	file	false
+**/**	é/*	file	true
+{a,b}ab/é[a-c]//	/ab/ab/*/ab	file	false
+,	a/*/*	dir	false
+x.pem//	a,b/c/c/[id]	file	false
+//b/\*/a	a b/[id]/a b/a b	dir	false
+./[[a-c]	c	file	true
+,/[!a].	a b/[id]/.hidden	file	false
+[^b]/ //	.hidden/é/c	file	false
+[!a]/[a-c]/x.pem	[id]/a/a,b	file	false
+ \*/{a,}[ab]/\\/{,x}	ab/ab/x.pem/c	dir	false
+*	.hidden	file	true
+ab/x.pem	é/a b/é/é	dir	false
+{a,b}/?/b	a/[id]	file	false
+**	[id]/.hidden	dir	true
+,/\a	/*	file	false
+{a,b}	a,b/é/c/a,b	dir	false
+[ab]	/a	file	true
+//ab/\*/\/{a,}	/a,b	file	false
+{a,b}	.hidden/x.pem/*/c	file	false
+??/[^b]-/[ab]b/**	/.hidden/é/a,b	dir	false
+[!a]/\*/,	a,b	file	false
+./{a,b}./[a-c][^b]/é	b	dir	false
+**	*/.hidden/a	file	true
+**/{,x}*/[^b]*/ \*/	x.pem/a/c/.hidden	file	false
+[/[]a]	a,b/a/[id]	dir	false
+[[!a]	b	file	false
+{a,}	[id]/c	file	false
+**/ 	x.pem/*/*	dir	true
+\/*/b/{a/b,c},	/[id]	file	false
+/é[^b]	é	file	false
+*/{,x}ab//	x.pem/.hidden/[id]/a b	file	false
+//.{a,b}	b	file	false
+//**/*/	/a,b/a	file	true
+?{a/b,c}/**	c	file	false
+x.pem,	.hidden	dir	false
+./ab	/ab	dir	false
+[/{,x}/{a,}[a-]/**	[id]/.hidden/a b/a b	file	false
+//\[{a,}/,[a-c]	a/x.pem/a/*	file	false
+*	c	file	true
+{a,}/[^b]/{a,}[ab]/{a/b,c}[a-]	/.hidden/*/[id]	file	false
+?/x.pem/[ab]x.pem	a/a	file	false
+?[a-]/{a,b}/{a/b,c}	*	dir	false
+/**	c/é/ab/x.pem	dir	true
+{a/b,c}{a,b}//	a b/[id]	file	false
+{a,b}/{a/b,c}./[a-]b	/[id]/a b/é	file	false
+é//	/*/a b/ab	file	false
+** 	b/ab	file	true
+./.	a,b	file	false
+[[^b]/\**/{a/b,c}x.pem/aé//	x.pem/b	dir	false
+[!a]/\[ /\*{a,}	/a,b/[id]/b	dir	false
+[a-c][!a]/{a,}/	c	file	false
+ab	.hidden/é/ab	file	true
+//{a/b,c}[!a]	/a b/a	file	false
+./	a b/ab	file	false
+x.pem/,{,x}/,{,x}	ab/a,b/ab/b	file	false
+,/{a/b,c}/**	a b	dir	false
+a/b/.	a,b/a/a b	dir	false
+{a,}	a,b/a,b/a	file	true
+\[[^b]/{a,b}	/ab/[id]	file	false
+?[^b]/[a-]	a	dir	false
+**/**	[id]/x.pem/c	file	true
+-\*	é/a	dir	false
+\[{,x}/-	a b/.hidden	file	false
+a/{a,b}{a/b,c}/-[a-]/**	a,b/b/c	file	false
+é/ab**/[!a]a/\*?/**	a,b	file	false
+?	é	file	true
+[^b]{a/b,c}/{a/b,c}/	a,b/b/b/.hidden	file	false
+{,x} /**/x.pem[a-]	ab	file	false
+{a,}{a,}/ba	*	file	false
+**/**/ 	/c/b/c	file	true
+é,/?{a,}	b/[id]/a	file	false
+{,x}/{a,b}{a,b}/bé//	b	dir	false
+b/ab	x.pem/a b/a b	dir	false
+/*?	c	file	true
+/{,x}	b	file	false
+a{,x}/-/\[/**	*/a/b/a,b	file	false
+//\/./\[!a]/[^b]	ab	dir	false
+**/\[/[ab]/\[	b	file	false
+*\*	*	file	true
+*[^b]/ab\*/[^b]//	*	file	false
+{,x}	c/a/a,b/a b	dir	false
+[^b]/,?/\[**/\[	a/a,b/*/ab	file	false
+[a-c]é	b/[id]	file	false
+/**/	ab/b/é	file	true
+?ab/[^b]/a/**	x.pem/*/x.pem	dir	false
+//b/\/b[ab]	a/*/é/x.pem	file	false
+\x.pem/./ {a/b,c}	ab/b/ab	file	false
+{a,b}	a/ab/a b/a	file	true
+./{a/b,c}[^b]	x.pem/é/x.pem/ab	file	false
+//[ab]/ /.	/a/.hidden/c	file	false
+*/	x.pem	file	true
+\*/[a-]/\*/a/**	[id]/a b/*/ab	dir	false
+/-\/x.pem\*	x.pem/é/[id]/[id]	file	false
+*/**	c	file	true
+**/**/\[	c/x.pem/*/a b	dir	false
+[/\[!a]/bab	a b/b/é/ab	file	false
+[a-]b/ab/[a-c].	x.pem/c/x.pem/é	dir	false
+**/[ab]	/c	file	false
+b	b	file	true
+?{a,b}/-//	*/b	dir	false
+//[a-c]**	a,b/a b	file	false
+**	a,b/c/*/*	file	true
+{,x}	é/.hidden/a,b/*	dir	false
+[^b]/	a/é/[id]	dir	true
+b/ab,	.hidden/é/ab	dir	false
+-,	x.pem/c/a,b/*	file	false
+*/	*/c/é	file	true
+/{a,b}x.pem/**/**	ab/x.pem	file	false
+./,[ab]/***/ab/[a-][ab]	ab/a b/[id]/*	file	false
+a	x.pem/.hidden/a,b/[id]	file	false
+*\/	x.pem/c/x.pem	file	true
+b\/a/ab//	a/[id]	file	false
+*/a/\[ 	c/ab/a/[id]	dir	false
+é\*	/*/a,b/*/a,b	file	false
+{a,b}?/[a-]**/[a-]**//	a	file	false
+./é //	a,b/x.pem	dir	false
+,/é/\*[!a]/ab{a,b}	ab	file	false
+?	*/[id]/é/b	file	true
+?./*[ab]/[a-c]**	/b/c/a b	dir	false
+/ab	é/c	file	false
+{a/b,c}/[a-c]/[a-c]	b/b	file	false
+[^b]**	/.hidden/b	file	false
+\[!a]	/c/[id]/x.pem/.hidden	dir	false
+[ab]/**	a/a	file	true
+[!a]a//	b	file	false
+, /x.pem	*/b	file	false
+{a,}/	.hidden/ab/b/.hidden	file	false
+{a,}**	[id]/a,b/.hidden/a,b	file	true
+**/é	/.hidden/*	dir	false
+ab	[id]/[id]	file	false
+ab/**/\/\[{,x}	a/c	dir	false
+[a-c]	.hidden/b	dir	false
+[!a]	a,b/b	file	true
+//*/. /{a,b}	a,b/a/ab	file	false
+./{,x}**/**/[!a]/\[^b]//	[id]/x.pem	file	false
+x.pem{,x}/[!a]	b/ab/ab	file	false
+[!a][^b]	é/b	file	false
+//\*\[	x.pem/ab/ab	file	false
+é	c/[id]/b/é	file	true
+**/,{a,b}/ab?	é/ab	file	false
+{a,b}{a,b}/[a-c]	[id]/é/c	file	false
+**/{a,b}\*	.hidden/a/.hidden	file	false
+{a,b}	/é	file	false
+{,x}**/**	[id]/ab	dir	true
+-[^b]	*/a/ab	dir	false
+**/. /{}/a./b	a b/ab/x.pem/ab	file	false
+{,x}/*/	ab	dir	false
+?	*/*/[id]/*	file	true
+// ,	x.pem/é	file	false
+[ab]{a/b,c}	a b	file	false
+\* 	/c/a,b/[id]/c	file	false
+[a-c]/**	/b/x.pem	dir	true
+**/é[/ /\[!a]	[id]/[id]/*/.hidden	file	false
+\/{a,}[a-c]	/é/x.pem/[id]/.hidden	file	false
+[^b]a/[ab][ab]	x.pem/a b	file	false
+**	a,b/é/x.pem/a	dir	true
+{,x}/x.pem{a,b}	*/a b	dir	false
+?/[a-c]é//	a,b/b/*	dir	false
+**/**/aa	c/.hidden	file	false
+-/x.pem{a,}/x.pem/,	a,b/b/c	dir	false
+{a,}b	é/b	file	true
+[ab]*//	/ab/é/a b	dir	false
+**{a/b,c}/*/**	.hidden	file	false
+/*\*	/*/[id]	file	false
+[^b]\*/ /**	*/a/b/[id]	dir	false
+{a/b,c}a/[ab]é	a b	file	false
+ab	ab/é/a,b/ab	file	true
+./{a,}/\{/,/**	*/a	dir	false
+*[^b]/*/{a,}	b/é/b/[id]	file	false
+b/**	ab/.hidden	dir	false
+*	x.pem/*/*/a	file	true
+//*/,{,x}/b[!a]	[id]	dir	false
+\*/?/x.pem\[//	b/[id]	dir	false
+[!a]	*/*	file	true
+/ax.pem/  	ab	file	false
+./ax.pem/ab/[a-]{,x}/é[^b]	/b	file	false
+[ab]//	c/b/*	file	false
+[ab]**/ *	/b/b/é	file	false
+**/{a/b,c}./{a/b,c}/[^b]	a/c	file	false
+**{,x}	*/c	file	true
+[[a-]/-*/{,x}-/{a,}[^b]/	[id]	file	false
+[!a]a	b/b/é/a,b	file	false
+**/ 	/*/c/a/a,b	file	true
+ab[a-c]/a{a,}/x.pem 	[id]/*/a,b/[id]	dir	false
+/{a,}?/a /[a-]	x.pem/é	file	false
+//[^b][^b]/[!a]/{a/b,c}x.pem/[ab]	b	file	false
+./?[^b]/-	é/a/*	dir	false
+./\b/,{,x}/[!a]	b/*/[id]/x.pem	dir	false
+*[ab]	a,b/a,b/a b/a	file	true
+[a-]{a,b}/**é/[!a],	[id]/*	file	false
+./x.pem?/.	*/c	file	false
+*/	/ab	dir	true
+b/-/ab/a\*	a b	dir	false
+[!a]**/[!a]/**{a,}/{,x}	.hidden	dir	false
+ /{a,b}**	b	file	true
+é{/*\[/***/}.	x.pem	file	false
+//\[	ab/[id]/ab/a	dir	false
+/{a/b,c}x.pem/x.pemab/**	*/b/b	file	false
+./{a,b}{,x}/{,x}/??	a/a b/a/.hidden	file	false
+,é	[id]/é	file	false
+[ab]	b	file	true
+./a/{a,b}/[^b]é	*/.hidden	file	false
+[!a]{,x}	a/a,b/[id]	file	false
+/**	a b/é/[id]	file	true
+//[!a]/[!a]	[id]/x.pem/b/a b	file	false
+{,x}/.-/{a,}	é/a,b	file	false
+/x.pem/***/?/, 	é/a b/a b/a,b	dir	false
+*	é/[id]/é	file	true
+,**	.hidden/[id]/c/*	file	false
+//?/{a/b,c}é	/c/é	dir	false
+**/é[!a]/?/{,x}/[a-] 	a b/c/[id]/ab	dir	false
+**/**/*/**	.hidden/x.pem/x.pem/b	file	true
+?a/{a/b,c}é	/a,b/ab/a b	file	false
+ab	ab	dir	false
+/?,	b/*/b	dir	false
+{,x}[!a]/\*/[a-]b/{a,b}	.hidden/a b	dir	false
+{a,}*	*/x.pem/.hidden/é	file	true
+ [!a]/\/**	c/*/a,b/.hidden	file	false
+ [a-c]/{a,}\*	/.hidden/a b	file	false
+**/{a,}/x.pem/ab/.	/[id]	file	false
+ab 	ab	file	true
+{a,}	ab/c/a,b/a	dir	false
+ab/\/	.hidden/b	file	false
+./?/ /*	x.pem/.hidden/b	file	false
+-.	ab/é/ab	file	false
+//[^b]{a,b}	c	file	false
+[!a]	b	file	true
+**/x.pem/\/\*	a b	dir	false
+[!a]	[id]/é/[id]	dir	false
+/{,x}a	x.pem/x.pem/x.pem	file	false
+/?/*/[a-]/ab.	x.pem	file	false
+?	c	file	true
+,,	.hidden/a,b/a b	file	false
+\\/{a,b}-	a/x.pem	file	false
+[!a]	c	file	true
+[a-c]/a\/[a-c]/b	x.pem/b/[id]	dir	false
+x.pem 	b/c	file	false
+***/**[/[!a]/[ab]ab	é/a b	dir	false
+\*/{a/b,c}//	[id]	file	false
+b	a b/*/b	file	true
+**/ /\*./{a,}	é/b/a b	file	false
+\*/.\/[ab]	a b	file	false
+ab[/a/[a-]/a/**	a b/x.pem	file	false
+[^b]-/{,x}[/[a-c]a/[!a]{,x}	*	file	false
+[a-c]*/,**/	a,b/a b/x.pem	dir	false
+**/{a,b}/**	a/x.pem	file	true
+/[!a]/ /[ab][ab]	[id]/ab/a,b/.hidden	file	false
+{a,b}/{,x}/{a/b,c}/[!a]	c/é/a,b/a b	dir	false
+?	é	file	true
+\\*	c/c/ab	file	false
+./*	é/*/é	file	false
+**/**	é/a b/ab/a,b	dir	true
+{,x}	a/a,b/a b/x.pem	dir	false
+a 	a b/a,b/b	file	false
+/-ab/*[ab]/**	c/c/x.pem	file	false
+{a,b}	b	file	true
+.-/	c/b/ab	file	false
+**/[^b]/./x.pem/{a,}	a,b	file	false
+./\/[ab]{,x}	a,b/x.pem/.hidden	file	false
+[!a]	b/ab/b	file	true
+./\[!a]	a,b	file	false
+[a-c]/**	é/a,b/c/a b	dir	false
+/\/ab	x.pem/.hidden/*	file	false
+ax.pem/ 	é/ab/.hidden/b	file	false
+[!a]/[a-c]x.pem/é{a/b,c}/{,x}\[	[id]/c	file	false
+//é	a b/.hidden	dir	false
+//a/	a/c/a	file	true
+./\{	ab/ab/c/*	file	false
+aa/\*[ab]/  	x.pem	dir	false
+**	a,b/a,b/a,b	dir	true
+{,x}[a-c]/{a/b,c}/\[	/*/é/x.pem	dir	false
+\/,/\*{/}	a b/a	file	false
+,[^b]/[a-]\*	x.pem/a b	file	false
+b	é/b/b	dir	false
+{,x}/,/-a	*	file	false
+**	/ab	file	true
+ /?	a b/.hidden	file	false
+**/{a/b,c}\/[^b]/\*ab	/b/b	file	false
+[ab][a-]	a,b/*/b	file	false
+**/[a-]\/[ab]	a/a,b/é	file	false
+\/.\*/\[a-c]	.hidden/.hidden/[id]	dir	false
+./.ab//	/a	dir	false
+./?/ 	b/a/*	file	true
+[^b]b/x.pem/[a-]a/?{a/b,c}	é/b/a b/b	dir	false
+?/{,x}[/[]a]	b/*	dir	false
+[ab]	[id]/a,b/a	file	true
+**/{a/b,c}/ 	a/ab/x.pem/a	file	false
+ab/\[{a,b}	c	dir	false
+/[x.pem/[!a]/ {a,}//	a,b/*	file	false
+*	ab	file	true
+//[*/[ab]{a,}/a/**	.hidden	file	false
+./[!a]x.pem/,/{a,b} 	*/.hidden	file	false
+\*	é/.hidden/c/*	file	true
+\*?/[^b]\[	.hidden/a,b/b	file	false
+{a,}/\[/[a-]	c	dir	false
+**	a,b/b	file	true
+[/[a-]/{a,b}ab	c/*/é/é	file	false
+*./x.pem[a-]/[!a]\*	ab/a,b	file	false
+**/*{a,}	[id]/[id]/*	file	true
+??/[!a]//	a,b/x.pem/a b/[id]	file	false
+**/**./[^b]/?/[ab]/**	[id]/*/c/ab	file	false
+a	x.pem/a	file	true
+\[	é/a,b/c/x.pem	file	false
+[a-c]/{a,}/**	/b/a	file	true
+**/{a,b}	*/a,b	file	false
+[ab] /[^b][^b]/[!a]/b\*	.hidden/c	file	false
+./?	c	file	true
+**/[!a]\*/[x.pem/[]a][a-]	b/[id]/a b	file	false
+a{a,}/,/?.	x.pem/*	file	false
+**[ab]	/é/.hidden/*	dir	false
+**	é	dir	true
+\*/**	b/a b/ab/ab	dir	false
+\[?/*x.pem/x.pem	é/b/b/ab	file	false
+.x.pem	/a b/a b/a b	file	false
+x.pem/ /**	b/c/é/x.pem	file	false
+/**/	c/ab/[id]/c	dir	true
+{a,}/**	c	dir	false
+?	x.pem/[id]/[id]	file	false
+{a,b}/[^b]/[a-c]{a/b,c}/**	/c/é	file	false
+b	a/b	file	true
+\[^b]/**/[a-c]	b/.hidden	file	false
+{a/b,c}/ab/[ab]a/ 	a,b/[id]/a/é	dir	false
+b	a/x.pem	file	false
+*	[id]	file	true
+ab	c/.hidden	file	false
+**/?-/b/ é	é/c	file	false
+*/[^b]/{a,b}	b	file	false
+{a,}[a-c]	a/c/c	file	true
+é[/a\[/[a-]{,x}	a,b	file	false
+a[a-]	.hidden/.hidden/a/x.pem	file	false
+*/*/	ab/é	dir	true
+./{a,}	ab/b	dir	false
+ \/[!a][ab]/[a-c]/\*	a b/c/b	file	false
+\*/é/*/b	*/[id]/[id]	dir	false
+./[!a]/{a,}{a,b}/	*/b/b/ab	file	true
+\[	é	file	false
+-/{,x}/{a/b,c}-/{a,}	.hidden/a b/x.pem/a,b	file	false
+//{a,}\*/[a-c]{,x}//	*	file	false
+{a,b}\*/\/é	a b	file	false
+**	/é/é	file	true
+./-**/**	/*/b/.hidden	dir	false
+ {a,b}/	b	file	true
+a/[a-c]/-[ab]/[a-]	a	dir	false
+./[a-]-/[a-c]/\[	é/a b/[id]/a b	file	false
+//[\[/{a/b,c}x.pem/[a-]**/[a-]	*/a	dir	false
+é/ ab/{,x}	ab/x.pem/x.pem/b	file	false
+[ab]é/*/\*/	a b/a b	dir	false
+**/é	b/[id]/a/é	file	true
+.{a,}/ /ab.	a/ab	dir	false
+é	*/a	dir	false
+x.pem/**	ab/[id]/b	dir	false
+ ./**	.hidden	dir	true
+/[a-]	a b/[id]/a,b	file	false
+ [a-]	a/a,b/.hidden	dir	false
+[a-c]/[ab]	ab	file	false
+[!a]	*	file	true
+{a/b,c}{a,b}/[a-]/aé	a b	file	false
+[!a]	c/a b/a b	file	false
+**/a/	c	file	false
+**/**	[id]/a,b/a/b	file	true
+[^b]{,x}/?[^b]/{a,}/\*-	c/a	dir	false
+{,x}//	a,b/c/c	dir	false
+[^b][ab]/**	ab/a,b/x.pem/ab	file	true
+{a/b,c}x.pem/*	a b/[id]/b	dir	false
+./ab	a	dir	false
+,/x.pem[!a]/[^b]é/	[id]/x.pem/ab/x.pem	file	false
+[!a]/**	c/b/a,b	file	true
+\*[!a]/x.pem{a,b}/**	/a/é/c	file	false
+//?*	a,b/[id]/a b	dir	false
+\*	/[id]	file	false
+{a/b,c}	c	file	true
+./[^b],/\[	x.pem	file	false
+,x.pem/*/**	*/b/a,b	file	false
+\[/[a-]/b[^b]/éx.pem	[id]/a/[id]	file	false
+*/[^b]{a,b}	/x.pem/ab	file	true
+{,x}/x.pem[!a]/a\*	.hidden/[id]/c/ab	file	false
+-**/[^b][^b]//	/a	dir	false
+a[^b]/é./ 	x.pem/ab/a b	file	false
+[^b]	c/a,b/c	file	true
+/\[x.pem/éab/?\[//	/a,b/a,b	dir	false
+.{a,b}	é	dir	false
+[ab][^b]/[!a]/b[^b]/b[^b]	a/ab/c	file	false
+?/{a,b}-/\[ /\*b	c/a/ab/.hidden	file	false
+[a-]*/{,x}\/[!a]x.pem/**	a,b	file	false
+**[ab]	é/a,b	file	true
+./{,x}/?,	.hidden/a,b/c	dir	false
+[[!a]	*/b/ab	dir	false
+\[ab/ ,/,/ 	/[id]	file	false
+./-[a-c]/?	x.pem/.hidden	file	false
+[!a]	é/b	file	true
+[[a-c]/*/\*[a-c]/[!a]/	c	file	false
+/{a/b,c}/\[[ab]/**	é/é/a/x.pem	dir	false
+./[a-c]/**	a/.hidden/b	dir	true
+[a-]	/é/a,b/a b/a b	dir	false
+{a/b,c}/[!a] /**	a	file	false
+{,x}\*/[a-c]	/ab/a/b	file	false
+/**	a b	dir	true
+./,a	ab	file	false
+[!a]b/{a/b,c}/x.pem/\*[!a]	.hidden/é	file	false
+**/**	a,b	file	true
+-{a,b}/ -/{a,b}\[/[ab].	*/c/x.pem/a,b	file	false
+é/-/b,	é/a b/.hidden/*	dir	false
+**/-{,x}/ 	b/a,b/b	file	false
+[a-c]/**	b/a b/ab	file	true
+b./\*/[^b]{a/b,c}/{,x}é	*	file	false
+é\[/b//	a/b/.hidden	dir	false
+ / [a-]/[^b]/{a/b,c}	ab/a b/c	file	false
+[a-c]{a,b}	ab/b/[id]/é	file	false
+[a-c]{,x}	ab/a	file	true
+[a-c]/\*x.pem/{,x}/{a,b}**	b	file	false
+{a/b,c}/\*/ 	ab/ab/c	dir	false
+ 	a b	dir	false
+?	.hidden/c/[id]/a	file	true
+é/\[^b]	b/.hidden	dir	false
+./[a-][!a]/{a,b}-/[a-][^b]	[id]	file	false
+x.pem./	b	file	false
+\\	é	file	false
+é/{a,}/**	[id]/*/é	file	false
+**/-/[!a]/x.pem/{,x}?	a,b	file	false
+/***/**	c/ab	file	true
+b	a b/a,b	file	false
+*/\[x.pem/?\[	a b/*/[id]/b	file	false
+/\[é	*/*/b	file	false
+[!a]	a/ab/a/*	file	true
+[!a]**/ [a-c]/{,x}?/x.pem{a,}	.hidden/*/x.pem	file	false
+é\*/**	ab/ab/a b/b	file	false
+é[^b]/**	a,b/c	dir	false
+**/[!a]/[^b]/é\*/{,x}*/	/ab/[id]/x.pem/x.pem	dir	false
+ ./\[/*[ab]	*/b/*/*	file	false
+[^b]*	é	file	true
+é[ab]/{,x}	/[id]/[id]/a	file	false
+/{a,}?/**{,x}	/a,b/a b	file	false
+\[ab]/[{/ab[/\[[ab]	*/a,b/é/*	dir	false
+\*x.pem/.a/[ab]/\*?	b	file	false
+[a-c]**	a,b/[id]/c	file	true
+b/--	*	file	false
+**/b[^b]/	a,b/a	file	false
+[a-c]{,x}/{a/b,c}[!a]/a,	a b/c	file	false
+[{a/b,c}/a/ \/a[!a]	ab/*/a	file	false
+**	[id]	dir	true
+[a-c][/[^b]/é/[!a]	c	dir	false
+[a-]/é?/\/ /	ab/*/a b/a b	file	false
+?	x.pem/a/b	file	true
+. 	c/a,b/[id]/a b	dir	false
+{a,}//	/.hidden/b/.hidden/é	file	false
+ [a-c]/**	a/a	file	true
+*[a-c]/bx.pem	ab/*/ab	file	false
+[^b]/x.pem\[/[a-]-	.hidden	file	false
+\[/***/-\[//	/ab/c/ab	file	false
+//ab	*/c/a b	file	false
+ /*{a,b}/	x.pem	file	false
+[ab]	*/a b/b	file	true
+{a/b,c}[!a]/{a,b}\/[ab]	ab/a,b	dir	false
+{a,b},/ /?	a,b/ab/[id]/b	file	false
+x.pem,/[!a]a	[id]/a b	dir	false
+b	b	file	true
+./[a-]{,x}	a,b/*/x.pem/a	file	false
+**/	é/é/a,b	file	true
+//?/[^b]?	ab/ab	dir	false
+a/** 	*/[id]	file	false
+\[/**	/.hidden/a	dir	false
+?	[id]/é	file	true
+[^b][/-[ab]/[!a]	é/.hidden	dir	false
+**	x.pem/ab	file	true
+{a/b,c}./{a,}	x.pem/[id]	file	false
+***/**	*/a/.hidden/é	dir	true
+/é /**/?[a-]	.hidden/ab/.hidden	dir	false
+b[ab]/[a-c]/b**	a/a,b/a b	dir	false
+[a-c]/,/**	b/*/.hidden	dir	false
+[/[]a]	c/c	dir	false
+**/x.pem{a,}	a/*/x.pem	file	true
+{a,}	c	dir	false
+ab/ab/[!a]-	x.pem/ab/ab/.hidden	file	false
+*	a/a/a/.hidden	file	true
+**/[a-c]/	a,b	file	false
+\[?/**	é/a,b/x.pem	file	false
+x.pem/{a,}[^b]/{,x}-/[ab][a-]	/é	file	false
+/\[/.a/[a-c]	a b/a	file	false
+*	b/x.pem/x.pem	file	true
+.	b/*	file	false
+,-/x.pem/	a,b/c/a,b/a b	file	false
+a[a-c]/ab/x.pem	c/a	file	false
+*/	a/a b/[id]	file	true
+[!a][!a]	[id]/.hidden/a,b/*	dir	false
+-[/}/[a-c]/é\*//	.hidden/ab/c	file	false
+./[a-c]//	a b/b/*/*	dir	false
+**/[a-]-/	.hidden/a/x.pem	dir	false
+ /[^b]/**	*/b	dir	true
+\[	é/a b/ab	dir	false
+x.pem	ab/c/[id]	dir	false
+ [a-c]//	[id]/.hidden/[id]/c	dir	false
+ /*	a b/a b/.hidden/a b	dir	false
+//**/**	c/[id]/b	dir	true
+ab/b/[a-c]ab/[ab]	c/.hidden	dir	false
+ ab/**	*	dir	false
+//?/{a,}	b/a b/.hidden	file	false
+**	a,b/c	file	true
+,/[a-c]//	b	file	false
+a[!a]/-/,./[!a]{a,}	x.pem/b/x.pem/[id]	file	false
+**/a/x.pem	a,b/a/b	file	false
+{a,b}	é/b/[id]/.hidden	file	false
+{a,}a	a/c/a	file	true
+[a-c]{a,}	é/*/a,b/.hidden	file	false
+././[a-],/**	a,b/x.pem/[id]/*	dir	false
+**/-/[a-c]*	a/*	file	false
+*	[id]/a/x.pem/b	file	true
+{a,}	b/b	file	false
+\[{a/b,c}/-/[ab]{/}{a,}	x.pem/é/c	file	false
+**x.pem	.hidden/.hidden/é/é	file	false
+./[ab]**/-	é/x.pem	file	false
+{a,}	x.pem/a	file	true
+-\//	c/[id]/.hidden	dir	false
+/ab/a//	a,b/*/ab/é	file	false
+a	é/a	file	true
+./*/[a-c]/[a-c]	a/[id]	file	false
+[a-c]\*/é	[id]/a,b/c	file	false
+[ab]	.hidden/b/x.pem	dir	false
+./*\[/**/**b/**	a/a b/x.pem/c	file	false
+ \/{a,b}//	a b/a/a,b	dir	false
+//[a-c]	c	file	true
+,/[a-]/[ab]b/**	ab	dir	false
+{a,b}/*/\[{a,}	x.pem/c/*	file	false
+{a/b,c}{a,b}/{a,b}/x.pem[^b]/.//	/a b	dir	false
+*/?/[^b]/?	.hidden/c/é	file	false
+./[ab]/**	b/c	dir	true
+a	c/*/é/a,b	file	false
+\/[a-]	.hidden/a b	file	false
+ab/\[a/x.pem/x.pem[^b]	b/x.pem/ab/b	dir	false
+//\*[^b]/	.hidden/b	dir	false
+[!a]*/**	.hidden/.hidden/c	file	true
+[!a]é/	é/[id]/x.pem	dir	false
+?b	.hidden/b	file	false
+\*/	/*	dir	true
+ab/\/[ab]{,x}/a	é/x.pem/*/ab	dir	false
+[a-c]//	/a/é	file	false
+[^b]/\x.pem/é/\*x.pem	/x.pem	file	false
+\[/b[a-]	a,b	dir	false
+** 	é/a b	file	true
+**/ab**/{a,b}{a/b,c}/,	x.pem/c/b/ab	file	false
+/.?//	[id]/b/c/*	file	false
+**	ab/[id]	dir	true
+ab*	[id]/é/c/a,b	file	false
+b	/é/c	file	false
+{,x}	x.pem	dir	false
+//{a,}/	a/b	file	true
+//a\[/ b/{a,b}b/ 	/a/é/[id]	file	false
+./a./.	ab	dir	false
+,/b/{a,},	c/a b	file	false
+\a/éx.pem	/*	file	false
+//{a,b}/{,x}-	*/é	file	false
+[a-c]	.hidden/a	file	true
+[ab]/{a/b,c}/**b/{a,b}	*/[id]/x.pem	file	false
+x.pem/{a/b,c}[^b]/?{,x}	b/x.pem/*	file	false
+a{a,b}	a/x.pem/b	file	false
+./?/{a,}x.pem/{a,b}	*	file	false
+**{,x}	a,b	file	true
+x.pem/a/\[?	*/c/a,b/[id]	file	false
+./[a-c]/{a,}[!a]	.hidden/a b/*/c	file	false
+é	a b	dir	false
+{a,b}	*/b/a b/b	file	true
+-	a b/a,b/*/é	dir	false
+ab/\*-/\*	é/é	file	false
+/é[a-]/*a/?**/ 	/[id]	dir	false
+[^b]/**	ab	file	false
+//{,x}\*/[^b]/[!a]	/a b	file	false
+./,/-	/[id]	file	false
+[a-c]**	ab/c/c/a,b	file	true
+-	ab/.hidden/*	file	false
+{,x}{a/b,c}/**	x.pem/é/[id]/[id]	dir	false
+/{a,b}{a,}	.hidden/[id]/[id]/a	file	false
+**	a b/b/.hidden/x.pem	file	true
+\*x.pem/b*/[ab]{a,}//	a,b/[id]	file	false
+{a,}/**	é/a,b	file	false
+**	b	file	true
+a/é,/?[a-]/ab	.hidden	file	false
+ab/[a-c]	/b	file	false
+ *	/[id]/[id]	file	true
+/[a-]?	b/b	file	false
+x.pemb/,é/ab[ab]	.hidden/a,b/ab/c	file	false
+-/\*[a-c]/ab.	b/.hidden/c	dir	false
+/**[ab]/[ab]/{,x}x.pem/	b/c/a/[id]	file	false
+?*/**	a,b	file	true
+x.pemab	x.pem	file	false
+x.pema/{a,b} / [!a]	é/c/[id]	dir	false
+{a,}?	ab	file	true
+\/**	/*	dir	false
+//[a-] /é,	a	file	false
+/*{,x}/\*\*/	/ab	file	false
+{a,b}/**	a/.hidden	dir	true
+**/[ab]*/	x.pem/.hidden	dir	false
+[^b]{a,b}/[!a]/[a-]/[!a]\*	/ab/ab/ab/ab	file	false
+/*/**	[id]/x.pem/é	file	true
+[!a]/{a/b,c}//	.hidden/[id]/a b/é	file	false
+.[!a]/a{a/b,c}/ **/x.pem	b	dir	false
+-	a/*	dir	false
+[^b]{a,}	b/a/a,b/a,b	file	false
+*{,x}	a,b/x.pem/a/[id]	file	true
+[ab][^b]	[id]/.hidden/.hidden/a	file	false
+[a-]/b	ab/ab/[id]/c	file	false
+bx.pem/,ab/*	ab/a	dir	false
+ 	.hidden/*/x.pem	dir	false
+ {a,}	c	dir	false
+[ab]{a,b}	*/.hidden/ab	file	true
+//.	a	file	false
+,	a,b/a/c	dir	false
+\[ab]	*/x.pem/.hidden/a	file	false
+**	c/a/ab/a,b	file	true
+[a-]{a/b,c}/\*/**	[id]/a,b	file	false
+\*//	/é/b/ab	file	false
+é	/a b/é	file	true
+[!a]/{a,b} /[a-c]{a,}	a b/[id]/.hidden/ab	file	false
+?/	a,b	dir	false
+*/**	/é/é	file	true
+ab[ab]/**	b/.hidden	file	false
+\*/a?	b/a/ab/a b	file	false
+//{a/b,c}/[ab]	/é/a b/a	file	false
+**/{a/b,c}/,/-[!a]/-	.hidden/ab/c	file	false
+aba/-?//	c/a/x.pem/ab	dir	false
+ /**	a b/c/.hidden	file	true
+{,x}x.pem/ab	/[id]/*	file	false
+ 	.hidden/[id]/a	dir	false
+*b/[a-c]x.pem	a,b	file	false
+x.pem/[!a]\/ 	x.pem/b/a/c	dir	true
+\?/{a/b,c}/[^b]/,[ab]	ab/a/c/*	file	false
+é /[/**[a-]/{a,}//	.hidden/b	dir	false
+.[/[a-]{a,}/[!a]-/[^b]	c	file	false
+x.pem?/ [!a]	*/.hidden/b	file	false
+\/*/[!a],/**	é/[id]	file	false
+ab	ab	file	true
+*\*/?/{,x}{a/b,c}	é/a b/b	file	false
+./[^b]/[ab]/*/\*	.hidden/[id]/*	file	false
+**/,/{a/b,c}/**	a/a b	dir	false
+?[a-c]	/*/*/*/ab	file	true
+./?[a-c]	b/a b/x.pem/.hidden	file	false
+a	/a,b	file	false
+{a/b,c}/	*/a/*	file	false
+{a/b,c}/?/{a,}	b	file	false
+\*/	/*/.hidden/c/x.pem	dir	true
+[^b][!a]	.hidden/*/*	file	false
+\[ab]	[id]	dir	false
+*	ab/é	file	true
+//[!a]ab	*/*/é/a,b	file	false
+?[^b]	*/x.pem/c	file	false
+./**/[a-]./	a,b/*/[id]	file	false
+// é	é/a/a b	file	false
+*/{a,b}	x.pem	file	false
+/**/**	c	dir	true
+\x.pem	[id]/[id]/ab	file	false
+[ab]	[id]/.hidden/ab/c	file	false
+[ab],/-/ab/é/	/[id]	file	false
+**/	*/é/c/b	dir	true
+ /,	ab	dir	false
+[a-c]//	[id]/.hidden/*	dir	false
+é/.[a-c]/[/a[]a]//	[id]/.hidden/a b	file	false
+[!a][a-]/{a,b}/ \*	ab	file	false
+{,x}*	é/[id]	file	true
+/a	b/a/é	file	false
+bab/ \[/b/{a/b,c}b	ab	dir	false
+\**	ab/x.pem/*/.hidden	dir	false
+*[^b]	a b/c/x.pem	file	true
+**[a-]	x.pem/[id]/a,b/x.pem	dir	false
+//b{a,b}/x.pem,/-/\[{a/b,c}	b/ab/é/é	dir	false
+[!a]*	*/c/.hidden/é	file	true
+ 	a b	dir	false
+/b{a/b,c}/[^b]x.pem	.hidden	file	false
+//\[{a/b,c}	x.pem/a b	file	false
+,/{a/b,c}[!a]	.hidden/a,b/a b	file	false
+**/**	x.pem	file	true
+b[^b]	é/.hidden	dir	false
+,/,/ \[/**	[id]	file	false
+\[/b/\[!a]/**	a/b/ab/a b	file	false
+\//	*/a/a b	dir	false
+*	x.pem/.hidden/.hidden/ab	file	true
+/.[a-c]/-[a-c]//	.hidden/c/b/*	file	false
+/x.pem[a-c]/-.//	x.pem/ab/x.pem	dir	false
+./[ab]/ 	b/b	file	true
+é	x.pem	dir	false
+b/*/x.pem[a-]/[ab]é	*/*/[id]	file	false
+[a-]/[/\*[^b]/**	b/[id]/ab/b	dir	false
+x.pem/{a,b}/[a-]?/\*ab/**	b/x.pem/*/.hidden	file	false
+?/{a,b}/**b	ab	file	false
+*[a-]/**/{a,}\[/{a,b}*//	/.hidden/.hidden/*/c	dir	false
+**/a/{,x}/\[{a,}	*	file	false
+{a,}/,/\*-/-{,x}	a/[id]/ab/a	file	false
+ /**	x.pem/.hidden/[id]	file	true
+./é{a,}	[id]/a	file	false
+- /*/**	/a b/é	dir	false
+{a,}	é/é	file	false
+é/ 	x.pem/a b/*/é	file	false
+/?[a-]/ é	ab/x.pem	file	false
+*{a/b,c}/**	c/ab/b	dir	true
+b/[ab]{,x}/ab	b	dir	false
+/a 	[id]/é/a,b/b	file	false
+/\[\/-[^b]/é?	ab/c/[id]/b	file	false
+{,x}**/,	.hidden/*/ab/a	file	false
+*	[id]/ab/a,b/[id]	file	true
+**/é/{,x}\*/**	é/a,b/é/c	file	false
+\-/é/	x.pem/*	file	false
+/,	/é/a b	file	false
+?[a-c]/ab[a-]/.ab/{,x}x.pem/	[id]/a,b/*	dir	false
+**/**	[id]	file	true
+{a,b}/ab/[a-c]/abb/**	/é/[id]/[id]/ab	dir	false
+-,/{a,b}x.pem	c	dir	false
+**/./{,x}{,x}/\[/a	ab	dir	false
+**[a-]	c	file	false
+[ab]*	/b/ab/ab	file	true
+{a,}/\é//	ab/a/é/x.pem	dir	false
+a[^b]/.a/\é/ab?/**	x.pem/x.pem	dir	false
+*	ab	file	true
+/b[ab]/[!a]/{a,}[a-c]/ab	/a b/c/b	dir	false
+{a,}	b	file	false
+\[[a-]/{,x}/?/[^b],	/a,b/é/*/.hidden	file	false
+\[	b/ab/a/a,b	dir	false
+[ab]?	ab	file	true
+//{a,b}	/c/x.pem	file	false
+[a-c]/ -//	c	file	false
+{,x}/.\/?{,x}/a	é/.hidden/c	dir	false
+//**	c/.hidden/[id]	file	true
+é[^b]/[a-]	a,b	file	false
+b/[^b]./	a b/a	dir	false
+{a,}/{a,}-/\[é	a	file	false
+{a,b}.	ab/.hidden	dir	false
+{a/b,c}/**	c/a b/[id]/a	dir	true
+{a,}/\/-{a/b,c}//	a b/.hidden	file	false
+//*/b	é/a,b/a/b	file	false
+*/\*{,x}	x.pem	file	false
+./[ab]//	a b/a	file	false
+[!a]	c/é	file	true
+**/ab{a,}/	x.pem	file	false
+/ a/é/.	a,b	file	false
+[!a]/	c/.hidden/a	dir	true
+{a,b}/**	[id]/c	dir	false
+**/{a/b,c}/b/[ab]	a b/c	dir	false
+[a-]/{a,}**/**	b/é	file	false
+ {a,b}/**	b/*/x.pem/x.pem	file	true
+?/{a/b,c}é/.	x.pem/a b/c/a b	file	false
+?/[a-c]/b	a b/ab/b	dir	false
+\/.é/a/[a-]/	x.pem/a,b	dir	false
+./{,x}{a/b,c}/**	c/a b/x.pem/.hidden	file	true
+\/\/-/{a/b,c}	a,b/[id]	dir	false
+[ab]/\*	a b/.hidden/x.pem	file	false
+?/\/{a,b}	[id]	file	false
+-/x.pem/ab	x.pem/[id]/a,b	dir	false
+x.pem	[id]/x.pem	file	true
+./[^b]*/ab/é//	ab/b	dir	false
+é	é/b/c	dir	false
+**	a,b/.hidden/a,b/ab	dir	true
+\-/x.pem/ab?/**	é/ab/é	file	false
+**[a-c]/[a-]/a/\*{a,}	a b/.hidden	file	false
+/{a,b}/[a-]/[a-]/?//	ab/c	file	false
+./[a-c]/ 	c	file	true
+[a-c]ab/**	ab/*/c	file	false
+-	/b	file	false
+**	*	file	true
+ab/b{,x}/{a,b}	/a b/*/.hidden	dir	false
+-/{a,}é/x.pem/.[^b]	a,b	dir	false
+? 	x.pem/é/a/a	file	true
+ {a,b}/	*	file	false
+-/\*	é/[id]	dir	false
+./\[[^b]/,//	c	dir	false
+[a-]{a,b}/[^b].	/.hidden/x.pem	file	false
+?/**	/a/*/a b	file	true
+**/[!a]x.pem/a[!a]	b	file	false
+/é	/x.pem	file	false
+**/x.pem/{a,b}/**	/*	file	false
+.?/[^b][a-c]/	*/a b	file	false
+//**	a,b	file	true
+//{a,}//	é/ab/c/*	file	false
+./	b/ab/a	dir	false
+**[^b]	ab	file	false
+**	c/a b	file	true
+ab/x.pem\[	a	file	false
+//[^b]	a	file	true
+./?\*/?ab/\*	a,b/x.pem/b	file	false
+b/[!a]	/a b/c/.hidden	dir	false
+[a-c]	[id]/ab/.hidden	dir	false
+** 	a,b	file	true
+ab\*/[ab]?	*	dir	false
+\/{a,}[a-]/{,x}	a b	file	false
+?	c	file	true
+./éa/[a-c]a/[a-c]-	é/*/ab/a,b	file	false
+[a-c]/**	é/c/a,b/a b	file	false
+*{,x}/**	c/a/a,b	dir	true
+[a-c]/{a,}/\*[!a]/[!a]\[	a b/c	file	false
+/x.pem	.hidden	file	false
+***	c	file	true
+[!a]	.hidden/x.pem/.hidden	file	false
+x.pemb/*/a\*/[a-c]-	a,b/*/a,b	dir	false
+{a/b,c}	b	file	false
+-**/\[/[[a-c]/*	/.hidden	file	false
+**/	a b/a,b/ab	file	true
+//,{,x}/**	a	file	false
+,/b\/	ab/ab/x.pem	file	false
+ab/\*/b	ab/b	file	false
+[a-c]a/[!a]{a,b}	a b/[id]	dir	false
+x.pem/**	x.pem	file	true
+{,x}{,x}	ab	file	false
+/[a-c]{a/b,c}/[ab][a-]	a	file	false
+**/[ab]{a/b,c}	*/.hidden/[id]	file	false
+{,x}{,x}/,x.pem/	a	file	false
+*	*/x.pem/*/a,b	file	true
+[/[a-]	*/x.pem/b	file	false
+ /é	.hidden/[id]	file	false
+[ab][a-]/**	b	file	false
+**/b/{a/b,c}{,x}/./[a-c]{a,}/	/ab	file	false
+[^b]	*/b/c	file	true
+{a/b,c}	*/*/ab	file	false
+[^b]/x.pem	c/a/c	dir	false
+{,x}/\ /[[^b]	*/a,b/é	file	false
+\*/[!a]//	b/b/b	dir	false
+*	.hidden	file	true
+[[/[a-]/\[	a b	file	false
+b /x.pem{,x}/\[!a]	a	dir	false
+// 	b	dir	false
+x.pem?/é-	*	dir	false
+{a,b}{a/b,c}/x.pem{a,b}	/c/é	file	false
+**/**	[id]/a b	dir	true
+?	*/a b/a,b/a b	dir	false
+[a-]a/[^b]/ {a,}/\-	a/*/b	file	false
+[a-c]	a	file	true
+b	/[id]/[id]/a b/x.pem	file	false
+?a	x.pem	dir	false
+[ab]	é/*/ab/a	file	true
+**\[//	a,b	dir	false
+*b//	ab/.hidden	file	false
+{a/b,c}\*/ab/.[^b]/	c	dir	false
+[!a],/**	b/.hidden	file	false
+?/	é/b/é/[id]	file	true
+{a,}/[^b]/bab/[^b]/**	c/[id]/ab	file	false
+a\/[!a],/*/[a-]{a,}/**	a b/a/ab	file	false
+./*	a	file	true
+x.pem[a-]	é	file	false
+./{,x}/.?	a b	dir	false
+aa/?*	é/a b/é	file	false
+{,x}	é	dir	false
+.	a/a	file	false
+{a,}/é*	x.pem/x.pem/é	file	false
+[/\[[a-]	a	file	true
+{,x}/**	*/a,b/[id]/a,b	file	false
+{a,b}**/\[/-/[!a]é//	a,b/*/a b	file	false
+[a-c]	.hidden/ab/a	file	true
+ba/,/[^b]	*	file	false
+ /.?	*/*	dir	false
+\[{a/b,c}/-/	ab/[id]/*/a	file	false
+././{,x}/.	é/.hidden/c	dir	false
+**/ 	a,b/a,b/.hidden/*	file	true
+{a/b,c}/**	x.pem	dir	false
+[^b]\*/,/.*/a	.hidden/a b/é/c	file	false
+[!a]	é	file	true
+\/,/b/*[a-]	b	file	false
+/[a-]\[	.hidden	dir	false
+**/*x.pem/{a,b}/,[ab]	/ab/é/x.pem/ab	file	false
+/[^b][^b]/*/{a,b}/\*{,x}	a b/é/[id]/ab	file	false
+**	*/x.pem/a b	dir	true
+x.pem/	a b	file	false
+{a,}/{a,},	é/a,b/*	dir	false
+\*/\*,	é/a/.hidden	file	false
+**	*/a,b/é/.hidden	file	true
+./[[/{a/b,c}/[!a]/x.pem/	b/ab/[id]/ab	dir	false
+*/{,x}/[^b]/é	[id]/ab/c	file	false
+é/	.hidden/a b/b/b	file	false
+bab/[a-c]é/[^b]//	a b	file	false
+**/**	a	file	true
+abab/b	b/ab/a,b/b	file	false
+**/*/b/[^b]**/é	x.pem	file	false
+{a/b,c}/[a-c]\[/{,x}	é	file	false
+[ab]	c/a,b/a	file	true
+a,	a,b/c	dir	false
+[/-/-{a,}/[a-c][a-c]	a b/*	file	false
+// /[ab]/*/[^b]	a/x.pem/a,b/b	dir	false
+[a-]/**	/a/a	dir	true
+./{a/b,c}/[ab]/[a-]b	x.pem/.hidden/.hidden	file	false
+[^b]	c/b/a	file	true
+[a-]**	*/é/*	file	false
+ {a,b}/a	a b	dir	false
+[[a-]/?	/a b	file	false
+**	a b/a/x.pem/.hidden	file	true
+./[ab]{a/b,c}/\[/ /..//	[id]	dir	false
+./,a	a b/[id]/é	dir	false
+[ab]/**	/b/a	dir	true
+{a,}/,*/{,x}[a-c]//	x.pem/ab/b	file	false
+ -/{a,b}	[id]/c/a,b/a	file	false
+**/[a-c]/{,x}{a,b}/ab	a b/a	file	false
+./?/**	*/*	file	true
+x.pem/\*/{a,b}[!a]	.hidden/b/x.pem/c	file	false
+b	/a/x.pem/b	file	true
+ {,x}/{,x}[a-c]/x.pem[ab]/**	/a,b/a	dir	false
+[!a]/ ./*/[^b]	*/c/x.pem	file	false
+-?/[ab]**/x.pem	ab/*	file	false
+*	a,b/a/b/*	file	true
+**/\*/,/[^b]é//	.hidden	file	false
+\*/a-/[a-]/,ab	.hidden	file	false
+[^b]?/é\[/[!a]{,x}//	a/x.pem/a b/a b	file	false
+**/ 	a,b/c/b	dir	true
+ab	*/a,b/a,b/a b	file	false
+[!a]{a/b,c}/-?/[^b]*/{a,}	/[id]/c	file	false
+//,	[id]/a,b/c	file	false
+{a,}*	/a b/c	file	true
+[^b]/{a,b}/\[-	c/b/x.pem	file	false
+[/./[ab]/**[a-]/	b/a	file	true
+[ab]	ab/.hidden/a b/é	dir	false
+/ab\*/**	x.pem/b/[id]/[id]	file	false
+/[!a]{a,}/a*/,\[/**	.hidden	file	false
+[!a]/[^b]é	é/ab/ab	dir	false
+-	/ab/x.pem	file	false
+**/*/**	ab/a,b/a b	file	true
+[^b]/**/\*\/**	x.pem/*/x.pem	dir	false
+//{a,}[ab]/[ab]/é/[a-]	c/b	dir	false
+[a-c]x.pem/[a-]{a/b,c}	[id]/a/ab	dir	false
+[a-c][a-c]/?/{a,b}\*/,**	*	file	false
+{a,b},	/c/ab/ab/é	file	false
+**	a,b/a/[id]	file	true
+/./x.pem/-b	é/a	file	false
+\*[^b]	/é/.hidden	file	false
+{a,}{a/b,c}/?b/**/é	*/x.pem/b	file	false
+{a,}[!a]	a b/a,b/*	file	true
+ab[ab]/?./?/{,x}\*	/b	dir	false
+[!a]/a/	[id]/c/a,b	file	false
+**/	c/ab/b/*	file	true
+\[\*	/a b	file	false
+[!a]	ab/*	file	true
+**/a{a,}//	[id]/a b	file	false
+,	[id]/[id]/b/b	dir	false
+ {a/b,c}/\[\[/{a,b}{,x}/a{a,}	a/[id]/b/.hidden	dir	false
+./[ab][ab]	b	dir	false
+/** 	a b/b	dir	true
+x.pem/\[b	.hidden/[id]/[id]/[id]	dir	false
+[!a]{a,b}	a,b/ab	file	false
+./-ab/**	.hidden/a/c/c	file	false
+*/**	/x.pem	file	true
+é/** 	*/x.pem/a,b	file	false
+**/é\*/ab	x.pem/.hidden/a,b/a	file	false
+/{a,} /a[ab]	.hidden/[id]	file	false
+/**/[a-c]	a	file	true
+*/,/b	a b/ab/*	file	false
+a[ab]/[a-c][a-c]/[a-c]**	[id]/c/x.pem/ab	file	false
+,[^b]/-**	/c/a,b/a,b	file	false
+[ab][a-]//	b	file	false
+[!a]*	x.pem	file	true
+**/x.pem{a,}	é/b	file	false
+.	b/a,b/b/a b	file	false
+ab*/[^b]a/\*	c/a b/a/c	dir	false
+[!a]	.hidden/[id]/b/é	file	true
+**/b/{a,}[a-]/[!a]/\*	.hidden	dir	false
+,/**	[id]/x.pem	file	false
+b/x.pem?	é/é/a b/a,b	file	false
+*/\*é/[a-]/	é	file	false
+*[ab]	ab	file	true
+**[a-]/[^b][a-]/[a-]/**	*/[id]	dir	false
+[[]a]/{,x}./ 	b	file	false
+*/	*/b	dir	true
+{a/b,c}/b/[^b]//	a,b	file	false
+[a-]/?/[ab]	é/é/[id]/a	dir	false
+{a,b}[ab]	.hidden	dir	false
+*{a,b}	*/x.pem/ab	file	true
+//{a/b,c}/{a,b}ab	[id]/b	file	false
+ab[a-]/?/{a,}/[!a]**/	/.hidden/a b	file	false
+{a,b}/[a-c][ab]/?[ab]	*/*/a,b	file	false
+./[!a]ab	*	file	false
+a	a	file	true
+{a,} /\*[ab]/{,x}//	*	file	false
+[^b]	ab/é/x.pem	file	false
+\/{a/b,c}a	a b	file	false
+**/ 	ab/a,b	file	true
+[a-]	/a,b/ab	file	false
+é[a-]/[a-c]/,/-	b/a b/.hidden	file	false
+b/?	.hidden/ab/[id]	dir	false
+\[/[ab]\*/	x.pem/x.pem/a,b/ab	file	false
+**/*	x.pem/a b/[id]/c	file	true
+-{a/b,c}	c	dir	false
+[^b]ab/\* /\/	[id]/a	file	false
+**/[^b]/**	a	file	true
+,\[/	/é/a,b	file	false
+\[/\*//	a,b/a b/.hidden/a b	file	false
+**/[a-]?/*	/ab/x.pem	file	true
+ab/x.pem/b/**	a,b/x.pem	file	false
+{,x}é/ /x.pem	a,b/[id]/a/b	file	false
+\*	é/a,b	file	false
+[a-c][^b]/*-/ /b	a,b	file	false
+[a-]	é/c/a	file	true
+{a,b}é/aab/[ab]{a,b}	x.pem/c/a,b	file	false
+\b/-/?\[/**	a b/é/ab/[id]	file	false
+é[a-c]/ //	ab/é/é	file	false
+{a,}{,x}	a b/a	file	true
+,/\[é/[a-]	x.pem	file	false
+\*/[a-]	/a	file	false
+\[/x.pem/**	b/a b	file	false
+**	[id]/é	file	true
+x.pem	a b/.hidden/é	file	false
+**ab/b/ab/-[!a]	c	file	false
+//*	a,b	dir	false
+**/./a/{a,}[ab]/	[id]	dir	false
+./,	x.pem/a	dir	false
+{a,b} /[!a]	a/c/*	file	false
+//*	.hidden/a b/x.pem	file	false
+a/	a	dir	true
+x.pem/[/\[/[^b]/**	c/*/.hidden/x.pem	dir	false
+b?	a,b	file	false
+ 	*/*	file	false
+a/\[/[a-]/,/	é	dir	false
+**/{a,b}{a,}	b	file	true
+?//	b/a,b	dir	false
+éab/{,x}{,x}/ab	é/é/.hidden/b	dir	false
+/{a/b,c}x.pem/é/bx.pem/ 	b	dir	false
+é	é	file	true
+[a-c]/{a,}/?	[id]/a,b/c/.hidden	file	false
+{a,b}/?[/-/-[ab]	*/[id]	file	false
+{a,}b/?/	[id]/b/x.pem/*	dir	false
+//[a-c][ab]/?/[!a]	a	file	false
+./**	[id]/é/ab	file	true
+{,x}./{a,b}	a	file	false
+\[/?	*/x.pem/[id]/a,b	file	false
+[^b]/\*/?/?	/a,b/a,b/c	file	false
+./**	c/*/x.pem	file	true
+/{a/b,c}/é	[id]/a,b	file	false
+ //	é	file	false
+[b/-/[a-c]	c	file	true
+[[/\-/{,x}[ab]	a b	file	false
+{a,b}{,x}/b[^b]/{a,b}/[a-]	é	file	false
+**?/?/{a,b}a/{a,}a	é/b/a,b/x.pem	dir	false
+[a-]/{,x}-//	[id]	file	false
+**	c/ab	file	true
+\*	x.pem	file	false
+{a,}	c	file	false
+[a-c]/\[{,x}/ab-	ab/a,b/[id]	file	false
+{a,}[a-c]/[a-]	a,b/é/é/a	dir	false
+x.pem/ab/**/[!a]	é	file	false
+{a,}[!a]	a b/é/c	file	true
+\[[ab]/ {a,}/[a-c]	ab/*/x.pem	file	false
+,*/*{,x}/[a-]	a,b/ab/*/a	file	false
+** /{a,}/,{a/b,c}/{a,b}	.hidden/x.pem/c	file	false
+**[!a]/[a-c]/?	.hidden/x.pem/ab/.hidden	dir	false
+[ab]/	a	file	true
+./é/	a/a/a	file	false
+[^b]x.pem	/.hidden/[id]	file	false
+./*/*/,/	a	dir	false
+//**	/*/b/[id]/*	dir	true
+x.pem/\*	ab	file	false
+[a-c]/?	[id]	file	false
+é/\**/é[a-]/[!a]/**	c/a b	dir	false
+{a/b,c}	ab/ab	file	false
+é/?/\*/	a	file	false
+.**	b/é/c/*	file	false
+**/[!a]	c/x.pem/*	file	true
+[ab],	ab/*/*/*	dir	false
+{,x}/*x.pem/{a/b,c}[!a]/{a,b}{,x}	[id]/a,b	file	false
+./abx.pem/{a,}{a,}/**	é	file	false
+[^b]	c	file	true
+{a,}/**	ab/c/a	file	false
+//[!a][^b]/	ab	file	false
+./[a-c]/{,x}é	x.pem/ab/é/b	file	false
+[^b]	.hidden/*	file	true
+b 	a,b/x.pem/b/x.pem	file	false
+{a,b}	x.pem/*	file	false
+ /[ab][a-c]/*/b	[id]/*/a/b	file	false
+./[a-c]\*/[!a]./**	a/c/a,b/.hidden	file	false
+./ 	*/ab	file	false
+[^b]	x.pem/a/é	file	true
+{,x}/[a-]{a,}	x.pem	dir	false
+[^b]/{a,b}	a,b	file	false
+[ab]ab/[!a]/[^b]	x.pem/*	file	false
+[ab]/ [a-c]	.hidden/a	dir	false
+**	c/c/.hidden	dir	true
+abx.pem/[ab]//	[id]	file	false
+[a-],/	c/x.pem	file	false
+?a/\*/[\/[^b]	a,b/é/a b	file	false
+x.pem,/ab	ab/b/a b/*	file	false
+[!a]/[!a]/{a,b}	é/*/*	file	false
+[[a-c]	a,b/*/*/b	file	true
+//ab**/ /[^b]/x.pem{a/b,c}	a b/[id]/[id]/é	dir	false
+./\*/.	a b	file	false
+**{,x}	/a,b	file	true
+\*/\\/[ab].	é	file	false
+[!a]{,x}	.hidden/[id]/a,b	file	false
+[a-c]	/ab/a/ab/a b	dir	false
+ba/,x.pem	x.pem/*/.hidden/[id]	file	false
+[!a]/ 	b/*	file	true
+\\/**	b/b/c	file	false
+[ab]/[a-c],/{,x}{a,b}	a,b/é/c	file	false
+\[[/b{a,b}/ab[ab]/?/**	ab/b/a/.hidden	dir	false
+x.pem{a/b,c}/[!a]/[a-]	[id]	file	false
+{,x}/[^b]/é-/ab{a,}	[id]/ab	dir	false
+[^b]/{a/b,c}é/x.pem/**	b/a/*/[id]	file	false
+[^b]	x.pem/a,b/*	file	true
+b/\[x.pem/**	.hidden/.hidden/x.pem/a,b	file	false
+?{a,}/**	a b/c	file	false
+[\[/.[a-c]/x.pem{/}	a,b/ab/a,b/b	file	false
+-/ab/[a-c]/*	c/a/*/a	file	false
+{a,}{a/b,c}/{a,b}*/?//	*/a,b	file	false
+././\[a/[*/[a-c][^b]	é/[id]	file	false
+[ab]/{,x}/{a,b}/x.pem\*	b/c/.hidden	file	false
+{a/b,c}/a/./{a,}	/ab	file	false
+[ab]*	a b	file	true
+/,/**//	*	dir	false
+\[?/**	x.pem/é	file	false
+?/ [!a]/{a/b,c}/./**	.hidden/a,b	file	false
+**/**	a b/b/b	file	true
+\[[ab]/[a-]{a,b}/**/\*[!a]	x.pem	file	false
+b/[ab]	/c/a,b	file	false
+\ /{a,}/a/ 	[id]/é/a b/c	file	false
+{a/b,c}	é/a,b	dir	false
+ /**/{a,}	a	file	true
+[ab]/,/x.pem	ab/a,b/b	file	false
+[ab]/**?/**	b/ab/x.pem/[id]	file	true
+é/{a,b}/x.pem/{a,}a	[id]/.hidden/a b	dir	false
+,/{a,b}\*/{a,}	a	file	false
+**/***	c/[id]/c/a,b	file	true
+/./{a/b,c}/[ab].	x.pem	dir	false
+./{a/b,c}	a b/.hidden	dir	false
+ab	a b/*	file	false
+**	é/*/a b/a	dir	true
+\/ab./[^b]/**	b/x.pem/c	dir	false
+{a,}b/[a-]?	*/[id]/é/[id]	dir	false
+[[^b]/aab/é	b/x.pem	dir	false
+**/\[/[a-c]x.pem/**	[id]/é/.hidden	file	false
+./[a-c]**/	a	file	true
+[a-c]?/{a,b}[a-]	.hidden/x.pem	file	false
+./\[,/*{a,b}	ab/x.pem	file	false
+-/[!a] /	x.pem/a,b/[id]	dir	false
+*[!a]	a b	file	true
+b/[ab]\[/[^b]{,x}/?	/a/.hidden/ab/b	file	false
+[!a][a-c]/[^b]/-/{a/b,c}-	/.hidden	file	false
+x.pem/a[!a]	/a/[id]/*	file	false
+//x.pem	/é/[id]/a/é	file	false
+{,x}[a-]/	a	file	true
+\[]a]/b/[^b]?	a/a	file	false
+?[^b]/[/[^b]**/{a/b,c}[^b]	x.pem/x.pem/b	file	false
+x.pem{,x}/	x.pem/é	file	true
+?/{a/b,c}a/	é/.hidden/c/ab	file	false
+ /-a	a/a,b/x.pem	file	false
+{a,}//	a,b/[id]/a	file	false
+./**	é/b	file	true
+./,/\/?/	ab/*/a b	file	false
+[^b]	a b/[id]/.hidden	file	false
+ /	.hidden	file	false
+./**	/[id]	dir	true
+abx.pem/\{/\[{a/b,c}/[^b][a-c]	é/.hidden/[id]	dir	false
+**/x.pem,/{,x}/[a-c]	a,b/a,b/x.pem	file	false
+*	a/x.pem	file	true
+[!a]\*/	c	dir	false
+**/{a/b,c}é	ab/[id]/.hidden/a b	file	false
+./*/**	é	file	true
+{a/b,c}	b/[id]/b	file	false
+b{a,b}/é\[/**[a-c]	.hidden/c/[id]	dir	false
+ -/{,x}/{,x}/[a-c]\[	é/[id]	file	false
+**/**/	/a b/[id]	dir	true
+ /	a,b/c/b	file	false
+é{,x}/,	a,b/a/a,b	file	false
+./?	/é	file	true
+ \[/{,x}//	a b/[id]/a/*	file	false
+[^b]/\[/,	a	file	false
+/[[^b]	é	file	false
+{a,}/ /[a-]/**	a,b/*	dir	false
+\*/.{,x}	*/a/é	file	false
+***	[id]/*/*/c	file	true
+**/{,x}\[/[!a]x.pem/é./[^b]/**	ab	file	false
+\*[ab]/[ab]{,x}/[!a]\/[^b]/**	/*/a	file	false
+{a/b,c}\*	ab/b/a b	file	false
+,[/[a-c]/	.hidden/ab	file	false
+**/**	.hidden/a b	file	true
+**/\[/,{,x}/**/[^b] 	c/.hidden/a,b	file	false
+[!a]{a,}/[ab]	ab/[id]/a,b	file	false
+\[/ [a-]	c/a b/b	dir	false
+//{,x}{a,}/	a	file	true
+./[!a][ab]/[[]a]/\[{a,b}/	a b/c	file	false
+./{a,b}	[id]	file	false
+[ab]a/[a-][ab]/**	b/a,b	file	false
+x.pem./**/[ab]\[//	*	file	false
+[!a]	b	file	true
+//\\*/**	/ab/ab	dir	false
+/*	é	file	true
+\[/{,x}	a b	file	false
+[^b]/	c/x.pem	dir	true
+{a/b,c}//	b/a b/a	file	false
+[ab]*	a b	file	true
+ /-{a,}	a b/a,b/a b	file	false
+?ab/ab-	[id]/.hidden/a,b/é	file	false
+{a/b,c} 	ab/.hidden/.hidden/a	file	false
+ab/-{a/b,c}	/x.pem/[id]/a b/*	file	false
+[!a]/{a,b}?	/*	file	false
+{a,}[!a]	a,b/é	file	true
+**/-{a,}/	a,b/*	file	false
+./b/**-/./\*-	a b/a b	file	false
+{,x}/[^b]	[id]/a b/b	file	false
+abx.pem/,	é/a,b	file	false
+ [^b]	*/[id]/a,b	file	false
+?	a,b/a,b/a,b/b	file	true
+{a,b},/ 	/ab/*	file	false
+{,x}\[	a,b	file	false
+[!a]	a b/é	file	true
+{a,},/[ab]\/[!a],	b	dir	false
+{a,b}é/[a-]/b/{a,b}	/x.pem/a	dir	false
+éab/[!a]b/.	*/*/b	dir	false
+/\*/**/[ab]/?.	/b/.hidden/[id]	dir	false
+**[^b]	/a/c	file	true
+**/****	é/a b	dir	false
+// /./{,x}/?//	/c	dir	false
+/-,/{,x}/[a-]	/a,b	dir	false
+./{a/b,c}[!a]	a/*/a,b	dir	false
+a**/	ab/ab/x.pem	dir	true
+**/é.	/a/a,b/.hidden/c	file	false
+[^b]//	a,b/é	file	false
+*{,x}	.hidden/c/a b	file	true
+**/{a/b,c}/[^b] 	/*/a/[id]/b	file	false
+./*é/[a-]*/[a-]é	[id]/[id]	file	false
+**/**	c/ab/*	file	true
+**/./[/[]a]//	b/a b/x.pem/b	dir	false
+-b/*é/ /é	ab	dir	false
+**/ab	a/ab/ab	file	true
+*/[!a]/**/,/**	[id]/a/a	dir	false
+x.pem/?	a b/é	file	false
+{,x}/a/	a,b/ab	file	false
+é	[id]/a	file	false
+[!a]	b	file	true
+ab//	*/ab	file	false
+[!a][^b]/[ab]	*/a,b/.hidden/c	file	false
+{a,}	c/a	file	true
+ab/,[!a]	[id]/*	dir	false
+//\/,[a-c]/**	[id]/.hidden/é	file	false
+./	.hidden/é/*/a	dir	false
+.{a,}/{a,b} 	/*/é/x.pem	file	false
+**/{,x}a/**	x.pem/a	file	true
+[a-]/*	a,b	file	false
+./[a-c][a-c]/{a,}/{a,}[^b]/\//	ab/a/b	file	false
+//[*/[]a]b/{a/b,c}	*	file	false
+*	ab	file	true
+{,x}/[^b]	b	dir	false
+\*{,x}	[id]/b	file	false
+/[a-]	b/c/a,b	file	false
+/[^b]/{a,}x.pem	a/x.pem	file	true
+?**/-/[^b]	b/a/.hidden/c	file	false
+[a-]/ab{,x}	c/b/ab/[id]	file	false
+[/[ab]/\[{,x}/*/**	a,b/b	file	false
+./x.pem{a,}/x.pem//	/x.pem/.hidden	dir	false
+./{a/b,c}/**	c/c/a b	file	true
+ab/ab{,x}/\[/[a-][!a]/	a b/é/[id]	dir	false
+/é/\[ab]	.hidden/b	file	false
+{-/}/x.pem[^b]/[ab]x.pem/	é/*/a	file	false
+[a-]	b/*	file	false
+\[[!a]/[a-c]/[^b]/ab	a,b/a,b	dir	false
+./*	/b	file	true
+./[a-c]a/-ab	[id]/b/*/ab	dir	false
+?/	[id]	dir	false
+**/*//	ab	file	false
+**/{a,b}?	ab	file	true
+?/{a,b}[a-]/\/é{a,b}/	.hidden/a,b/a b/a,b	dir	false
+ab	ab	file	true
+**/[a-c]/b/	a b	file	false
+{a/b,c}/,,/?x.pem/{,x}/	.hidden/c/[id]/a b	dir	false
+b{,x}	é/b/ab	dir	false
+\[\/[ab]	x.pem	file	false
+*b/**	/a b/b/[id]/[id]	dir	true
+b[^b]/bé	é/é/.hidden/é	file	false
+{a,}?/[ab]**/b./-	a,b/ab/é/ab	dir	false
+a/-é/[^b]é	é/é/é/a b	file	false
+*//	x.pem	file	false
+//?/\/[!a]	*/a/c/b	file	false
+[a-]/[ab]/{a/b,c}/	a,b/a,b	dir	false
+[!a]	c	file	true
+ba	.hidden	file	false
+\/[a-]//	b/a	dir	false
+\*/{a/b,c}	*/é	file	false
+**	*/*/a b/[id]	dir	true
+./-/\/[a-c]/.	[id]	dir	false
+\[**	a/a b	file	false
+[a-c]/[{,x}/{a/b,c}\*/[a-c]	[id]/c/é	dir	false
+//**	x.pem/é/a b/a b	file	true
+\x.pem	.hidden/a b	dir	false
+a\[/**/b	b/.hidden/c	file	false
+[[ab]/ /?	b/x.pem/b/ab	dir	false
+-	c/a b	dir	false
+**	ab/[id]	file	true
+.[ab]/[^b]/a/,[a-]/	a b/x.pem/c	dir	false
+[^b]/\/{a/b,c}{,x}	a,b	dir	false
+b	é/x.pem/[id]	file	false
+**/**	/a b/é/ab	dir	true
+[a-c]-	c	file	false
+/[^b]{a/b,c}	*/.hidden	file	false
+[a-c]{a,}	a	file	true
+\*a	x.pem/c	dir	false
+aba/[ab][ab]/**	*/b/é/c	file	false
+ab/-/b/ {a,b}	a,b	dir	false
+**[!a]	b/*/*	file	true
+?./.x.pem/ */[a-c]	a,b	file	false
+{a,}/*[ab]/[a-c]	ab	file	false
+**/	[id]/b	dir	true
+[^b][a-]/.x.pem	*	file	false
+/[ab],/b[a-c]/{a,}?	/a/c	dir	false
+**/é/*/[[]a]/\*	a,b	file	false
+/[ab]	b	file	true
+\./\/{,x}	.hidden/c/a b	file	false
+x.pem/[!a]**/{a/b,c}/{a,}/	[id]/[id]/ab/a b	dir	false
+{a/b,c}/x.pem	*/é/x.pem	file	false
+./[!a][a-]/.	*	dir	false
+**	ab/.hidden/a/b	dir	true
+ab\[/\[é/\//	ab/a,b/x.pem	dir	false
+a	c/*/a,b	file	false
+*	a/a	file	true
+./{,x}.	/a b/a,b	file	false
+ab[^b]/?/\[{,x}	*/x.pem/c	file	false
+{a,b}*	x.pem/a,b/é/a	file	true
+[a-c]\/**/\*	é	file	false
+./x.pem{a/b,c}/[!a] 	*/x.pem	file	false
+**ab	[id]/a	file	false
+[ab]/{a/b,c},/[ab]/?	a b/a b	file	false
+?[a-]/{a,}[!a]/{a,b}/?	*/x.pem/a/x.pem	file	false
+/[a-c]\/[a-c]/.{,x}	x.pem/a/*/b	file	false
+//x.pem{a/b,c}	ab/ab	file	false
+**[ab]/**	a,b/é/b/c	dir	true
+\[/x.pem\[/{a,b}	/a b	dir	false
+./x.pemé/[a-]	.hidden/é/b	dir	false
+./\/é//	[id]	file	false
+**[!a]	*/c/a,b/ab	file	true
+.[a-c]	c/ab/a b	file	false
+{,x}/\[/{a/b,c}b/[a-]{a,}	c/x.pem/a/a	file	false
+**\*/{a,b}{a/b,c}//	*	file	false
+[ab]{,x}/\*/{,x}	/*	dir	false
+x.pem-	a,b	dir	false
+a	a	file	true
+{a/b,c}a//	[id]	dir	false
+**/[a-c]a/*/*	a	file	false
+**/{,x}[^b]	b/é	file	true
+ab/[a-c]	/c	file	false
+\[\/	a/ab/[id]/a b	file	false
+{,x}./-{a,b}/[!a]//	.hidden	file	false
+*é	b/.hidden/.hidden/[id]	dir	false
+[a-c]**	*/a,b	file	true
+?/**	[id]/a,b	file	false
+*\[	a b	file	false
+./é[a-c]	é/x.pem	dir	false
+/{a/b,c}/[!a][^b]/[^b]	.hidden	dir	false
+  /**?	é	file	true
+{a/b,c}b/**	/c/.hidden/a	file	false
+-/{,x},/é/{a,}/**	a b/a b/é/x.pem	file	false
+***	x.pem/é	file	true
+/ab	/ab/*/ab	file	false
+/[a-]\/\\	a b/a	file	false
+./**	[id]/é/x.pem	file	true
+[a-c]{a/b,c}	x.pem/x.pem/b	file	false
+ \/{a/b,c}/ab[ab]//	*/*	dir	false
+\[/[!a]é/\/	/*	dir	false
+./**	a,b/a,b	file	true
+/[a-]/{,x}[ab]/[a-][a-c]	.hidden	dir	false
+***	c/a b	file	true
+\*/\[[ab]/*	a b/a b/*/.hidden	dir	false
+./{a,b}x.pem	.hidden/[id]	file	false
+-ab/*	a/.hidden	file	false
+\*	c/*/a/a b	file	false
+**/**/	.hidden/c/é	dir	true
+//\*/**/**//	.hidden/a b	file	false
+{a,b}/\[é/\*/[!a]*/**	*/[id]	file	false
+-/?	/a/c/é/c	dir	false
+,	x.pem/[id]	dir	false
+ab/{a/b,c}/****/,	b/é/a,b/a b	dir	false
+[^b]**	*/*/a,b	file	true
+?/	a,b/c	file	false
+./[a-c]*/[\[/[]a]	*/a,b	file	false
+?{a,b}	a/ab	file	true
+[a-]//	c/x.pem	dir	false
+ /[a-]-/[a-]	a,b/a/é	file	false
+**/ ab/a/\[{a,b}/[^b]	*/a/é/x.pem	file	false
+[!a]/ab\[/[^b]	é/b	dir	false
+{,x}/[ab]{a,}/{a,b}/*	a,b/ab/ab	file	false
+[a-] /	/c/ab/a	dir	false
+/é/**	é/a b/a b/é	file	true
+ ./\*	/b/é/a	file	false
+é/{,x},/b//	*/é	file	false
+[^b]/{a,b}[!a]/,b/{a/b,c}	/.hidden/*/x.pem/.hidden	dir	false
+**	[id]/.hidden/[id]	file	true
+**/[^b]	a b/a/.hidden/x.pem	file	false
+**/-{a/b,c}/[^b]	é/a	file	false
+,x.pem/\*/{,x}/ .	a b	file	false
+/**[a-c]/	/a,b/é/ab	file	true
+// {/}**	[id]	dir	false
+[^b]b/b/[a-c]{a,b}/**	*/é	file	false
+?	x.pem/c	file	true
+*/?{,x}/*	c/c/a	dir	false
+ /\ab	*/a b/b/c	file	false
+?/**	x.pem/c/x.pem/x.pem	dir	false
+{a,}[!a]/	ab/b	file	true
+{a/b,c}/**/x.pem,	.hidden	file	false
+b/b[/,[ab]	x.pem/ab/[id]	dir	false
+/**	.hidden/x.pem/*	dir	true
+{a,b},/\[.	[id]/[id]	file	false
+\/*{,x}	a b/c/a,b/b	dir	false
+-/	a b/é	file	false
+[^b]/[a-c]**/[!a]	é/é/é	dir	false
+/**-	b	file	false
+**[ab]	.hidden/é/ab	file	true
+{a/b,c}[!a]	x.pem	file	false
+x.pem/**	.hidden	dir	false
+{a,}	a,b	dir	false
+/{a/b,c}?	ab/a,b	dir	false
+*/**	b/.hidden/b/é	file	true
+//[a-c]b/x.pem	ab	file	false
+./ 	.hidden/.hidden/ab/a	dir	false
+x.pem?/[^b]/{,x}	é	dir	false
+//{a,b}/	x.pem	dir	false
+?*/{a/b,c}ab/{a,}[^b]/?[^b]	é	file	false
+./*/**	a b/[id]/x.pem	dir	true
+\./[\/.[]a]	[id]/ab/[id]/x.pem	file	false
+././**	c/.hidden/a,b	file	true
+[a-]/[ab]{a,b}/{a/b,c}/.	é/.hidden/a/a,b	file	false
+?	b/a b/a,b	dir	false
+./,	a,b	dir	false
+{a/b,c}[!a]/	[id]/a b/[id]	file	false
+*[^b]	x.pem	file	true
+{,x}**/[a-c]	[id]/a,b	dir	false
+/\**	a b/ab/b	dir	false
+,*	/a	dir	false
+**/**{a,}/[^b]**/[!a]{a,}	.hidden	file	false
+**	a,b/x.pem	dir	true
+./é?	x.pem	dir	false
+[a-c]	.hidden/a,b/é	dir	false
+ab[!a]/[a-c]	c/c/x.pem	file	false
+[!a]*/{a/b,c}/.{a,}//	a/x.pem/b	dir	false
+{/}	/ab/*/*	file	false
+?	/ab/[id]/x.pem/é	file	true
+x.pem**/{a/b,c}/x.pem	/a/b	dir	false
+x.pem/[ab]é/?	ab/ab/a,b/a b	file	false
+**\/ab	*/é/a	file	false
+{a,b}/**	b/a b/b	dir	true
+[!a]//	*/*	dir	false
+* /**	[id]/ab/a	dir	false
+**/{a,}{a,b}/[a-c]/	a,b/a b/*/b	file	false
+\*/{,x}[a-c]/é	.hidden	file	false
+**	ab/é	file	true
+éa	a b/c	dir	false
+\*-/é/[b/[!a]{a,b}	ab/c	dir	false
+**	*/c	file	true
+{,x}/./.{a/b,c}/	a,b/.hidden/ab	file	false
+/é	/a,b	dir	false
+{a,}/**[!a]/,*	a,b/a/ab	dir	false
+\[**/a./[!a]{a,}/{a,b}	.hidden/é	file	false
+**/a**	a/b/.hidden/é	file	false
+/a/-/**x.pem	ab	dir	false
+./{a/b,c},/\[!a]/{a,b}/[ab]x.pem/	é/[id]/c	file	false
+//?//	x.pem	file	false
+[a-c]	a/x.pem/c	file	true
+*{a/b,c}	*/a b	file	false
+[a-]/{a/b,c}/-	é/[id]/a,b	file	false
+*,/{a/b,c}[a-c]/?	c/a,b/x.pem	dir	false
+**/,	a,b/a/a b	file	false
+??	a/ab	file	true
+{a,}{a/b,c}	ab/b	file	false
+[ab]/{a,}/-	a/a,b/é	dir	false
+**/[ab]{,x}	b	file	true
+**/x.pem\[	a,b/ab	dir	false
+././**	b/a b/a,b	file	true
+{a/b,c}/?./[ab]é	*/b/[id]/a,b	dir	false
+/./,?/{a/b,c}[a-c]	*	file	false
+é/x.pem/[ab]	a/a,b/ab/x.pem	dir	false
+/a	é	file	false
+*/ 	/*	dir	true
+**ab/ab/x.pem/\*	[id]/é	file	false
+-/{,x}/{,x}//	a,b	file	false
+./**	[id]/b/é/a	dir	true
+{a,b} /[^b]/{a/b,c}/-/	*/x.pem/*	dir	false
+ {a,}/é/./ b/	/ab/*/a b/é	file	false
+{a,}[^b]/[a-]x.pem	a b/[id]/c	file	false
+[^b]a/{,x}{a/b,c}/.[a-]	c/[id]/a	dir	false
+****	[id]/*	file	true
+{a/b,c}-	a/ab/*	dir	false
+ {,x}/{a/b,c}	a	dir	false
+*	/[id]/[id]/a,b	file	true
+{a,b}b//	c/a b/x.pem/.hidden	file	false
+{a,b}/[ab]/\*/é[a-]//	é	file	false
+[^b]/**	[id]/*	file	false
+*	b/[id]	file	true
+\/**	a	file	false
+/x.pem/b/[ab]/b	*/ab/*	dir	false
+[^b]/\[/{a/b,c}\*	x.pem/b/b/a,b	file	false
+./{a,b}	a,b/ab/c/a,b	file	false
+*	.hidden/[id]/a	file	true
+[a-]/**é/ [a-c]	ab/é/a/x.pem	file	false
+?	x.pem	file	false
+-//	ab/.hidden/a	dir	false
+**/?/\*[a-c]/*[^b]	ab/c/a	file	false
+**	.hidden/a,b/c	file	true
+b/**	x.pem	file	false
+//{a,}/{,x}{a/b,c}/x.pem	é/a/*/[id]	file	false
+[ab]{,x}	*/.hidden/b	file	true
+\/b 	*/é	file	false
+//ab	a b/a/b	file	false
+?/{**/\*/{a,}}	a,b/é	file	false
+x.pem/[^b]/[!a]a	a b/a/*/*	file	false
+[!a]	a/*	file	true
+//\[?	*	file	false
+**/\*	a b/c/a b/*	file	true
+bb/a/ -/é	[id]	dir	false
+é/-	.hidden/x.pem	file	false
+x.pem /**	*/a,b	file	false
+{a,}/[a-c],/,/[!a][!a]	a,b/[id]	file	false
+**	a,b	file	true
+**/\[é	b/a b	file	false
+{a/b,c}{,x}/	x.pem/a b/a,b/*	file	false
+{,x}/[ab]/x.pem[ab]	.hidden/a/é/é	file	false
+a/b[^b]/x.pem{,x}	ab	file	false
+é/a\*//	ab/c/[id]/a b	dir	false
+[a-]	é/.hidden/x.pem/a	file	true
+**/[a-c]*/[^b]	a b/a,b/a b	dir	false
+/a/**	x.pem/a b	file	false
+.x.pem	x.pem/é/b/a,b	file	false
+**/\*/x.pem	*/x.pem	file	true
+[!a]{a,}/{a,}	x.pem	file	false
+[a-c]	b	dir	false
+b/é/\}/**[a-c]	a,b/é/x.pem/[id]	dir	false
+-/x.pemé/*/?	/b	file	false
+//[a-c]/**	c	file	true
+*/[ab]*	x.pem/a	dir	false
+[^b][!a]/\*/ ?/[!a]{a,b}/	x.pem/*	dir	false
+./{a,}/{a,b}{a,b}	/ab/.hidden	file	false
+ ./**	c	file	true
+//?/[^b]/ab{a/b,c}/**	a b/a,b	file	false
+[^b]ab/-*/**[a-]//	x.pem/.hidden/a/x.pem	file	false
+,//	a/*/a,b	dir	false
+./[/\[/[a-]/[a-] 	[id]/é/a	file	false
+**	[id]	file	true
+**/[ab]/\*[a-]/{a,b}/x.pem[a-c]	[id]/c	file	false
+ab//	a,b/.hidden	file	false
+/[ab]x.pem/{a,b}{a/b,c}	.hidden	file	false
+é 	é	file	true
+[^b]/[ab]//	b/ab/.hidden	dir	false
+[!a]/*/	b	file	false
+//,/**/a/[!a]{a/b,c}	ab	file	false
+b/,/-[!a]	x.pem/[id]	file	false
+\b/**	b/é/ab/a,b	dir	true
+\[	/[id]/a,b	file	false
+* /\/[ab]/ ?	.hidden/a/c	file	false
+*é	a,b/c	file	false
+./*/**	[id]/a/ab	file	true
+**/abx.pem/\[a-]/{a/b,c}	*/c/é/a b	file	false
+-/[ab]\/-\*/,	a b	file	false
+//ab[^b]	/b/.hidden/*/c	file	false
+*{,x}/ 	c/a b/b	dir	true
+./\[/?./\[!a]	/é/é/a/a	file	false
+\*	a	file	false
+\/**	.hidden/c/é	file	false
+??/[ab]/b	.hidden/ab	file	false
+\.	.hidden/[id]	file	false
+**/é*/{a/b,c}/[a-]/b/	é/[id]	dir	false
+*	/ab/é/[id]	file	true
+.\[/[a-c]	b/a,b/[id]/é	file	false
+\[	a/é/a b	dir	false
+[a-]/b/**	*/b/*	file	false
+[!a]	c/a/*/a	file	false
+,/\[*	x.pem/é/x.pem/c	dir	false
+//*é/	é	file	true
+\*/[a-c]/{,x}	.hidden/*	dir	false
+?	é	file	true
+//**/[ab]	[id]/a	dir	false
+./[^b]	a,b/c	dir	false
+[a-c][^b]/,ab/[ab]**/[a-c]-	a b/[id]	file	false
+[^b]-/x.pem\[	/a,b/a b/a b	file	false
+b	b	file	true
+//x.pemé/.{a,b}/	.hidden/ab	file	false
+ [!a]/*	/.hidden/[id]/c	file	false
+?/**[^b]/é/[a-]	ab/b/a,b	file	false
+ **/**	a b/c/*	file	true
+//[a-c]/a	c/ab/b/x.pem	file	false
+./\{/\*[^b]/{a,b}ab/{a,b}**//	*/b/a b/c	dir	false

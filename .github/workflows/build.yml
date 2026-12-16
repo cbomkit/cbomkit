@@ -1,0 +1,141 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+# Betterleaks' rule tests hold realistic-looking tokens, so they are
+# exported from the pinned Betterleaks tag here and never committed.
+name: Build
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'maven' || '' }}
+
+      - name: Read the pinned Betterleaks version
+        id: betterleaks
+        run: |
+          echo "version=$(mvn -B -q help:evaluate -Dexpression=betterleaks.version -DforceStdout)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Export Betterleaks' rule tests
+        run: |
+          git clone --depth 1 --branch "v${{ steps.betterleaks.outputs.version }}" \
+            https://github.com/betterleaks/betterleaks.git "$RUNNER_TEMP/betterleaks"
+          mkdir -p "$RUNNER_TEMP/betterleaks/cmd/export-rule-tests"
+          cp src/test/betterleaks/export-rule-tests/main.go "$RUNNER_TEMP/betterleaks/cmd/export-rule-tests/"
+          cd "$RUNNER_TEMP/betterleaks"
+          go run ./cmd/export-rule-tests "$RUNNER_TEMP/betterleaks-rule-tests.json"
+
+      - name: Build and verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mvn -B clean spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
+
+      - name: Smoke-test the unpacked distribution
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          tar -xzf target/cbomkit-dist.tar.gz -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/cbomkit:$PATH"
+          cbomkit scan code src/test/fixtures/checkout -o "$RUNNER_TEMP/code.json"
+          cbomkit scan dir target/theia-fixtures -o "$RUNNER_TEMP/dir.json"
+          cbomkit scan image nginx:alpine -o "$RUNNER_TEMP/image.json"
+          for scan in code dir image; do
+            jq -e '.bomFormat == "CycloneDX" and .specVersion == "1.7" and (.components | length > 0)' "$RUNNER_TEMP/$scan.json"
+          done
+
+      # Use the same verified JARs on every platform.
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'release'
+        with:
+          name: cli-dist
+          path: target/cbomkit-dist.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  bundle:
+    if: github.event_name == 'release'
+    needs: verify
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: temurin
+      - uses: actions/download-artifact@v8
+        with:
+          name: cli-dist
+          path: target
+
+      - name: Bundle the CLI and Java runtime
+        shell: bash
+        run: bash scripts/package.sh
+
+      - name: Install and scan with the bundled runtime
+        shell: bash
+        run: |
+          export HOME="$PWD/target/test home"
+          export JAVA_HOME="$HOME/no-system-java"
+          bash install.sh target/release
+          export PATH="$HOME/.local/bin:$PATH"
+          cbomkit scan code src/test/fixtures/checkout -o target/cbom.json
+          grep -q 'SHA-256' target/cbom.json
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            codesign --verify --deep --strict "$HOME/.local/lib/cbomkit/cbomkit.app"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.os }}
+          path: target/release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bundle-*
+          merge-multiple: true
+          path: bundles
+      - name: Attach bundles, checksums and installer to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" bundles/* install.sh --clobber
