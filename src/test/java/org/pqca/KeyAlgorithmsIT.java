@@ -12,7 +12,9 @@ import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openssl.PKCS8Generator;
+import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
 import org.bouncycastle.openssl.jcajce.JcaPKCS8Generator;
+import org.bouncycastle.openssl.jcajce.JcePEMEncryptorBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.bouncycastle.pkcs.jcajce.JcePKCSPBEOutputEncryptorBuilder;
 import org.bouncycastle.util.io.pem.PemWriter;
@@ -39,13 +41,95 @@ class KeyAlgorithmsIT {
 
     @ParameterizedTest
     @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
+    void javaAndLegacyPemNameTheSameTripleDesCipher(Version version) throws Exception {
+        Path root = Files.createDirectory(temp.resolve("checkout"));
+        var key = KeyPairGenerator.getInstance("RSA").generateKeyPair().getPrivate();
+        try (var writer = new JcaPEMWriter(Files.newBufferedWriter(root.resolve("legacy.pem")))) {
+            writer.writeObject(
+                    key,
+                    new JcePEMEncryptorBuilder("DES-EDE3-CBC")
+                            .setProvider(new BouncyCastleProvider())
+                            .build("test".toCharArray()));
+        }
+        writeTripleDesUse(root, "Legacy", 24);
+        writeTripleDesUse(root, "Backup", 24);
+        writeTripleDesUse(root, "TwoKey", 16);
+        Files.writeString(
+                root.resolve("Unsized.java"),
+                """
+                import javax.crypto.Cipher;
+                class Unsized {
+                    Cipher cipher() throws Exception {
+                        return Cipher.getInstance("DESede/CBC/PKCS5Padding");
+                    }
+                }
+                """);
+
+        var files = byReference(scanCheckout("dir", root, version));
+        JsonNode pem = algorithm(files, "3DES-168-CBC", "block-cipher");
+        assertEquals("legacy.pem", location(pem));
+        JsonNode material =
+                privateKey(files, "legacy.pem").at("/cryptoProperties/relatedCryptoMaterialProperties");
+        assertEquals(pem.get("bom-ref"), material.at("/securedBy/algorithmRef"));
+
+        var code = byReference(scanCheckout("code", root, version));
+        JsonNode java = algorithm(code, pem.get("name").asText(), "block-cipher");
+        assertEquals(
+                Set.of("Legacy.java", "Backup.java"),
+                Set.copyOf(java.at("/evidence/occurrences").findValuesAsText("location")));
+        assertEquals(
+                "168", java.at("/cryptoProperties/algorithmProperties/parameterSetIdentifier").asText());
+        JsonNode twoKey = algorithm(code, "3DES-112-CBC", "block-cipher");
+        assertEquals("TwoKey.java", location(twoKey));
+        assertEquals(
+                "112", twoKey.at("/cryptoProperties/algorithmProperties/parameterSetIdentifier").asText());
+        // The key factory reports a nested copy of the key spec as well as the direct finding.
+        for (JsonNode component : code.values()) {
+            JsonNode keyProperties = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if (keyProperties.has("size")) {
+                String file = location(component);
+                int bits = file.equals("TwoKey.java") ? 112 : 168;
+                assertEquals(bits, keyProperties.path("size").asInt(), file);
+            }
+        }
+        // The transformation alone does not specify a key length.
+        JsonNode unsized = algorithm(code, "3DES-CBC", "block-cipher");
+        assertEquals("Unsized.java", location(unsized));
+        assertFalse(unsized.at("/cryptoProperties/algorithmProperties").has("parameterSetIdentifier"));
+    }
+
+    private static void writeTripleDesUse(Path root, String name, int bytes) throws Exception {
+        // Bouncy Castle accepts both the 16-byte and 24-byte encodings.
+        Files.writeString(
+                root.resolve(name + ".java"),
+                """
+                import java.io.DataInputStream;
+                import javax.crypto.Cipher;
+                import javax.crypto.SecretKeyFactory;
+                import javax.crypto.spec.SecretKeySpec;
+                class %s {
+                    Cipher encrypt(DataInputStream input) throws Exception {
+                        byte[] encoded = new byte[%d];
+                        input.readFully(encoded);
+                        SecretKeySpec key = new SecretKeySpec(encoded, "DESede");
+                        SecretKeyFactory.getInstance("DESede", "BC").translateKey(key);
+                        Cipher cipher = Cipher.getInstance("DESede/CBC/PKCS5Padding", "BC");
+                        cipher.init(Cipher.ENCRYPT_MODE, key);
+                        return cipher;
+                    }
+                }
+                """.formatted(name, bytes));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
     void eachKeyReferencesItsOwnPkcs12ProtectionScheme(Version version) throws Exception {
         Path root = Files.createDirectory(temp.resolve("keys"));
         writeEncryptedKey(root.resolve("a.pem"), PKCS8Generator.PBE_SHA1_3DES);
         writeEncryptedKey(root.resolve("b.pem"), PKCS8Generator.PBE_SHA1_RC2_40);
 
         // Scan both files together: merging the schemes would lose their OIDs and mix the ciphers.
-        JsonNode report = scanKeys(root, version);
+        JsonNode report = scanCheckout("dir", root, version);
         var components = byReference(report);
         assertPkcs12Protection(report, components, "a.pem", "3DES-168-CBC", PKCS8Generator.PBE_SHA1_3DES);
         assertPkcs12Protection(report, components, "b.pem", "RC2-40-CBC", PKCS8Generator.PBE_SHA1_RC2_40);
@@ -68,13 +152,7 @@ class KeyAlgorithmsIT {
             String file,
             String cipher,
             ASN1ObjectIdentifier oid) {
-        JsonNode key =
-                components.values().stream()
-                        .filter(c -> file.equals(location(c)))
-                        .filter(c -> "private-key".equals(
-                                c.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText()))
-                        .findFirst()
-                        .orElseThrow(() -> new AssertionError("Missing private key: " + file));
+        JsonNode key = privateKey(components, file);
         JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
         String schemeRef = material.at("/securedBy/algorithmRef").asText();
         JsonNode scheme = components.get(schemeRef);
@@ -104,7 +182,7 @@ class KeyAlgorithmsIT {
                 OpenSshKeys.pem("chacha20-poly1305@openssh.com", "bcrypt", rounds16));
         Files.writeString(root.resolve("plain"), OpenSshKeys.pem("none", "none", new byte[0]));
 
-        JsonNode report = scanKeys(root, version);
+        JsonNode report = scanCheckout("dir", root, version);
         var components = byReference(report);
         JsonNode ed25519 = algorithm(components, "Ed25519", "signature");
         var keys = new HashMap<String, JsonNode>();
@@ -200,15 +278,24 @@ class KeyAlgorithmsIT {
         algorithm(code, pss.get("name").asText(), "signature");
     }
 
-    private JsonNode scanKeys(Path root, Version version) throws Exception {
-        Path output = temp.resolve("keys.json");
+    private JsonNode scanCheckout(String scanner, Path root, Version version) throws Exception {
+        Path output = temp.resolve(scanner + ".json");
         assertEquals(
                 0,
                 invoke(
-                        temp, Map.of(), "scan", "dir", root.toString(),
+                        temp, Map.of(), "scan", scanner, root.toString(),
                         "--spec-version", version.getVersionString(), "-o", output.toString()),
                 () -> log(temp));
         return readReport(output, version);
+    }
+
+    private static JsonNode privateKey(Map<String, JsonNode> components, String file) {
+        return components.values().stream()
+                .filter(c -> file.equals(location(c)))
+                .filter(c -> "private-key".equals(
+                        c.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Missing private key: " + file));
     }
 
     private static JsonNode algorithm(

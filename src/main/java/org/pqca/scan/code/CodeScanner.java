@@ -3,6 +3,11 @@ package org.pqca.scan.code;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.ibm.mapper.model.BlockCipher;
+import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.SecretKey;
+import com.ibm.mapper.model.algorithms.TripleDES;
 import com.ibm.output.cyclondx.CBOMOptions;
 import com.ibm.output.cyclondx.CBOMOutputFile;
 import com.ibm.output.cyclondx.CBOMOutputFileFactory;
@@ -79,10 +84,37 @@ public final class CodeScanner implements ScannerPlugin {
                             .toList();
             if (!projects.isEmpty()) {
                 ScannerService scanner = language.scanner(checkout);
-                scanner.scan(projects, report::add);
+                scanner.scan(
+                        projects,
+                        nodes -> {
+                            if (language == Language.JAVA) {
+                                nodes.forEach(CodeScanner::excludeTripleDesParity);
+                            }
+                            report.add(nodes);
+                        });
             }
         }
         return report.getBom();
+    }
+
+    // The Java analyzer counts all eight bits per SecretKeySpec byte. Triple DES uses
+    // seven for the key and one for parity. KeyGenerator sizes already exclude parity.
+    private static void excludeTripleDesParity(@Nonnull INode node) {
+        // SecretKeyFactory.translateKey also reports its input as a nested secret key.
+        node.hasChildOfType(SecretKey.class).ifPresent(CodeScanner::excludeTripleDesParity);
+        if (!(node instanceof SecretKey key)
+                || !(key.getChildren().get(BlockCipher.class) instanceof TripleDES cipher)
+                || !(key.getChildren().get(KeyLength.class) instanceof KeyLength length)
+                || !length.getDetectionContext().keywords().contains("SecretKeySpec")) {
+            return;
+        }
+        int bits = length.getValue();
+        if (bits == 128 || bits == 192) {
+            int keySize = bits == 192 ? 168 : 112;
+            var keyBits = new KeyLength(keySize, length.getDetectionContext(), length.getOrigin());
+            key.put(keyBits);
+            cipher.put(keyBits);
+        }
     }
 
     /**
