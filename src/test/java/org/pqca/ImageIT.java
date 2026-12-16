@@ -19,6 +19,7 @@ import land.oras.Registry;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -52,6 +53,18 @@ class ImageIT {
     @Test
     void layoutMatchesDirectoryAfterWhiteoutsAndReplacements() throws Exception {
         compare(false);
+    }
+
+    @Test
+    void directoryAndImageNeverInheritTheActionsRepository() throws Exception {
+        Path layout = singleLayerImage(temp.resolve("layout"), tar(List.of()));
+        var env = GitMetadataIT.action(layout, "a".repeat(40));
+        for (String command : List.of("dir", "image")) {
+            Path output = temp.resolve(command + ".json");
+            assertEquals(0, invoke(temp, command, layout.toString(), output, env), () -> log(temp));
+            JsonNode report = readReport(output, Version.VERSION_17);
+            assertTrue(report.at("/metadata/properties").isEmpty());
+        }
     }
 
     @Test
