@@ -51,7 +51,9 @@ target/cbomkit-dist/cbomkit/cbomkit scan code --help
 
 `assemble` includes only the languages you list. For example, `-Psonar-cryptography-lib,assemble,cpp` builds a C/C++-only library. The `go` profile bundles the SSAL-licensed SonarGo analyzer for local use.
 
-If you already installed a custom library under a different version, select it with the CLI’s Maven property instead, for example `mvn -Dsonar-cryptography.version=2.0.0-SNAPSHOT clean verify`.
+If you already installed a custom library under a different version, select it with `mvn -Dsonar-cryptography.version="$CUSTOM_VERSION" clean verify`.
+
+Run the [Build workflow](.github/workflows/build.yml) manually to verify a fresh Maven download and smoke-test the unpacked distribution against the sample project, Theia fixtures and `nginx:alpine`.
 
 ## Release bundles
 

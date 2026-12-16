@@ -29,7 +29,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: maven
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'maven' || '' }}
 
       - name: Read the pinned Betterleaks version
         id: betterleaks
@@ -53,7 +53,19 @@ jobs:
       - name: Build and verify
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: mvn -B spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
+        run: mvn -B clean spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
+
+      - name: Smoke-test the unpacked distribution
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          tar -xzf target/cbomkit-dist.tar.gz -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/cbomkit:$PATH"
+          cbomkit scan code src/test/fixtures/checkout -o "$RUNNER_TEMP/code.json"
+          cbomkit scan dir target/theia-fixtures -o "$RUNNER_TEMP/dir.json"
+          cbomkit scan image nginx:alpine -o "$RUNNER_TEMP/image.json"
+          for scan in code dir image; do
+            jq -e '.bomFormat == "CycloneDX" and .specVersion == "1.7" and (.components | length > 0)' "$RUNNER_TEMP/$scan.json"
+          done
 
       # Use the same verified JARs on every platform.
       - uses: actions/upload-artifact@v7
