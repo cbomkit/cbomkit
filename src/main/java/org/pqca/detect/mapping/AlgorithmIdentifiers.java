@@ -15,41 +15,24 @@ import com.ibm.mapper.utils.DetectionLocation;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1Sequence;
-import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
-import org.bouncycastle.asn1.sec.SECObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
-import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
 import org.bouncycastle.asn1.x9.ECNamedCurveTable;
 import org.bouncycastle.asn1.x9.X9ECParameters;
 import org.bouncycastle.asn1.x9.X9ECParametersHolder;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.operator.DefaultAlgorithmNameFinder;
 
-import java.util.Map;
 import java.util.Optional;
 
 /**
  * Maps ASN.1 algorithm identifiers from keys and certificates to shared mapper nodes.
  *
- * <p>The shared mappers take JCA-style names. Use Bouncy Castle's names where they agree with
- * JCA and keep the original OID on every mapping.
+ * <p>Bouncy Castle supplies a registered name or the OID itself. The shared JCA mappers accept
+ * both. Keep the original OID on every mapping.
  */
 public final class AlgorithmIdentifiers {
     @Nonnull
     private static final DefaultAlgorithmNameFinder NAMES = new DefaultAlgorithmNameFinder();
-
-    // TODO(sonar-cryptography) Remove KEY_NAMES, the PSS alias in jcaName and issuerSignature
-    //  once the shared mappers accept the OIDs and Certificate accepts PSS signatures
-    //  (cbomkit/sonar-cryptography#727, cbomkit-cli#18).
-    // Bouncy Castle returns the OID for these keys. They are not issuer signature identifiers.
-    @Nonnull
-    private static final Map<ASN1ObjectIdentifier, String> KEY_NAMES =
-            Map.of(
-                    X9ObjectIdentifiers.id_dsa, "DSA",
-                    X9ObjectIdentifiers.dhpublicnumber, "DH",
-                    PKCSObjectIdentifiers.dhKeyAgreement, "DH",
-                    SECObjectIdentifiers.ecdh, "ECDH",
-                    X509ObjectIdentifiers.id_ea_rsa, "RSA");
 
     @Nonnull private static final JcaAlgorithmMapper ALGORITHMS = new JcaAlgorithmMapper();
     @Nonnull private static final JcaCurveMapper CURVES = new JcaCurveMapper();
@@ -57,21 +40,23 @@ public final class AlgorithmIdentifiers {
 
     private AlgorithmIdentifiers() {}
 
-    /** The algorithm of a key, or nothing if the shared mappers do not know it. */
+    /** The algorithm of a key, including its curve when the parameters identify one. */
     @Nonnull
     public static Optional<IAlgorithm> keyAlgorithm(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
-        @Nullable String name = KEY_NAMES.get(id.getAlgorithm());
         return ellipticCurve(id, location)
-                .or(() -> byName(name == null ? jcaName(id) : name, location))
+                .or(() -> keyAlgorithm(NAMES.getAlgorithmName(id), location))
                 .map(algorithm -> withOid(algorithm, id, location));
     }
 
-    /** The algorithm of a key whose identifier is unknown but whose type is named, e.g. RSA. */
+    /** Maps a key name or dotted OID, including names from legacy PEM labels. */
     @Nonnull
     public static Optional<IAlgorithm> keyAlgorithm(
             @Nonnull String name, @Nonnull DetectionLocation location) {
-        return byName(name, location);
+        return ALGORITHMS
+                .parse(name, location)
+                .filter(IAlgorithm.class::isInstance)
+                .map(IAlgorithm.class::cast);
     }
 
     /**
@@ -81,32 +66,17 @@ public final class AlgorithmIdentifiers {
     @Nonnull
     public static Optional<Algorithm> signatureAlgorithm(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
-        String name = jcaName(id);
-        Optional<Algorithm> known =
-                SIGNATURES.parse(name, location).map(AlgorithmIdentifiers::issuerSignature);
-        Optional<Algorithm> algorithm =
-                known.or(
+        String name = NAMES.getAlgorithmName(id);
+        return SIGNATURES
+                .parse(name, location)
+                .filter(Algorithm.class::isInstance)
+                .map(Algorithm.class::cast)
+                .or(
                         () ->
                                 name.equals(id.getAlgorithm().getId())
                                         ? Optional.empty()
-                                        : Optional.of(new Algorithm(name, Signature.class, location)));
-        return algorithm.map(a -> withOid(a, id, location));
-    }
-
-    @Nonnull
-    private static String jcaName(@Nonnull AlgorithmIdentifier id) {
-        // The same OID identifies a PSS-restricted key and a PSS signature. BC calls both RSAPSS.
-        return PKCSObjectIdentifiers.id_RSASSA_PSS.equals(id.getAlgorithm())
-                ? "RSASSA-PSS"
-                : NAMES.getAlgorithmName(id);
-    }
-
-    @Nonnull
-    private static Algorithm issuerSignature(@Nonnull Signature signature) {
-        // Certificate indexes its issuer by the exact Signature kind, even for subtypes like PSS.
-        return signature instanceof Algorithm algorithm && algorithm.is(Signature.class)
-                ? algorithm
-                : new Algorithm(signature, Signature.class);
+                                        : Optional.of(new Algorithm(name, Signature.class, location)))
+                .map(algorithm -> withOid(algorithm, id, location));
     }
 
     @Nonnull
@@ -120,7 +90,7 @@ public final class AlgorithmIdentifiers {
         Optional<IAlgorithm> curve =
                 Optional.ofNullable(curveOid(id.getParameters()))
                         .flatMap(oid -> CURVES.parse(oid.getId(), location));
-        return curve.or(() -> byName("EC", location));
+        return curve.or(() -> keyAlgorithm("EC", location));
     }
 
     @Nullable
@@ -157,15 +127,6 @@ public final class AlgorithmIdentifiers {
             // Unreadable parameters or an invalid generator still identify an EC key.
         }
         return null;
-    }
-
-    @Nonnull
-    private static Optional<IAlgorithm> byName(
-            @Nonnull String name, @Nonnull DetectionLocation location) {
-        return ALGORITHMS
-                .parse(name, location)
-                .filter(IAlgorithm.class::isInstance)
-                .map(IAlgorithm.class::cast);
     }
 
     @Nonnull

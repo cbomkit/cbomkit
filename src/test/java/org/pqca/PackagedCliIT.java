@@ -112,7 +112,11 @@ class PackagedCliIT {
         args.addAll(List.of(options));
         assertEquals(0, invoke(cwd, Map.of(), args.toArray(String[]::new)), () -> log(cwd));
         JsonNode report = readReport(output, Version.VERSION_17);
+        assertReferences(report);
+        return report;
+    }
 
+    static void assertReferences(@Nonnull JsonNode report) {
         // Schema validation cannot detect dangling cross-component references.
         Map<String, JsonNode> components = byReference(report);
         for (JsonNode edge : report.path("dependencies")) {
@@ -121,7 +125,6 @@ class PackagedCliIT {
                 assertTrue(components.containsKey(ref.asText()));
             }
         }
-        return report;
     }
 
     @Nonnull
