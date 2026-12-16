@@ -13,22 +13,86 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
- * The subset of the Expr language (expr-lang/expr 1.17) that Betterleaks writes its filters in.
+ * An interpreter for the subset of the Expr language that Betterleaks writes its rule filters in.
  *
- * <p>A program is parsed once and evaluated for each match. It can use {@code let} bindings,
- * {@code ;} sequences, the ternary operator, {@code ||}, {@code &&}, {@code !}, comparisons,
- * {@code contains}, {@code startsWith}, {@code endsWith}, {@code matches}, {@code in}, arithmetic,
- * member access, indexing, slicing, array literals, {@code map(array, {#})} and the builtins {@code
- * len}, {@code lower}, {@code upper}, {@code split}, {@code replace}, {@code join}, {@code repeat},
- * {@code min}, {@code max} and {@code fromBase64}. Other functions come from the caller. Anything
- * else, e.g. map literals or the pipe operator, is a {@link SyntaxException}.
+ * <h2>Why this class exists</h2>
  *
- * <p>Strings behave as in Go, where an index, a slice and {@code len} count UTF-8 bytes. A string
- * value therefore holds one char per UTF-8 byte; {@link #bytes} and {@link #text} convert. Other
- * values are {@link Long}, {@link Double}, {@link Boolean}, {@link List}, {@link Map} or {@code
- * null}. A failed evaluation throws {@link EvaluationException}, as Expr returns an error.
+ * <p>The CLI detects credentials with the default rules of Betterleaks, the successor to Gitleaks
+ * (see {@link Betterleaks}). Each rule is a regex plus an optional <em>filter</em>, a boolean
+ * expression that drops a match when it is {@code true}, for example:
+ *
+ * <pre>{@code
+ * entropy(finding["secret"]) <= 3.5 || tokenRatio(finding["secret"]) >= 2.5
+ * }</pre>
+ *
+ * <p>Betterleaks is written in Go and evaluates its filters with <a
+ * href="https://github.com/expr-lang/expr">expr-lang/expr</a>, a Go expression library. Expr is
+ * neither CEL nor any JVM expression language: it has its own syntax ({@code let x = ...; ...},
+ * {@code #} in predicates, {@code ??}, backtick strings) and Go's semantics, where strings are
+ * byte sequences. There is no Java implementation of Expr. CEL, SpEL, MVEL, JEXL and Jakarta EL
+ * parse different languages, and Expr's only ports are to TypeScript and .NET. Running the rules
+ * without their filters would report hundreds of placeholders, test values and checksums, and
+ * approximating the filters would let results drift from Betterleaks'. So the CLI evaluates them
+ * itself, with Expr's semantics, and needs no Go binary, native library or Go toolchain at
+ * runtime.
+ *
+ * <p>Expr is a large language, but the filters use little of it. The pinned rule file has 456
+ * rule filters, a global filter and a prefilter. 448 of them call {@code entropy}, 124 {@code
+ * tokenRatio} and 26 {@code matchesAny}, combined with {@code ||}, {@code &&} and {@code !}. Ten,
+ * chiefly those of the generic password and API-key rules, add {@code let}, conditionals, slices
+ * of the surrounding text and a few string builtins. This class implements that subset, and all
+ * of them parse and run.
+ *
+ * <h2>The supported subset</h2>
+ *
+ * <p>A program can use {@code let} bindings, {@code ;} sequences, the ternary operator, {@code
+ * ||}, {@code &&}, {@code !}, comparisons including chains such as {@code a < b < c}, {@code
+ * contains}, {@code startsWith}, {@code endsWith}, {@code matches}, {@code in}, their {@code not}
+ * forms, {@code ??}, arithmetic, member access, optional chaining, indexing, slicing, array
+ * literals, {@code map(array, {#})} and the builtins {@code len}, {@code lower}, {@code upper},
+ * {@code split}, {@code replace}, {@code join}, {@code repeat}, {@code min}, {@code max} and
+ * {@code fromBase64}. Betterleaks' own functions, such as {@code entropy} and {@code matchesAny},
+ * come from the caller as {@link Function}s. Precedence, associativity and escapes follow Expr's
+ * {@code parser/parser.go} and {@code parser/lexer}.
+ *
+ * <p>Anything else, such as map literals, the pipe operator, predicates such as {@code filter} or
+ * {@code any}, or a function neither this class nor the caller defines, is a {@link
+ * SyntaxException} when the program is parsed. {@link Betterleaks} then leaves that rule out and
+ * lists it as skipped, rather than evaluating a filter it might get wrong. A newer rule file that
+ * uses more of Expr therefore loses rules visibly instead of reporting differently. A global
+ * filter that does not parse stops the rules from loading.
+ *
+ * <h2>Semantics that follow Go</h2>
+ *
+ * <ul>
+ *   <li>A string index, a slice and {@code len} count UTF-8 bytes, as in Go. Filters slice the
+ *       scanned text with byte offsets such as {@code finding["match_start_idx"]}, so a string
+ *       value holds one char per UTF-8 byte; {@link #bytes} and {@link #text} convert. Indexing a
+ *       string yields the byte as an integer.
+ *   <li>Slice bounds are clamped into range, as Expr's {@code runtime.Slice} clamps them. An index
+ *       out of range is an error.
+ *   <li>Integers are {@link Long} and floats {@link Double}. {@code /} always yields a float and
+ *       {@code %} an integer. Other values are {@link Boolean}, {@link List}, {@link Map} or
+ *       {@code null}, and a missing map key is {@code null}.
+ *   <li>{@code matches} uses RE2 through RE2J, as Go's {@code regexp} does. A constant pattern is
+ *       compiled once, and an invalid one fails at parse time, as Expr's compiler fails.
+ *   <li>A failed evaluation throws {@link EvaluationException}, where Expr returns an error.
+ *       Betterleaks keeps a match whose filter fails, and so does {@link Betterleaks}.
+ * </ul>
+ *
+ * <h2>How it is checked</h2>
+ *
+ * <p>{@code ExpressionTest} covers the language with synthetic programs. {@code
+ * BetterleaksConformanceTest} replays Betterleaks' own rule tests, which exercise every filter
+ * against the inputs it was written for. It runs in CI against the pinned Betterleaks tag. A
+ * mismatch means this class, or the engine around it, evaluates a filter differently from Go.
+ *
+ * @see <a href="https://expr-lang.org/docs/language-definition">Expr language definition</a>
+ * @see <a href="https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml">
+ *     Betterleaks 2.0.2 rules</a>
  */
 final class Expression {
     /** A function the caller supplies, e.g. Betterleaks' {@code entropy}. */
@@ -57,9 +121,27 @@ final class Expression {
         this.root = root;
     }
 
+    /** The builtins this class implements, as Expr names them. */
+    @Nonnull
+    static final Set<String> BUILTINS =
+            Set.of(
+                    "len", "lower", "upper", "split", "replace", "join", "repeat", "min", "max",
+                    "fromBase64", "map");
+
+    /** Parses a program that calls only builtins. */
     @Nonnull
     static Expression parse(@Nonnull String source) {
-        Parser parser = new Parser(new Lexer(source).tokens());
+        return parse(source, Set.of());
+    }
+
+    /**
+     * Parses a program that calls builtins and the caller's {@code functions}. A call to any
+     * other name is a {@link SyntaxException}, so an unsupported filter fails here rather than
+     * when it is evaluated.
+     */
+    @Nonnull
+    static Expression parse(@Nonnull String source, @Nonnull Set<String> functions) {
+        Parser parser = new Parser(new Lexer(source).tokens(), functions);
         Node root = parser.sequence();
         parser.expect(Kind.EOF, null);
         return new Expression(root);
@@ -469,11 +551,13 @@ final class Expression {
     /** A recursive-descent port of Expr's parser.go for the supported subset. */
     private static final class Parser {
         @Nonnull private final List<Token> tokens;
+        @Nonnull private final Set<String> functions;
         private int at;
         private int predicateDepth;
 
-        Parser(@Nonnull List<Token> tokens) {
+        Parser(@Nonnull List<Token> tokens, @Nonnull Set<String> functions) {
             this.tokens = tokens;
+            this.functions = functions;
         }
 
         @Nonnull
@@ -647,6 +731,11 @@ final class Expression {
                         case "nil" -> new Constant(null);
                         default -> {
                             if (current().is(Kind.BRACKET, "(")) {
+                                if (!BUILTINS.contains(token.value)
+                                        && !functions.contains(token.value)) {
+                                    throw new SyntaxException(
+                                            "unknown function " + token.value, token.offset);
+                                }
                                 yield call(token.value);
                             }
                             String name = token.value;

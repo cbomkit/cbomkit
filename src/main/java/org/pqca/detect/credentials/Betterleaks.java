@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -150,7 +151,7 @@ final class Betterleaks {
             Expression filter = null;
             if (rule.hasNonNull("filter")) {
                 try {
-                    filter = Expression.parse(rule.get("filter").asText(""));
+                    filter = Expression.parse(rule.get("filter").asText(""), FUNCTION_NAMES);
                 } catch (Expression.SyntaxException e) {
                     skipped.put(id, "filter uses Expr beyond the supported subset");
                     continue;
@@ -180,7 +181,9 @@ final class Betterleaks {
 
     @Nullable
     private static Expression global(@Nonnull JsonNode config, @Nonnull String field) {
-        return config.hasNonNull(field) ? Expression.parse(config.get(field).asText("")) : null;
+        return config.hasNonNull(field)
+                ? Expression.parse(config.get(field).asText(""), FUNCTION_NAMES)
+                : null;
     }
 
     @Nonnull
@@ -518,6 +521,18 @@ final class Betterleaks {
                                     findMatch(
                                             Expression.string(args.get(0)),
                                             Expression.string(args.get(1))));
+
+    /** The names of the functions a filter can call besides Expr's builtins. */
+    @Nonnull
+    private static final Set<String> FUNCTION_NAMES =
+            Set.of(
+                    "entropy",
+                    "tokenRatio",
+                    "matchesAny",
+                    "containsAny",
+                    "startsWithAny",
+                    "findMatch",
+                    "setConfidence");
 
     /** The filter functions, with {@code setConfidence} recording its level in {@code set[0]}. */
     @Nonnull

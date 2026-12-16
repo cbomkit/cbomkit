@@ -7,6 +7,7 @@ import org.pqca.detect.credentials.Expression.SyntaxException;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.Set;
 
 class ExpressionTest {
     private static boolean test(String source, Map<String, Object> values) {
@@ -106,7 +107,7 @@ class ExpressionTest {
 
     @Test
     void callerFunctionsReceiveEvaluatedArguments() {
-        Expression expression = Expression.parse("twice(\"ab\") == \"abab\"");
+        Expression expression = Expression.parse("twice(\"ab\") == \"abab\"", Set.of("twice"));
         assertTrue(
                 expression.test(
                         Map.of(),
@@ -120,6 +121,9 @@ class ExpressionTest {
         assertThrows(SyntaxException.class, () -> Expression.parse("\"x\" matches '['"));
         assertThrows(SyntaxException.class, () -> Expression.parse("\"unterminated"));
         assertThrows(SyntaxException.class, () -> Expression.parse("1 ?? 2 + 3"));
+        // An unknown function fails when parsing, not when the filter runs.
+        assertThrows(SyntaxException.class, () -> Expression.parse("twice(1) == 2"));
+        assertThrows(SyntaxException.class, () -> Expression.parse("any([1], {# > 0})"));
     }
 
     @Test
