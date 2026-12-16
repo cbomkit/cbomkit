@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
 set -eu
 dist=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$dist/cbomkit.jar:$dist/lib/*" org.pqca.Main "$@"

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 PQCA
+// SPDX-License-Identifier: Apache-2.0
+
 // Exports the tests of Betterleaks' default rules as JSON, for the CLI's conformance test.
 //
 // The tests live only in Betterleaks' Go sources; the rule file the CLI ships has none. They

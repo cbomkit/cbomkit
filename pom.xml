@@ -1,24 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (C) 2026 PQCA -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <groupId>org.cbomkit</groupId>
     <artifactId>cbomkit-cli</artifactId>
     <version>0.1.0-SNAPSHOT</version>
+    <licenses>
+        <license>
+            <name>Apache-2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <spotless-plugin.version>3.10.0</spotless-plugin.version>
         <sonar-cryptography.version>2.0.0-SNAPSHOT</sonar-cryptography.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <!-- Betterleaks' default rules, run by detect/credentials -->
         <betterleaks.version>2.0.2</betterleaks.version>
-        <betterleaks.rules>${project.build.directory}/upstream/betterleaks-${betterleaks.version}.toml</betterleaks.rules>
+        <betterleaks.baseUrl>https://raw.githubusercontent.com/betterleaks/betterleaks/v${betterleaks.version}</betterleaks.baseUrl>
         <betterleaks.rules.sha256>91436b80f6853affaaa25000cfae9babe1e2f4ed1696314d0157893803e7d7da</betterleaks.rules.sha256>
-        <betterleaks.license>${project.build.directory}/upstream/betterleaks-${betterleaks.version}-LICENSE</betterleaks.license>
         <betterleaks.license.sha256>caea114592a8f8e5e05a116d63a99e0ccd79a3ff74f4ddf270bcf4c929eb021e</betterleaks.license.sha256>
         <!-- cbomkit-theia v1.3.0 acceptance fixtures -->
         <theia.revision>387eaa419b7c810c34677c7e7ea2f0ae5623eb25</theia.revision>
-        <theia.archive>${project.build.directory}/upstream/theia-${theia.revision}.zip</theia.archive>
         <theia.sha256>9a88db8b5514d60cbc4177e81f74d125660dded6479df6bd9d3c3e02216118d5</theia.sha256>
     </properties>
     <repositories>
@@ -125,62 +133,189 @@
     </dependencies>
     <build>
         <finalName>cbomkit</finalName>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <includes>
+                    <include>LICENSE.txt</include>
+                    <include>THIRD-PARTY-NOTICES.txt</include>
+                </includes>
+                <targetPath>META-INF</targetPath>
+            </resource>
+        </resources>
         <plugins>
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <version>${spotless-plugin.version}</version>
+                <configuration>
+                    <java>
+                        <includes>
+                            <include>src/main/java/**/*.java</include>
+                            <include>src/test/java/**/*.java</include>
+                        </includes>
+                        <licenseHeader>
+                            <content>/*
+ * CBOMkit CLI
+ * Copyright (C) $YEAR PQCA
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */</content>
+                        </licenseHeader>
+                    </java>
+                    <formats>
+                        <format>
+                            <includes>
+                                <include>src/**/*.go</include>
+                                <include>src/test/fixtures/**/*.java</include>
+                                <include>src/test/fixtures/**/*.cs</include>
+                            </includes>
+                            <licenseHeader>
+                                <content>// Copyright (C) $YEAR PQCA
+// SPDX-License-Identifier: Apache-2.0</content>
+                                <delimiter>(?!// (Copyright \(C\)|SPDX-License-Identifier:))</delimiter>
+                            </licenseHeader>
+                        </format>
+                        <format>
+                            <includes>
+                                <include>.github/workflows/*.yml</include>
+                                <include>bin/cbomkit</include>
+                                <include>src/**/*.properties</include>
+                                <include>src/main/resources/META-INF/services/*</include>
+                                <include>src/test/fixtures/**/*.py</include>
+                                <include>src/test/resources/ignore/*.tsv</include>
+                            </includes>
+                            <licenseHeader>
+                                <content># Copyright (C) $YEAR PQCA
+# SPDX-License-Identifier: Apache-2.0</content>
+                                <skipLinesMatching>^#!</skipLinesMatching>
+                                <delimiter>(?!# (Copyright \(C\)|SPDX-License-Identifier:))</delimiter>
+                            </licenseHeader>
+                        </format>
+                        <format>
+                            <includes>
+                                <include>pom.xml</include>
+                                <include>src/**/*.xml</include>
+                                <include>*.md</include>
+                                <include>docs/**/*.md</include>
+                                <include>src/**/*.md</include>
+                            </includes>
+                            <licenseHeader>
+                                <content><![CDATA[<!-- Copyright (C) $YEAR PQCA -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->]]></content>
+                                <skipLinesMatching>^&lt;\?xml</skipLinesMatching>
+                                <delimiter>(?!&lt;!-- (Copyright \(C\)|SPDX-License-Identifier:))</delimiter>
+                            </licenseHeader>
+                        </format>
+                    </formats>
+                </configuration>
+                <executions>
+                    <execution>
+                        <phase>validate</phase>
+                        <goals><goal>apply</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.16.0</version>
             </plugin>
             <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-antrun-plugin</artifactId>
-                <version>3.2.0</version>
+                <groupId>io.github.download-maven-plugin</groupId>
+                <artifactId>download-maven-plugin</artifactId>
+                <version>2.2.0</version>
+                <configuration>
+                    <alwaysVerifyChecksum>true</alwaysVerifyChecksum>
+                    <readTimeOut>30000</readTimeOut>
+                </configuration>
                 <executions>
                     <execution>
                         <id>fetch-betterleaks-rules</id>
                         <phase>generate-resources</phase>
-                        <goals><goal>run</goal></goals>
+                        <goals><goal>wget</goal></goals>
                         <configuration>
-                            <target>
-                                <mkdir dir="${project.build.directory}/upstream"/>
-                                <get src="https://raw.githubusercontent.com/betterleaks/betterleaks/v${betterleaks.version}/config/betterleaks.toml"
-                                     dest="${betterleaks.rules}" skipexisting="true"/>
-                                <get src="https://raw.githubusercontent.com/betterleaks/betterleaks/v${betterleaks.version}/LICENSE"
-                                     dest="${betterleaks.license}" skipexisting="true"/>
-                                <fail message="Betterleaks rules checksum mismatch. Run mvn clean to fetch the file again.">
-                                    <condition><not>
-                                        <checksum file="${betterleaks.rules}" algorithm="SHA-256" property="${betterleaks.rules.sha256}"/>
-                                    </not></condition>
-                                </fail>
-                                <fail message="Betterleaks license checksum mismatch. Run mvn clean to fetch the file again.">
-                                    <condition><not>
-                                        <checksum file="${betterleaks.license}" algorithm="SHA-256" property="${betterleaks.license.sha256}"/>
-                                    </not></condition>
-                                </fail>
-                                <copy file="${betterleaks.rules}" tofile="${project.build.outputDirectory}/betterleaks/betterleaks.toml"/>
-                                <copy file="${betterleaks.license}" tofile="${project.build.outputDirectory}/META-INF/licenses/Betterleaks-LICENSE"/>
-                            </target>
+                            <uri>${betterleaks.baseUrl}/config/betterleaks.toml</uri>
+                            <sha256>${betterleaks.rules.sha256}</sha256>
+                            <outputDirectory>${project.build.outputDirectory}/betterleaks</outputDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>fetch-betterleaks-license</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>wget</goal></goals>
+                        <configuration>
+                            <uri>${betterleaks.baseUrl}/LICENSE</uri>
+                            <sha256>${betterleaks.license.sha256}</sha256>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF/licenses</outputDirectory>
+                            <outputFileName>Betterleaks-LICENSE</outputFileName>
                         </configuration>
                     </execution>
                     <execution>
                         <id>prepare-theia-fixtures</id>
                         <phase>pre-integration-test</phase>
-                        <goals><goal>run</goal></goals>
+                        <goals><goal>wget</goal></goals>
                         <configuration>
-                            <target>
-                                <mkdir dir="${project.build.directory}/upstream"/>
-                                <get src="https://codeload.github.com/cbomkit/cbomkit-theia/zip/${theia.revision}"
-                                     dest="${theia.archive}" skipexisting="true"/>
-                                <fail message="Theia fixture checksum mismatch. Run mvn clean to fetch the archive again.">
-                                    <condition><not>
-                                        <checksum file="${theia.archive}" algorithm="SHA-256" property="${theia.sha256}"/>
-                                    </not></condition>
-                                </fail>
-                                <unzip src="${theia.archive}" dest="${project.build.directory}/theia-fixtures">
-                                    <patternset includesfile="src/test/fixtures/theia-files.txt"/>
-                                    <regexpmapper from="^[^/]+/testdata/([^/]+)/dir/(.+)$" to="\1/\2"/>
-                                </unzip>
-                            </target>
+                            <uri>https://codeload.github.com/cbomkit/cbomkit-theia/zip/${theia.revision}</uri>
+                            <sha256>${theia.sha256}</sha256>
+                            <outputDirectory>${project.build.directory}/theia-fixtures</outputDirectory>
+                            <outputFileName>theia.zip</outputFileName>
+                            <unpack>true</unpack>
+                            <includes>
+                                <include>*/testdata/certificate/dir/cert.pem</include>
+                                <include>*/testdata/encrypted_key/dir/pbes2.pem</include>
+                                <include>*/testdata/openssl/dir/openssl.cnf</include>
+                                <include>*/testdata/pqc_key/dir/mlkem768_public.pem</include>
+                                <include>*/testdata/private_key/dir/rsa.pem</include>
+                                <include>*/testdata/secrets/dir/generic/uuids.txt</include>
+                                <include>*/testdata/secrets/dir/jwt/test_jwt.txt</include>
+                                <include>*/testdata/secrets/dir/rsa/ssh_rsa</include>
+                                <include>*/testdata/secrets/dir/rsa/ssh_rsa.pub</include>
+                                <include>*/testdata/secrets/dir/vendors/datadog.txt</include>
+                                <include>*/testdata/secrets/dir/vendors/not_okta.txt</include>
+                                <include>*/testdata/secrets/dir/vendors/sendgrid.py</include>
+                            </includes>
+                            <fileMappers>
+                                <fileMapper implementation="org.codehaus.plexus.components.io.filemappers.RegExpFileMapper">
+                                    <pattern>^[^/]+/testdata/([^/]+)/dir/(.+)$</pattern>
+                                    <replacement>$1/$2</replacement>
+                                </fileMapper>
+                            </fileMappers>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.11.0</version>
+                <executions>
+                    <execution>
+                        <id>collect-runtime-notices</id>
+                        <phase>prepare-package</phase>
+                        <goals><goal>unpack-dependencies</goal></goals>
+                        <configuration>
+                            <includeScope>runtime</includeScope>
+                            <includes>META-INF/LICENSE*,META-INF/NOTICE*,META-INF/THIRD-PARTY-NOTICES.txt,about.html</includes>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF/third-party</outputDirectory>
+                            <useSubDirectoryPerArtifact>true</useSubDirectoryPerArtifact>
+                            <fileMappers>
+                                <fileMapper implementation="org.codehaus.plexus.components.io.filemappers.FlattenFileMapper"/>
+                            </fileMappers>
                         </configuration>
                     </execution>
                 </executions>

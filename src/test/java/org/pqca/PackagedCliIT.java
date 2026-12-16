@@ -1,3 +1,20 @@
+/*
+ * CBOMkit CLI
+ * Copyright (C) 2026 PQCA
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -179,10 +196,10 @@ class PackagedCliIT {
         assertEquals("build", report.at("/metadata/lifecycles/0/phase").asText());
         assertTrue(report.findValuesAsText("algorithmFamily").contains("SHA-2"));
         var findings = codeFindings(report);
-        assertEquals(List.of("first/src/Hash.java:5", "python/keys.py:3"), findings.get("SHA-256"));
-        assertEquals(List.of("second/src/Hash.java:5"), findings.get("SHA-384"));
-        assertEquals(List.of("python/keys.py:3"), findings.get("Fernet"));
-        assertEquals(List.of("dotnet/Hash.cs:4"), findings.get("SHA-512"));
+        assertEquals(List.of("first/src/Hash.java:7", "python/keys.py:5"), findings.get("SHA-256"));
+        assertEquals(List.of("second/src/Hash.java:7"), findings.get("SHA-384"));
+        assertEquals(List.of("python/keys.py:5"), findings.get("Fernet"));
+        assertEquals(List.of("dotnet/Hash.cs:6"), findings.get("SHA-512"));
 
         // A successful multi-module scan emits exactly the requested output.
         try (var files = Files.list(temp)) {
@@ -197,7 +214,7 @@ class PackagedCliIT {
     @Test
     void oneLanguageLimitsTheScanToItsSources() throws Exception {
         JsonNode report = scan(temp, "code", CHECKOUT.toString(), "cs.json", "--language", "csharp");
-        assertEquals(Map.of("SHA-512", List.of("dotnet/Hash.cs:4")), codeFindings(report));
+        assertEquals(Map.of("SHA-512", List.of("dotnet/Hash.cs:6")), codeFindings(report));
     }
 
     @Test
@@ -210,8 +227,8 @@ class PackagedCliIT {
                 List.of("first/src/Hash.java", "python/keys.py", "second/src/Hash.java"),
                 locations(report));
         var findings = codeFindings(report);
-        assertEquals(List.of("first/src/Hash.java:5", "python/keys.py:3"), findings.get("SHA-256"));
-        assertEquals(List.of("second/src/Hash.java:5"), findings.get("SHA-384"));
+        assertEquals(List.of("first/src/Hash.java:7", "python/keys.py:5"), findings.get("SHA-256"));
+        assertEquals(List.of("second/src/Hash.java:7"), findings.get("SHA-384"));
         assertFalse(findings.containsKey("SHA-512"));
     }
 

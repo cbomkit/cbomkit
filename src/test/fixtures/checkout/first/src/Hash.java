@@ -1,3 +1,5 @@
+// Copyright (C) 2026 PQCA
+// SPDX-License-Identifier: Apache-2.0
 import java.security.MessageDigest;
 
 class Hash {

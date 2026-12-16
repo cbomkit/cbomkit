@@ -1,0 +1,176 @@
+CBOMkit CLI - Third-party notices
+================================
+
+Independently authored CBOMkit CLI code is licensed under the Apache
+License 2.0 (LICENSE.txt). Third-party code and data retain their own
+licenses. This file is also available in cbomkit.jar as
+META-INF/THIRD-PARTY-NOTICES.txt.
+
+The distribution ships its runtime dependencies as separate, unmodified
+JARs in lib/. Their filenames identify the versions shipped. The original
+notices remain in those JARs. Copies of their license, notice and about
+files are in cbomkit.jar under META-INF/third-party/<artifact>-<version>-jar/.
+Additional license texts are listed below. All META-INF paths refer to
+cbomkit.jar unless another JAR is named explicitly.
+
+Code and data incorporated into CBOMkit CLI
+-------------------------------------------
+
+Betterleaks 2.0.2 - default detection rules (betterleaks/betterleaks.toml)
+  Copyright (c) 2026 Zachary Rice
+  MIT: META-INF/licenses/Betterleaks-LICENSE
+  https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml
+
+doublestar 4.10.4 - match.go and validate.go ported to Java in
+org.pqca.files.Glob, using UTF-16 indices in place of UTF-8 byte indices.
+  Copyright (c) 2014 Bob Matcuk
+  MIT: META-INF/licenses/doublestar-LICENSE
+  https://github.com/bmatcuk/doublestar/tree/v4.10.4
+
+Sonar Cryptography
+------------------
+
+com.ibm:sonar-cryptography-lib
+  Independently authored library code: Apache-2.0
+  https://github.com/cbomkit/sonar-cryptography
+
+The library includes SonarJava and SonarPython frontends under LGPL-3.0.
+See META-INF/THIRD-PARTY-NOTICES.txt in the Sonar Cryptography JAR for
+the frontend versions, copyright notices, build files and source links.
+That JAR also includes licenses and source archives under META-INF/third-party/.
+
+GNU Lesser General Public License 3.0
+-------------------------------------
+
+License texts: META-INF/third-party/LGPL-3.0.txt and
+META-INF/third-party/GPL-3.0.txt. The following SonarSource libraries are
+distributed as separate JARs. Corresponding source archives:
+
+  org.sonarsource.analyzer-commons:sonar-analyzer-commons
+    https://repo.maven.apache.org/maven2/org/sonarsource/analyzer-commons/sonar-analyzer-commons/2.14.0.3087/sonar-analyzer-commons-2.14.0.3087-sources.jar
+  org.sonarsource.analyzer-commons:sonar-performance-measure
+    https://repo.maven.apache.org/maven2/org/sonarsource/analyzer-commons/sonar-performance-measure/2.14.0.3087/sonar-performance-measure-2.14.0.3087-sources.jar
+  org.sonarsource.analyzer-commons:sonar-regex-parsing
+    https://repo.maven.apache.org/maven2/org/sonarsource/analyzer-commons/sonar-regex-parsing/2.14.0.3087/sonar-regex-parsing-2.14.0.3087-sources.jar
+  org.sonarsource.api.plugin:sonar-plugin-api
+    https://repo.maven.apache.org/maven2/org/sonarsource/api/plugin/sonar-plugin-api/13.11.0.4459/sonar-plugin-api-13.11.0.4459-sources.jar
+  org.sonarsource.scanner.engine:plugin-api-scanner-impl
+    https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/plugin-api-scanner-impl/13.23.0.7057/plugin-api-scanner-impl-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:scanner-http
+    https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/scanner-http/13.23.0.7057/scanner-http-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:sensor-test-fixtures
+    https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/sensor-test-fixtures/13.23.0.7057/sensor-test-fixtures-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:sonar-channel
+    https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/sonar-channel/13.23.0.7057/sonar-channel-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:sonar-duplications
+    https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/sonar-duplications/13.23.0.7057/sonar-duplications-13.23.0.7057-sources.jar
+  org.sonarsource.scanner.engine:sonar-scanner-extension-framework
+    https://repo.maven.apache.org/maven2/org/sonarsource/scanner/engine/sonar-scanner-extension-framework/13.23.0.7057/sonar-scanner-extension-framework-13.23.0.7057-sources.jar
+  org.sonarsource.sslr:sslr-core
+    https://repo.maven.apache.org/maven2/org/sonarsource/sslr/sslr-core/1.24.0.633/sslr-core-1.24.0.633-sources.jar
+
+Eclipse Public License 2.0
+--------------------------
+
+License text: META-INF/third-party/EPL-2.0.txt
+
+  io.github.fynnth:cbomkit-csharp-parser
+    https://repo.maven.apache.org/maven2/io/github/fynnth/cbomkit-csharp-parser/0.1.3/cbomkit-csharp-parser-0.1.3-sources.jar
+    See also the Sonar Cryptography notices for the original C# grammars.
+  org.sonarsource.java:jdt-package
+    https://repo.maven.apache.org/maven2/org/sonarsource/java/jdt-package/1.3.0.89/jdt-package-1.3.0.89-sources.jar
+  jakarta.annotation:jakarta.annotation-api
+    EPL-2.0 or GPL-2.0 with the Classpath Exception. Both options are in
+    META-INF/LICENSE.md in the Jakarta Annotations JAR.
+    https://repo.maven.apache.org/maven2/jakarta/annotation/jakarta.annotation-api/3.0.0/jakarta.annotation-api-3.0.0-sources.jar
+
+MIT licenses
+------------
+
+  com.github.package-url:packageurl-java
+    META-INF/third-party/packageurl-java-LICENSE
+  com.knuddels:jtokkit
+    Copyright (c) 2023 Knuddels, Philip Müller
+    META-INF/third-party/jtokkit-LICENSE
+    For the OpenAI tiktoken encodings distributed with JTokkit, see
+    META-INF/third-party/tiktoken-LICENSE.
+  org.bouncycastle:bcpg-jdk18on
+  org.bouncycastle:bcpkix-jdk18on
+  org.bouncycastle:bcprov-jdk18on
+  org.bouncycastle:bcutil-jdk18on
+    Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc.
+    See LICENSE.md in each component's directory. The OpenPGP module
+    (bcpg-jdk18on) also declares Apache-2.0.
+  org.slf4j:slf4j-api
+  org.slf4j:slf4j-simple
+    Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
+    See LICENSE.txt in each component's directory.
+
+BSD licenses and public domain
+------------------------------
+
+  com.github.luben:zstd-jni
+    BSD-2-Clause: META-INF/third-party/zstd-jni-LICENSE
+    Native Zstandard library, BSD-3-Clause: META-INF/third-party/zstd-LICENSE
+  com.google.protobuf:protobuf-java
+    BSD-3-Clause: META-INF/third-party/protobuf-java-LICENSE
+  com.google.re2j:re2j
+    BSD-3-Clause (Go license): META-INF/third-party/re2j-LICENSE
+  org.antlr:antlr4-runtime
+    BSD-3-Clause: META-INF/third-party/antlr4-runtime-LICENSE
+  org.codehaus.woodstox:stax2-api
+    BSD-2-Clause: META-INF/third-party/stax2-api-LICENSE
+  org.eclipse.jgit:org.eclipse.jgit
+    Eclipse Distribution License 1.0 (BSD-3-Clause). The about.html file
+    in the JGit directory also includes the MIT notice for SHA-1 UbcCheck.
+  org.hdrhistogram:HdrHistogram
+    Public domain (CC0) or BSD-2-Clause. See LICENSE.txt in the
+    HdrHistogram directory.
+
+Apache License 2.0
+------------------
+
+License text: META-INF/LICENSE.txt. The following dependencies are
+distributed under the Apache License 2.0. See their individual NOTICE
+files, where provided, for additional attributions.
+
+  com.ethlo.time:itu
+  com.fasterxml.jackson.core:jackson-annotations
+  com.fasterxml.jackson.core:jackson-core
+  com.fasterxml.jackson.core:jackson-databind
+  com.fasterxml.jackson.dataformat:jackson-dataformat-toml
+  com.fasterxml.jackson.dataformat:jackson-dataformat-xml
+  com.fasterxml.jackson.dataformat:jackson-dataformat-yaml
+  com.fasterxml.woodstox:woodstox-core
+  com.github.ben-manes.caffeine:caffeine
+  com.google.code.findbugs:jsr305
+  com.google.code.gson:gson
+  com.google.errorprone:error_prone_annotations
+  com.google.guava:failureaccess
+  com.google.guava:guava
+  com.google.guava:listenablefuture
+  com.google.j2objc:j2objc-annotations
+  com.googlecode.javaewah:JavaEWAH
+  com.networknt:json-schema-validator
+  commons-codec:commons-codec
+  commons-io:commons-io
+  info.picocli:picocli
+  io.github.hakky54:ayza
+  io.github.hakky54:desidero
+  io.github.hakky54:laleler
+  io.github.hakky54:sude
+  io.micrometer:micrometer-commons
+  io.micrometer:micrometer-core
+  io.micrometer:micrometer-observation
+  land.oras:oras-java-sdk
+  org.apache.commons:commons-compress
+  org.apache.commons:commons-csv
+  org.apache.commons:commons-lang3
+  org.cyclonedx:cyclonedx-core-java
+  org.jspecify:jspecify
+  org.snakeyaml:snakeyaml-engine
+  org.yaml:snakeyaml
+  tools.jackson.core:jackson-core
+  tools.jackson.core:jackson-databind
+  tools.jackson.dataformat:jackson-dataformat-toml
+  tools.jackson.dataformat:jackson-dataformat-yaml

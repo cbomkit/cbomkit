@@ -1,3 +1,5 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
 # Verdicts of cbomkit-theia v1.3.0 (provider/filesystem/filtered.go with doublestar v4.10.4) for valid
 # patterns: pattern, path, file or dir, ignored. Hand-picked cases first, then a sample of random ones.
 a/**	a	file	true

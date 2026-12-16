@@ -1,3 +1,6 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
 # Builds the CLI against sonar-cryptography's main branch and replays Betterleaks' rule tests
 # against the credential engine. The rule tests hold realistic-looking tokens, so they are
 # exported from the pinned Betterleaks tag here and never committed.
@@ -51,4 +54,4 @@ jobs:
           go run ./cmd/export-rule-tests "$RUNNER_TEMP/betterleaks-rule-tests.json"
 
       - name: Build and verify
-        run: mvn -B verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
+        run: mvn -B spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
