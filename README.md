@@ -44,6 +44,8 @@ CycloneDX 1.7 adds typed links in `relatedCryptographicAssets` and registry iden
 
 The image scanner applies plain, gzip, or zstd tar layers in manifest order, including replacements, whiteouts, opaque directories, and regular-file hard links. It spools file bodies to temporary storage and gives the directory detectors only the surviving files. Both commands report paths from the scanned root and skip symbolic links, special devices, and files over 4 MiB. Scanning an image needs temporary disk space for layer contents. [OCI layer specification](https://github.com/opencontainers/image-spec/blob/main/layer.md)
 
+For OpenSSH keys protected with `bcrypt`, the key depends directly on `bcrypt_pbkdf`. The round count appears in the KDF's name and `parameterSetIdentifier` when available. For example, an Ed25519 key protected with `aes256-ctr` and 16 rounds references `Ed25519` as its algorithm and `AES-256-CTR` in `securedBy`, and depends on both plus `bcrypt_pbkdf-16`.
+
 ## Ignoring files and directories
 
 Every `scan` command accepts `--ignore PATTERN`, which you can repeat. `scan code` and `scan dir` also read a `.cbomkitignore` file at the root of the target, with one pattern per line, and add the `--ignore` patterns to it. The ignore file is never reported itself. Lines that are empty or start with `#` are skipped. An image has no ignore file, so pass its patterns with `--ignore`.
@@ -62,7 +64,7 @@ Patterns match the paths the report states, relative to the scanned root, so the
 
 `*` and `?` match within one path segment. `**` matches any number of segments when it stands between slashes. `[a-z]`, `[!a]` and `{a,b}` match a class or an alternative. A malformed pattern, such as `[a` or `src/{a,b`, is a usage error with exit code 2, and no report is written. [doublestar syntax](https://github.com/bmatcuk/doublestar#patterns)
 
-Expressions such as `CipherString = DEFAULT` stay in the configuration's settings without a resolved asset. The KDF of an OpenSSH key is not reported yet. [Open issues](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues)
+Expressions such as `CipherString = DEFAULT` stay in the configuration's settings without a resolved asset. [Open issues](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues)
 
 ## Lifecycle phase
 

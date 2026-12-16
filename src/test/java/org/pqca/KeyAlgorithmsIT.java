@@ -11,8 +11,12 @@ import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.pqca.fixture.OpenSshKeys;
 
 import java.math.BigInteger;
 import java.nio.file.Files;
@@ -21,10 +25,69 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 class KeyAlgorithmsIT {
     @Nonnull @TempDir Path temp;
+
+    @ParameterizedTest
+    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
+    void openSshKeysDependOnTheirOwnBcryptRounds(Version version) throws Exception {
+        Path root = Files.createDirectory(temp.resolve("keys"));
+        byte[] rounds16 = OpenSshKeys.bcryptOptions(16);
+        Files.writeString(root.resolve("aes"), OpenSshKeys.pem("aes256-ctr", "bcrypt", rounds16));
+        Files.writeString(
+                root.resolve("backup"),
+                OpenSshKeys.pem("aes256-ctr", "bcrypt", OpenSshKeys.bcryptOptions(64)));
+        Files.writeString(
+                root.resolve("chacha"),
+                OpenSshKeys.pem("chacha20-poly1305@openssh.com", "bcrypt", rounds16));
+        Files.writeString(root.resolve("plain"), OpenSshKeys.pem("none", "none", new byte[0]));
+
+        Path output = temp.resolve("keys.json");
+        assertEquals(
+                0,
+                invoke(
+                        temp, Map.of(), "scan", "dir", root.toString(),
+                        "--spec-version", version.getVersionString(), "-o", output.toString()),
+                () -> log(temp));
+        JsonNode report = readReport(output, version);
+        var components = byReference(report);
+        JsonNode ed25519 = algorithm(components, "Ed25519", "signature");
+        var keys = new HashMap<String, JsonNode>();
+        for (JsonNode component : components.values()) {
+            JsonNode material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if ("OpenSSH".equals(material.path("format").asText())) {
+                assertEquals(ed25519.get("bom-ref"), material.get("algorithmRef"));
+                keys.put(location(component), component);
+            }
+        }
+        assertEquals(Set.of("aes", "backup", "chacha", "plain"), keys.keySet());
+        assertBcryptProtection(report, components, keys.get("aes"), "AES-256-CTR", 16);
+        assertBcryptProtection(report, components, keys.get("backup"), "AES-256-CTR", 64);
+        assertBcryptProtection(report, components, keys.get("chacha"), "ChaCha20-Poly1305", 16);
+        JsonNode plain = keys.get("plain");
+        assertFalse(plain.at("/cryptoProperties/relatedCryptoMaterialProperties").has("securedBy"));
+        assertEquals(List.of(ed25519.get("bom-ref").asText()), dependsOn(report, plain));
+    }
+
+    private static void assertBcryptProtection(
+            JsonNode report, Map<String, JsonNode> components, JsonNode key, String cipher, int rounds) {
+        JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
+        String cipherRef = material.at("/securedBy/algorithmRef").asText();
+        assertEquals(cipher, components.get(cipherRef).get("name").asText());
+        JsonNode kdf = algorithm(components, "bcrypt_pbkdf-" + rounds, "kdf");
+        assertEquals(
+                Integer.toString(rounds),
+                kdf.at("/cryptoProperties/algorithmProperties/parameterSetIdentifier").asText());
+        String kdfRef = kdf.get("bom-ref").asText();
+        assertEquals(
+                Set.of(material.get("algorithmRef").asText(), cipherRef, kdfRef),
+                Set.copyOf(dependsOn(report, key)));
+        assertFalse(dependsOn(report, components.get(cipherRef)).contains(kdfRef));
+    }
 
     @Test
     void dsaSubjectAndPssIssuerResolveToTheirRespectiveKeyAlgorithms() throws Exception {

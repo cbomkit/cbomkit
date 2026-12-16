@@ -222,9 +222,10 @@ final class MaterialDecoder {
         ByteBuffer buffer = ByteBuffer.wrap(container).position(OPENSSH_MAGIC.length);
         String cipher = new String(sshString(buffer), StandardCharsets.US_ASCII);
         String kdf = new String(sshString(buffer), StandardCharsets.US_ASCII);
-        sshString(buffer);
+        byte[] options = sshString(buffer);
+        @Nullable Long rounds = kdf.equals("bcrypt") ? bcryptRounds(options) : null;
         @Nullable OpenSshCipher protection =
-                cipher.equals("none") ? null : new OpenSshCipher(cipher, kdf);
+                cipher.equals("none") ? null : new OpenSshCipher(cipher, kdf, rounds);
         if (buffer.getInt() < 1) {
             throw new IOException("OpenSSH private key container without keys");
         }
@@ -235,6 +236,21 @@ final class MaterialDecoder {
             // Report the key without an algorithm.
             return new OpenSshPrivateKey(null, protection);
         }
+    }
+
+    /** OpenSSH bcrypt options are a length-prefixed salt followed by a uint32 round count. */
+    @Nullable
+    private static Long bcryptRounds(@Nonnull byte[] options) {
+        if (options.length < 2 * Integer.BYTES) {
+            return null;
+        }
+        ByteBuffer buffer = ByteBuffer.wrap(options);
+        int saltLength = buffer.getInt();
+        if (saltLength != buffer.remaining() - Integer.BYTES) {
+            // Unreadable options do not invalidate the cipher, KDF name or public key.
+            return null;
+        }
+        return Integer.toUnsignedLong(buffer.getInt(options.length - Integer.BYTES));
     }
 
     @Nonnull

@@ -13,6 +13,7 @@ import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.PasswordBasedKeyDerivationFunction;
 import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.model.Unknown;
+import com.ibm.mapper.model.algorithms.BCryptPBKDF;
 import com.ibm.mapper.model.algorithms.PBES2;
 import com.ibm.mapper.model.algorithms.PBKDF2;
 import com.ibm.mapper.utils.DetectionLocation;
@@ -44,22 +45,34 @@ final class ProtectionMapper {
     @Nonnull
     static SecuredBy securedBy(
             @Nonnull Protection protection, @Nonnull DetectionLocation location) {
-        Algorithm algorithm =
-                switch (protection) {
-                    case Pkcs8Scheme pkcs8 -> pkcs8(pkcs8.scheme(), location);
-                    case PemCipher pem -> {
-                        String name = pem.cipher().strip();
-                        yield OPENSSL.parse(name, location)
+        return switch (protection) {
+            case Pkcs8Scheme pkcs8 -> new SecuredBy(pkcs8(pkcs8.scheme(), location));
+            case PemCipher pem -> {
+                String name = pem.cipher().strip();
+                Algorithm cipher =
+                        OPENSSL.parse(name, location)
                                 .filter(Algorithm.class::isInstance)
                                 .map(Algorithm.class::cast)
                                 .orElseGet(() -> unknown(name, location));
-                    }
-                    // TODO(cbomkit-cli#10) Pair the cipher with the container's bcrypt KDF.
-                    case OpenSshCipher ssh ->
-                            OPENSSH.parse(ssh.cipher(), location)
-                                    .orElseGet(() -> unknown(ssh.cipher(), location));
-                };
-        return new SecuredBy(algorithm);
+                yield new SecuredBy(cipher);
+            }
+            case OpenSshCipher ssh -> openSsh(ssh, location);
+        };
+    }
+
+    @Nonnull
+    private static SecuredBy openSsh(@Nonnull OpenSshCipher ssh, @Nonnull DetectionLocation location) {
+        Algorithm cipher =
+                OPENSSH.parse(ssh.cipher(), location).orElseGet(() -> unknown(ssh.cipher(), location));
+        if (!ssh.kdf().equals("bcrypt")) {
+            return new SecuredBy(cipher);
+        }
+        // The key owns the KDF dependency: keys sharing a cipher can use different round counts.
+        BCryptPBKDF kdf =
+                ssh.rounds() == null
+                        ? new BCryptPBKDF(location)
+                        : new BCryptPBKDF(ssh.rounds(), location);
+        return SecuredBy.withKdf(cipher, kdf);
     }
 
     @Nonnull

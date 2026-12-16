@@ -50,6 +50,7 @@ sealed interface DecodedMaterial {
     /** The OpenSSL cipher name of a legacy PEM {@code DEK-Info} header, e.g. {@code AES-256-CBC}. */
     record PemCipher(@Nonnull String cipher) implements Protection {}
 
-    /** The cipher and KDF names of an OpenSSH container, e.g. {@code aes256-ctr} and {@code bcrypt}. */
-    record OpenSshCipher(@Nonnull String cipher, @Nonnull String kdf) implements Protection {}
+    /** The OpenSSH cipher and KDF names, plus the unsigned bcrypt round count when available. */
+    record OpenSshCipher(@Nonnull String cipher, @Nonnull String kdf, @Nullable Long rounds)
+            implements Protection {}
 }
