@@ -41,6 +41,15 @@ sealed interface DecodedMaterial {
             @Nullable SubjectPublicKeyInfo publicKey, @Nullable OpenSshCipher protection)
             implements DecodedMaterial {}
 
+    /** A primary key or subkey. Only the public part and packet metadata leave the decoder. */
+    record OpenPgpKey(
+            @Nonnull SubjectPublicKeyInfo info,
+            int algorithmTag,
+            int bits,
+            boolean secret,
+            @Nullable OpenPgpCipher protection)
+            implements DecodedMaterial {}
+
     /** How an envelope encrypts a private key, as its encoding names it. */
     sealed interface Protection {}
 
@@ -53,4 +62,7 @@ sealed interface DecodedMaterial {
     /** The OpenSSH cipher and KDF names, plus the unsigned bcrypt round count when available. */
     record OpenSshCipher(@Nonnull String cipher, @Nonnull String kdf, @Nullable Long rounds)
             implements Protection {}
+
+    /** OpenPGP secret-key protection. A zero AEAD identifier means conventional CFB mode. */
+    record OpenPgpCipher(int cipher, int aead) implements Protection {}
 }

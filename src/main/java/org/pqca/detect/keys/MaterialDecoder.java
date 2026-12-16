@@ -45,7 +45,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 
-/** Decodes PEM, DER and OpenSSH encodings with Bouncy Castle. Key bytes stay in the decoder. */
+/** Decodes keys and certificates with Bouncy Castle. Private key bytes stay in the decoder. */
 final class MaterialDecoder {
     @Nonnull
     private static final byte[] OPENSSH_MAGIC =
@@ -62,6 +62,7 @@ final class MaterialDecoder {
         return switch (object.encoding()) {
             case PEM -> pem(object.label(), new String(object.body(), StandardCharsets.UTF_8));
             case DER -> der(object.body());
+            case OPENPGP -> OpenPgpDecoder.decode(object.body());
             case OPENSSH_PUBLIC ->
                     List.of(new DecodedPublicKey(sshPublicKey(Base64.getDecoder().decode(object.body()))));
         };

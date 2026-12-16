@@ -21,6 +21,8 @@ record EncodedObject(
         PEM,
         /** A binary file that is exactly one ASN.1 structure. */
         DER,
+        /** An ASCII-armored OpenPGP key block or a binary key ring. */
+        OPENPGP,
         /** The base64 key of an OpenSSH {@code authorized_keys} or {@code .pub} line. */
         OPENSSH_PUBLIC
     }

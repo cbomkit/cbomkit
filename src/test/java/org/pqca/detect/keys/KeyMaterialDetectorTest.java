@@ -15,18 +15,33 @@ import org.bouncycastle.asn1.DERSequence;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
+import org.bouncycastle.bcpg.ArmoredOutputStream;
+import org.bouncycastle.bcpg.PublicKeyAlgorithmTags;
+import org.bouncycastle.bcpg.PublicKeyPacket;
+import org.bouncycastle.crypto.agreement.DHStandardGroups;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPKeyGenerator;
+import org.bouncycastle.openpgp.operator.PGPKeyPairGenerator;
+import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
+import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyPair;
+import org.bouncycastle.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.pqca.detect.Findings;
 import org.pqca.files.FileContent;
 import org.pqca.fixture.Pkcs7Bundles;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.security.spec.ECGenParameterSpec;
 import java.util.Base64;
+import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
+
+import javax.crypto.spec.DHParameterSpec;
 
 class KeyMaterialDetectorTest {
     private static final byte[] EC_PUBLIC_KEY = ecPublicKey();
@@ -172,6 +187,98 @@ class KeyMaterialDetectorTest {
         assertEquals(2, key.getDetectionContext().lineNumber());
         assertEquals("Ed25519", key.getName());
         assertTrue(findings.claimed(2));
+    }
+
+    @Test
+    void openPgpPublicRingsPreserveEcRolesAndLegacyCurve25519Encodings() throws Exception {
+        var generator = new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_4);
+        var ec =
+                generator.withPrimaryKey(PGPKeyPairGenerator::generateNistP256ECDSAKeyPair)
+                        .addEncryptionSubkey(PGPKeyPairGenerator::generateNistP384ECDHKeyPair)
+                        .build()
+                        .toCertificate();
+        var legacy =
+                generator.withPrimaryKey(PGPKeyPairGenerator::generateLegacyEd25519KeyPair)
+                        .addEncryptionSubkey(PGPKeyPairGenerator::generateLegacyX25519KeyPair)
+                        .build()
+                        .toCertificate();
+        byte[] rings = Arrays.concatenate(ec.getEncoded(), legacy.getEncoded());
+        Findings findings = detect(FileContent.ofBytes("keyring", rings));
+        assertTrue(findings.claimed(1));
+        assertEquals(4, findings.nodes().size());
+        assertPgpPublicKey(findings.nodes().get(0), "ECDSA-secp256r1", 256);
+        assertPgpPublicKey(findings.nodes().get(1), "ECDH-secp384r1", 384);
+        assertPgpPublicKey(findings.nodes().get(2), "Ed25519", 256);
+        assertPgpPublicKey(findings.nodes().get(3), "x25519", 256);
+    }
+
+    @Test
+    void openPgpDsaAndElGamalKeysReportTheirModulusSizes() throws Exception {
+        var provider = new BouncyCastleProvider();
+        var dsa = KeyPairGenerator.getInstance("DSA", provider);
+        dsa.initialize(1024);
+        var elGamal = KeyPairGenerator.getInstance("ElGamal", provider);
+        var group = DHStandardGroups.rfc7919_ffdhe2048;
+        elGamal.initialize(new DHParameterSpec(group.getP(), group.getG()));
+        var primary =
+                new JcaPGPKeyPair(
+                        PublicKeyPacket.VERSION_4,
+                        PublicKeyAlgorithmTags.DSA,
+                        dsa.generateKeyPair(),
+                        new Date());
+        var subkey =
+                new JcaPGPKeyPair(
+                                PublicKeyPacket.VERSION_4,
+                                PublicKeyAlgorithmTags.ELGAMAL_ENCRYPT,
+                                elGamal.generateKeyPair(),
+                                new Date())
+                        .asSubkey(new BcKeyFingerprintCalculator());
+        var ring = new PGPPublicKeyRing(List.of(primary.getPublicKey(), subkey.getPublicKey()));
+        Findings findings = detect(FileContent.ofBytes("pubring.gpg", ring.getEncoded()));
+        assertEquals(2, findings.nodes().size());
+        assertPgpPublicKey(findings.nodes().getFirst(), "DSA", 1024);
+        assertPgpPublicKey(findings.nodes().getLast(), "ElGamal", 2048);
+    }
+
+    private static void assertPgpPublicKey(INode node, String name, int bits) {
+        PublicKey key = assertInstanceOf(PublicKey.class, node);
+        assertEquals(Integer.toString(bits), key.getChildren().get(KeyLength.class).asString());
+        var algorithm =
+                key.getChildren().values().stream()
+                        .filter(Algorithm.class::isInstance)
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(name, algorithm.asString());
+        assertNull(key.getDetectionContext().lineNumber());
+    }
+
+    @Test
+    void onlyDecodedOpenPgpBlocksClaimTheirLines() throws Exception {
+        var key =
+                new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_6)
+                        .withPrimaryKey(PGPKeyPairGenerator::generateEd25519KeyPair)
+                        .build("test".toCharArray());
+        byte[] truncated = Arrays.copyOf(key.getEncoded(), 12);
+        assertFalse(detect(FileContent.ofBytes("bad.gpg", truncated)).claimed(1));
+
+        var bytes = new ByteArrayOutputStream();
+        try (var armor = ArmoredOutputStream.builder().build(bytes)) {
+            armor.write(truncated);
+        }
+        String broken = bytes.toString(StandardCharsets.US_ASCII);
+        String block = key.toAsciiArmoredString();
+        Findings findings = detect(FileContent.ofText("keys.asc", broken + block + "after\n"));
+        assertEquals(1, findings.nodes().size());
+        var secret = assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
+        var cipher = secret.getSecuredBy().orElseThrow().getAlgorithm().orElseThrow();
+        assertEquals("AES-256-OCB", cipher.asString());
+        int first = (int) broken.lines().count() + 1;
+        int last = (int) (broken + block).lines().count();
+        assertFalse(findings.claimed(1));
+        assertEquals(first, secret.getDetectionContext().lineNumber());
+        assertTrue(findings.claimed(first));
+        assertTrue(findings.claimed(last));
+        assertFalse(findings.claimed(last + 1));
     }
 
     @Test

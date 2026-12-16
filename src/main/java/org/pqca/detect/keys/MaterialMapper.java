@@ -4,16 +4,23 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
 import com.ibm.mapper.model.Certificate;
+import com.ibm.mapper.model.EllipticCurve;
+import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.SecuredBy;
+import com.ibm.mapper.model.algorithms.ECDH;
+import com.ibm.mapper.model.algorithms.ECDSA;
+import com.ibm.mapper.model.algorithms.ElGamal;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.oiw.OIWObjectIdentifiers;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.pkcs.RSAPrivateKey;
@@ -24,12 +31,15 @@ import org.bouncycastle.asn1.x509.DSAParameter;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
+import org.bouncycastle.bcpg.PublicKeyAlgorithmTags;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPrivateKey;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPublicKey;
 import org.pqca.detect.keys.DecodedMaterial.EncryptedPrivateKey;
+import org.pqca.detect.keys.DecodedMaterial.OpenPgpKey;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshPrivateKey;
+import org.pqca.detect.keys.DecodedMaterial.Protection;
 import org.pqca.detect.mapping.AlgorithmIdentifiers;
 
 import java.io.IOException;
@@ -74,6 +84,7 @@ final class MaterialMapper {
                                             .orElse(null),
                             ProtectionMapper.securedBy(key.protection(), location));
             case OpenSshPrivateKey key -> openSshPrivateKey(key, location);
+            case OpenPgpKey key -> openPgpKey(key, location);
         };
     }
 
@@ -147,14 +158,50 @@ final class MaterialMapper {
     }
 
     @Nonnull
+    private static Key openPgpKey(@Nonnull OpenPgpKey packet, @Nonnull DetectionLocation location)
+            throws IOException {
+        @Nullable IAlgorithm algorithm = openPgpAlgorithm(packet, location);
+        Key key;
+        if (packet.secret()) {
+            key = new PrivateKey(location, "OpenPGP", algorithm, securedBy(packet.protection(), location));
+        } else {
+            key = new PublicKey(
+                    location, "DER", algorithm, packet.info().getEncoded(ASN1Encoding.DER));
+        }
+        if (packet.bits() > 0) {
+            key.put(new KeyLength(packet.bits(), location));
+        }
+        return key;
+    }
+
+    @Nullable
+    private static IAlgorithm openPgpAlgorithm(
+            @Nonnull OpenPgpKey packet, @Nonnull DetectionLocation location) {
+        AlgorithmIdentifier id = packet.info().getAlgorithm();
+        if (OIWObjectIdentifiers.elGamalAlgorithm.equals(id.getAlgorithm())) {
+            ElGamal algorithm = new ElGamal(location);
+            algorithm.put(new Oid(id.getAlgorithm().getId(), location));
+            return algorithm;
+        }
+        // The OpenPGP packet distinguishes ECDSA from ECDH even though both convert to id-ecPublicKey.
+        // Legacy Curve25519 packets convert to specific Ed25519 or X25519 identifiers instead.
+        var algorithm = AlgorithmIdentifiers.keyAlgorithm(id, location);
+        if (X9ObjectIdentifiers.id_ecPublicKey.equals(id.getAlgorithm())) {
+            IAlgorithm ec =
+                    packet.algorithmTag() == PublicKeyAlgorithmTags.ECDSA
+                            ? new ECDSA(location)
+                            : new ECDH(location);
+            algorithm.flatMap(a -> a.hasChildOfType(EllipticCurve.class)).ifPresent(ec::put);
+            return ec;
+        }
+        return algorithm.orElse(null);
+    }
+
+    @Nonnull
     private static PrivateKey openSshPrivateKey(
             @Nonnull OpenSshPrivateKey key, @Nonnull DetectionLocation location) {
         // The container's cipher protects the key, whose algorithm its public half names.
-        @Nullable
-        SecuredBy securedBy =
-                key.protection() == null
-                        ? null
-                        : ProtectionMapper.securedBy(key.protection(), location);
+        @Nullable SecuredBy securedBy = securedBy(key.protection(), location);
         SubjectPublicKeyInfo info = key.publicKey();
         if (info == null) {
             return new PrivateKey(location, "OpenSSH", null, securedBy);
@@ -167,6 +214,12 @@ final class MaterialMapper {
                         AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
                         securedBy);
         return withKeyLength(privateKey, id, () -> rsaModulus(info), location);
+    }
+
+    @Nullable
+    private static SecuredBy securedBy(
+            @Nullable Protection protection, @Nonnull DetectionLocation location) {
+        return protection == null ? null : ProtectionMapper.securedBy(protection, location);
     }
 
     @FunctionalInterface

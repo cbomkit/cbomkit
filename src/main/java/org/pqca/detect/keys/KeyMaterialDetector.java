@@ -14,14 +14,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Reports keys and certificates in PEM, OpenSSH and binary DER files. */
+/** Reports keys and certificates in PEM, OpenSSH, OpenPGP and binary DER files. */
 public final class KeyMaterialDetector implements Detector {
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
-        // A file that is one DER structure is reported as a whole, with path-only evidence.
-        Optional<EncodedObject> der = EncodedObjects.wholeFileDer(file);
-        if (der.isPresent()) {
-            List<INode> nodes = decode(der.get());
+        // A DER structure or binary OpenPGP key ring has path-only evidence.
+        Optional<EncodedObject> binary = EncodedObjects.wholeFile(file);
+        if (binary.isPresent()) {
+            List<INode> nodes = decode(binary.get());
             if (!nodes.isEmpty()) {
                 nodes.forEach(findings::add);
                 findings.claimFile();

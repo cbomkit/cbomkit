@@ -44,6 +44,8 @@ The image scanner applies plain, gzip, or zstd tar layers in manifest order, inc
 
 `scan dir` and `scan image` also recognize PEM blocks in single-line strings with `\n` or `\r\n` escapes, such as a JSON `private_key` value. A decoded key is reported at the line and column of its `BEGIN` marker, and its line is skipped by credential detection.
 
+Both commands read ASCII-armored OpenPGP public and private key blocks and binary key rings. Each primary key and subkey has its own component with its algorithm, size and, for elliptic curves, the curve name. Armored keys record the block's opening line. Binary keys record only the path. A passphrase-protected key still exposes its public algorithm and reports the cipher protecting its secret material as `securedBy`, without decrypting it.
+
 For OpenSSH keys protected with `bcrypt`, the key depends directly on `bcrypt_pbkdf`. The round count appears in the KDF's name and `parameterSetIdentifier` when available. For example, an Ed25519 key protected with `aes256-ctr` and 16 rounds references `Ed25519` as its algorithm and `AES-256-CTR` in `securedBy`, and depends on both plus `bcrypt_pbkdf-16`.
 
 ## Detecting credentials
