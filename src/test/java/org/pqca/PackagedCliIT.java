@@ -707,6 +707,9 @@ class PackagedCliIT {
         Files.writeString(
                 root.resolve("Login.java"),
                 "class Login {\n    String password = \"Wint3r-Sun-42\";\n}\n");
+        // This assignment matches both a low-confidence password and a medium API key.
+        String value = "q7Xk2Lm9Rt" + "4Vb8Nz3Wc6";
+        Files.writeString(root.resolve("app.conf"), "my_token.auth_password = \"" + value + "\"\n");
         Files.writeString(root.resolve("token.env"), "TOKEN=" + jwt + "\n");
 
         Map<String, List<String>> byLevel = new HashMap<>();
@@ -727,15 +730,18 @@ class PackagedCliIT {
         assertEquals(
                 Map.of(
                         "low", List.of("credential@generic-password", "credential@jwt"),
-                        "medium", List.of("credential@jwt"),
+                        "medium", List.of("credential@generic-api-key", "credential@jwt"),
                         "high", List.of("credential@jwt")),
                 byLevel);
         // Medium is the default.
+        JsonNode report = scan(temp, "dir", root.toString(), "default.json");
+        assertFalse(report.toString().contains(value));
         assertEquals(
-                1,
-                scan(temp, "dir", root.toString(), "default.json").path("components").findValues("name").stream()
-                        .filter(n -> n.asText().startsWith("credential@"))
-                        .count());
+                byLevel.get("medium"),
+                report.path("components").findValuesAsText("name").stream()
+                        .filter(n -> n.startsWith("credential@"))
+                        .sorted()
+                        .toList());
     }
 
     @Test

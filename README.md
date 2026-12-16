@@ -67,15 +67,15 @@ When migrating from [CBOMkit Action](https://github.com/cbomkit/cbomkit-action/t
 
 A credential component is named after the rule, for example `credential@jwt` or `credential@generic-password`, and records the file and the line where the rule's match begins. The report never contains the matched value. A key the key detector decodes is reported as a key, not as a `private-key` credential, and a vendor pattern inside a reported private key is dropped.
 
-Betterleaks rates each finding `low`, `medium` or `high`. Vendor rules such as `sendgrid-api-token` are mostly `high`. The generic password and API-key rules rate each match by its context, for example a username nearby. `--confidence LEVEL` reports the findings rated at least `LEVEL`. The default is `medium`, which leaves out generic matches without supporting context, such as test passwords and checksums:
+Betterleaks rates each finding `low`, `medium` or `high`. Vendor rules such as `sendgrid-api-token` are mostly `high`. The generic password and API-key rules rate each match by its context, for example a username nearby. `--confidence LEVEL` drops findings below `LEVEL` before more specific matches suppress overlapping ones. For example, at the default `medium`, a low-confidence password cannot hide a medium-confidence API key on the same line.
 
 ```sh
 cbomkit scan dir ./checkout -o dir.json                   # medium and high
-cbomkit scan dir ./checkout --confidence low -o all.json  # everything Betterleaks reports
+cbomkit scan dir ./checkout --confidence low -o all.json  # all confidence levels
 cbomkit scan dir ./checkout --confidence high -o high.json
 ```
 
-Each `--confidence` level measured on three corpora: Betterleaks' 1,893 rule tests as files, GitHub's public secret-scanning fixtures with 49 labelled secret lines, and the 2,344 tracked files of `cbomkit/sonar-cryptography`, which hold one real credential. [GitHub fixtures](https://github.com/advanced-security/secret-scanning-custom-patterns)
+The initial comparison in [#31](https://github.com/n1ckl0sk0rtge/cbomkit-cli/pull/31) measured each `--confidence` level on three corpora: 1,893 Betterleaks rule tests as files, GitHub's public secret-scanning fixtures with 49 labelled secret lines, and the 2,344 tracked files of `cbomkit/sonar-cryptography`, which held one real credential. [GitHub fixtures](https://github.com/advanced-security/secret-scanning-custom-patterns)
 
 | `--confidence` | Rule tests: found | Rule tests: false alarms | GitHub: found | GitHub: other lines | sonar-cryptography: lines |
 | --- | --- | --- | --- | --- | --- |
@@ -83,12 +83,14 @@ Each `--confidence` level measured on three corpora: Betterleaks' 1,893 rule tes
 | `medium` (default) | 97% | 59 | 18 | 16 | 8 |
 | `high` | 87% | 41 | 12 | 5 | 6 |
 
-The CLI runs 410 of the 504 rules. It leaves out, rather than approximates:
+Of 504 pinned rules, 410 can report credentials and 8 run only as optional parts. For example, `aws-access-token` reports the access key ID even without a secret key. A matching `aws-secret-access-key` within five lines suppresses an overlapping generic API-key finding without producing a second credential.
 
-- 36 rules that need another rule's match nearby, such as `aws-access-token` with its secret key or `azure-ad-client-secret` with its tenant and client IDs, and the 51 rules that exist only as their parts.
-- 7 rules limited to some file names, such as `pkcs12-file` and `kubernetes-secret-yaml`.
+The CLI skips 86 rules:
 
-Betterleaks also decodes base64, hex, percent and Unicode escapes and scans the decoded text again. The CLI scans text as it is, so a JWT that only appears base64-encoded is not found. Otherwise the CLI reports the same rule, line and confidence as Betterleaks 2.0.2 on all three corpora: every finding Betterleaks makes that the CLI doesn't is in decoded text, and the CLI makes none that Betterleaks doesn't. Live validation of a found key against its vendor's API is out of scope: a scan never makes network calls for a credential.
+- 36 rules that require another match nearby, such as `azure-ad-client-secret` with its tenant and client IDs, and 43 other component-only rules ([#35](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/35)).
+- 7 rules limited to some file names, such as `pkcs12-file` and `kubernetes-secret-yaml` ([#34](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/34)).
+
+In the initial comparison the CLI made no extra findings on those three corpora. Results can differ on other files. Betterleaks scans fragments of about 100 KB, while the CLI evaluates a whole file of up to 4 MiB at once. That can change the context a filter sees. Betterleaks also scans decoded base64, hex, percent and Unicode escapes. The CLI scans the text as written, so it misses a JWT that appears only in base64-encoded text. A scan never makes network calls to validate credentials.
 
 ## Ignoring files and directories
 

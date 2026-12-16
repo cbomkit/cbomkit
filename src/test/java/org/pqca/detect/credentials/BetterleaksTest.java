@@ -4,9 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.dataformat.toml.TomlMapper;
 
-import org.pqca.detect.credentials.Betterleaks.Finding;
-import org.pqca.scan.ScanRequest.Confidence;
 import org.junit.jupiter.api.Test;
+import org.pqca.detect.Findings;
+import org.pqca.detect.config.OpenSslConfigDetector;
+import org.pqca.detect.credentials.Betterleaks.Finding;
+import org.pqca.files.FileContent;
+import org.pqca.scan.ScanRequest.Confidence;
 
 import java.util.List;
 import java.util.Map;
@@ -43,6 +46,7 @@ class BetterleaksTest {
         assertEquals("example-token", finding.ruleId());
         assertEquals(2, finding.line());
         assertEquals(RANDOM, finding.secret());
+        assertFalse(finding.toString().contains(RANDOM));
         assertEquals(text.indexOf(RANDOM), finding.start());
         // Without the keyword, the rule does not run at all.
         assertEquals(List.of(), engine.scan("a.txt", "token = \"" + RANDOM + "\""));
@@ -83,8 +87,123 @@ class BetterleaksTest {
                         filter = '''finding["secret"][100] == 0'''
                         """);
         var errors = new java.util.ArrayList<RuntimeException>();
-        assertEquals(1, engine.scan("a.txt", "tok=" + RANDOM, errors::add).size());
+        assertEquals(1, engine.scan("a.txt", "tok=" + RANDOM, Confidence.LOW, errors::add).size());
         assertEquals(1, errors.size());
+    }
+
+    @Test
+    void onlyFindingsAtOrAboveTheMinimumCanSuppressOthers() {
+        Betterleaks engine = Betterleaks.defaultRules();
+        String text = "my_token.auth_password = \"" + RANDOM.substring(0, 20) + "\"\n";
+        assertEquals(List.of("generic-password:1:LOW"), found(engine, "app.conf", text));
+        List<Finding> medium = engine.scan("app.conf", text, Confidence.MEDIUM);
+        assertEquals(List.of("generic-api-key"), medium.stream().map(Finding::ruleId).toList());
+        assertEquals(Confidence.MEDIUM, medium.getFirst().confidence());
+        assertTrue(engine.scan("app.conf", text, Confidence.HIGH).isEmpty());
+    }
+
+    @Test
+    void passwordContextUsesRuneCountAsAnExplicitByteSliceBound() {
+        Betterleaks engine = Betterleaks.defaultRules();
+        String settings =
+                "\npassword = \"" + RANDOM.substring(0, 20)
+                        + "\"\nusername = \"svc_reports\"\nhost = \"db.internal\"\n";
+        // With the multibyte prefix, len(raw) falls before the username and host in byte offsets.
+        assertEquals(
+                List.of("generic-password:2:MEDIUM"),
+                found(engine, "app.conf", "# " + "ab".repeat(50) + settings));
+        assertEquals(
+                List.of("generic-password:2:LOW"),
+                found(engine, "app.conf", "# " + "数据".repeat(50) + settings));
+    }
+
+    @Test
+    void optionalAwsSecretSuppressesOnlyANearbyGenericFinding() {
+        Betterleaks engine = Betterleaks.defaultRules();
+        String token = "aws_access_key_id = " + "AK" + "IA" + "BCDEFGHIJK7253QZ";
+        String value = RANDOM.substring(0, 20);
+        String secret =
+                "aws_secret_access_key = " + value + new StringBuilder(value).reverse() + "\n";
+        assertEquals(
+                List.of("aws-access-token:1:HIGH"),
+                found(engine, "credentials", token + "\n".repeat(5) + secret));
+        assertEquals(
+                List.of("aws-access-token:1:HIGH", "generic-api-key:7:LOW"),
+                found(engine, "credentials", token + "\n".repeat(6) + secret));
+        assertEquals(List.of("generic-api-key:1:LOW"), found(engine, "credentials", secret));
+
+        // Suppressing the generic hit must not expose its value to the next detector.
+        FileContent config = FileContent.ofText("openssl.cnf", token + "\nCipherString = " + secret);
+        Findings findings = new Findings();
+        new CredentialDetector(Confidence.LOW).detect(config, findings);
+        new OpenSslConfigDetector().detect(config, findings);
+        assertTrue(findings.claimed(2));
+        assertEquals(1, findings.nodes().size());
+        assertEquals("aws-access-token", findings.nodes().getFirst().asString());
+    }
+
+    @Test
+    void optionalPartUsesItsOwnFilterAndColumnWindowButNotTheMinimum() throws Exception {
+        Betterleaks engine =
+                rules(
+                        """
+                        [[rules]]
+                        id = "primary"
+                        regex = 'token'
+                        components = [{ id = "part", optional = true, within = "7L,200C" }]
+
+                        [[rules]]
+                        id = "part"
+                        regex = 'id=(\\w+)'
+                        skipReport = true
+                        confidence = "low"
+                        filter = 'finding.secret == "ignore"'
+
+                        [[rules]]
+                        id = "generic"
+                        regex = 'id=(\\w+)'
+                        specificity = -100
+                        """);
+        String text =
+                "token\n" + " ".repeat(204) + "id=near\n" + " ".repeat(205) + "id=far\nid=ignore\n";
+        var matches = engine.scan("f", text, Confidence.HIGH);
+        assertEquals(List.of(1, 3, 4), matches.stream().map(Finding::line).toList());
+        assertEquals(List.of("generic:1:HIGH"), found(engine, "f", "id=alone"));
+    }
+
+    @Test
+    void missingAttributesHaveTheStringZeroValueAndUnknownNamesFailAtLoadTime() throws Exception {
+        Betterleaks engine =
+                rules(
+                        """
+                        prefilter = 'attributes.branch != ""'
+                        [[rules]]
+                        id = "valid"
+                        regex = 'tok'
+                        filter = '''
+                        attributes["missing"] != "" || "missing" in attributes
+                          || finding.missing != nil
+                        '''
+                        [[rules]]
+                        id = "typo"
+                        regex = 'tok'
+                        filter = 'findng.secret == "tok"'
+                        """);
+        assertEquals(List.of("valid:1:HIGH"), found(engine, "f", "tok"));
+        assertTrue(engine.skipped().containsKey("typo"));
+        assertThrows(Expression.SyntaxException.class, () -> rules("prefilter = 'finding != nil'"));
+    }
+
+    @Test
+    void aLiteralInsideAWordIsNotAWordBoundaryMatch() throws Exception {
+        Betterleaks engine =
+                rules(
+                        """
+                        [[rules]]
+                        id = "example"
+                        regex = '\\b(tok_[a-z]+)'
+                        """);
+        assertEquals(List.of("example:2:HIGH"), found(engine, "f", "not_tok_one\n=tok_two\n"));
     }
 
     @Test
@@ -154,6 +273,44 @@ class BetterleaksTest {
     }
 
     @Test
+    void filterLineBoundsStopAtEitherCrOrLfButOnlyLfAdvancesTheLineNumber() throws Exception {
+        Betterleaks engine =
+                rules(
+                        """
+                        [[rules]]
+                        id = "token"
+                        regex = 'tok=([ABC])'
+                        filter = '''
+                        let start = finding.match_line_start_idx;
+                        let end = finding.match_line_end_idx;
+                        !((finding.secret == "A" && start == 4 && end == 11)
+                          || (finding.secret == "B" && start == 15 && end == 21)
+                          || (finding.secret == "C" && start == 24 && end == 29))
+                        '''
+                        """);
+        String text = "ä\r\n+tok=A-\r\nx\rtok=B!\ry\ntok=C";
+        var matches = engine.scan("a.txt", text);
+        assertEquals(List.of(2, 3, 4), matches.stream().map(Finding::line).toList());
+    }
+
+    @Test
+    void lfOnlyFilesUseTheNearestLineBoundariesEvenWithManyRejectedMatches() throws Exception {
+        Betterleaks engine =
+                rules(
+                        """
+                        [[rules]]
+                        id = "token"
+                        regex = 'tok'
+                        filter = '''
+                        let start = finding.match_line_start_idx;
+                        finding.fragment_raw[start:finding.match_line_end_idx] == "drop tok"
+                        '''
+                        """);
+        String text = "drop tok\n".repeat(4096) + "keep tok\n" + "drop tok\n".repeat(4096);
+        assertEquals(List.of("token:4097:HIGH"), found(engine, "a.txt", text));
+    }
+
+    @Test
     void unsupportedRulesAreListedWithTheirReason() throws Exception {
         Betterleaks engine =
                 rules(
@@ -184,18 +341,17 @@ class BetterleaksTest {
                         """);
         assertEquals(
                 Map.of(
-                        "part", "reported only as part of another rule",
                         "pair", "needs another rule's match nearby",
                         "files", "matches a file name only",
                         "map-literal", "filter uses Expr beyond the supported subset"),
                 engine.skipped());
-        assertEquals(List.of("optional-part"), engine.ruleIds());
+        assertEquals(List.of("optional-part", "part"), engine.ruleIds());
     }
 
     @Test
     void thePinnedRulesLoadAndRunAsBetterleaksRatesThem() {
         Betterleaks engine = Betterleaks.defaultRules();
-        assertTrue(engine.ruleIds().size() >= 400, () -> engine.ruleIds().size() + " rules");
+        assertEquals(418, engine.ruleIds().size());
         assertTrue(engine.ruleIds().contains("generic-password"));
         assertTrue(engine.ruleIds().contains("generic-api-key"));
         // A JWT whose parts are synthetic but shaped like base64url-encoded JSON.

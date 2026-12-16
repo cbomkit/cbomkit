@@ -9,6 +9,7 @@ import com.google.re2j.PatternSyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -68,15 +69,16 @@ import java.util.Set;
  * <h2>Semantics that follow Go</h2>
  *
  * <ul>
- *   <li>A string index, a slice and {@code len} count UTF-8 bytes, as in Go. Filters slice the
- *       scanned text with byte offsets such as {@code finding["match_start_idx"]}, so a string
- *       value holds one char per UTF-8 byte; {@link #bytes} and {@link #text} convert. Indexing a
- *       string yields the byte as an integer.
+ *   <li>String indices and slices count UTF-8 bytes, including a slice's implicit end. Filters use
+ *       byte offsets such as {@code finding["match_start_idx"]}, so a string holds one char per
+ *       byte; {@link #bytes} and {@link #text} convert. Expr's {@code len} counts Unicode code
+ *       points (Go runes), counting each invalid byte as one.
  *   <li>Slice bounds are clamped into range, as Expr's {@code runtime.Slice} clamps them. An index
  *       out of range is an error.
  *   <li>Integers are {@link Long} and floats {@link Double}. {@code /} always yields a float and
  *       {@code %} an integer. Other values are {@link Boolean}, {@link List}, {@link Map} or
- *       {@code null}, and a missing map key is {@code null}.
+ *       {@code null}. Missing keys yield the map's zero value: {@code null} for the finding and
+ *       an empty string for attributes.
  *   <li>{@code matches} uses RE2 through RE2J, as Go's {@code regexp} does. A constant pattern is
  *       compiled once, and an invalid one fails at parse time, as Expr's compiler fails.
  *   <li>A failed evaluation throws {@link EvaluationException}, where Expr returns an error.
@@ -131,17 +133,17 @@ final class Expression {
     /** Parses a program that calls only builtins. */
     @Nonnull
     static Expression parse(@Nonnull String source) {
-        return parse(source, Set.of());
+        return parse(source, Set.of(), Set.of());
     }
 
     /**
-     * Parses a program that calls builtins and the caller's {@code functions}. A call to any
-     * other name is a {@link SyntaxException}, so an unsupported filter fails here rather than
-     * when it is evaluated.
+     * Checks names against the caller's functions and variables at rule load time. An unsupported
+     * filter must not fail open on every match.
      */
     @Nonnull
-    static Expression parse(@Nonnull String source, @Nonnull Set<String> functions) {
-        Parser parser = new Parser(new Lexer(source).tokens(), functions);
+    static Expression parse(
+            @Nonnull String source, @Nonnull Set<String> functions, @Nonnull Set<String> variables) {
+        Parser parser = new Parser(new Lexer(source).tokens(), functions, variables);
         Node root = parser.sequence();
         parser.expect(Kind.EOF, null);
         return new Expression(root);
@@ -419,12 +421,17 @@ final class Expression {
         @Nonnull
         private String number() {
             int start = at;
+            boolean hex = source.startsWith("0x", start) || source.startsWith("0X", start);
             while (at < source.length()) {
                 char c = source.charAt(at);
                 if (!isIdentifierPart(c) && !(c == '.' && peekNext() != '.')) {
                     break;
                 }
                 at++;
+                if (!hex && (c == 'e' || c == 'E') && at < source.length()
+                        && (source.charAt(at) == '+' || source.charAt(at) == '-')) {
+                    at++;
+                }
             }
             return source.substring(start, at).replace("_", "");
         }
@@ -552,12 +559,17 @@ final class Expression {
     private static final class Parser {
         @Nonnull private final List<Token> tokens;
         @Nonnull private final Set<String> functions;
+        @Nonnull private final Set<String> variables;
         private int at;
         private int predicateDepth;
 
-        Parser(@Nonnull List<Token> tokens, @Nonnull Set<String> functions) {
+        Parser(
+                @Nonnull List<Token> tokens,
+                @Nonnull Set<String> functions,
+                @Nonnull Set<String> variables) {
             this.tokens = tokens;
             this.functions = functions;
+            this.variables = new HashSet<>(variables);
         }
 
         @Nonnull
@@ -611,11 +623,17 @@ final class Expression {
         @Nonnull
         private Node expression(int precedence) {
             if (precedence == 0 && accept(Kind.OPERATOR, "let")) {
-                String name = expect(Kind.IDENTIFIER, null).value;
+                Token binding = expect(Kind.IDENTIFIER, null);
+                String name = binding.value;
+                if (variables.contains(name) || functions.contains(name) || BUILTINS.contains(name)) {
+                    throw new SyntaxException("cannot redeclare " + name, binding.offset);
+                }
                 expect(Kind.OPERATOR, "=");
                 Node value = expression(0);
                 expect(Kind.OPERATOR, ";");
+                variables.add(name);
                 Node body = sequence();
+                variables.remove(name);
                 return scope -> body.eval(scope.bind(name, value.eval(scope)));
             }
             Node left = unary();
@@ -737,6 +755,9 @@ final class Expression {
                                 yield call(token.value);
                             }
                             String name = token.value;
+                            if (!variables.contains(name)) {
+                                throw new SyntaxException("unknown name " + name, token.offset);
+                            }
                             yield scope -> scope.lookup(name);
                         }
                     };
@@ -1036,7 +1057,7 @@ final class Expression {
         return value instanceof Long l ? (Object) (-l) : (Object) (-toDouble(value));
     }
 
-    /** Expr's runtime.Fetch. A missing map key is {@code nil}; a string index yields a byte. */
+    /** Expr's runtime.Fetch. A string index yields a byte. */
     @Nullable
     private static Object member(@Nullable Object target, @Nullable Object key) {
         if (target instanceof Map<?, ?> map) {
@@ -1085,22 +1106,28 @@ final class Expression {
         };
     }
 
+    /** Expr's string length is utf8.RuneCountInString, even for a slice ending mid-rune. */
+    static long length(@Nullable Object value) {
+        if (value instanceof String s) {
+            int count = 0;
+            for (int i = 0; i < s.length(); i += Math.max(1, runeWidth(s, i))) {
+                count++;
+            }
+            return count;
+        }
+        if (value instanceof List<?> items) {
+            return items.size();
+        }
+        if (value instanceof Map<?, ?> map) {
+            return map.size();
+        }
+        throw new EvaluationException("invalid argument for len: " + typeName(value));
+    }
+
     @Nullable
     private static Object builtin(@Nonnull String name, @Nonnull List<Object> args) {
         return switch (name) {
-            case "len" -> {
-                Object value = argument(args, 0, name);
-                if (value instanceof String s) {
-                    yield (long) s.length();
-                }
-                if (value instanceof List<?> items) {
-                    yield (long) items.size();
-                }
-                if (value instanceof Map<?, ?> map) {
-                    yield (long) map.size();
-                }
-                throw new EvaluationException("invalid argument for len: " + typeName(value));
-            }
+            case "len" -> length(argument(args, 0, name));
             case "lower" -> lowerCase(string(argument(args, 0, name)));
             case "upper" -> upperCase(string(argument(args, 0, name)));
             case "split" -> split(string(argument(args, 0, name)), string(argument(args, 1, name)));
