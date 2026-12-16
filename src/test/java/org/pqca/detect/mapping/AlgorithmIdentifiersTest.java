@@ -54,7 +54,7 @@ class AlgorithmIdentifiersTest {
         assertEquals("RSA-PSS", key.asString());
         assertTrue(key.is(ProbabilisticSignatureScheme.class));
         assertEquals(key.asString(), signature.asString());
-        assertTrue(signature.is(Signature.class));
+        assertTrue(signature.is(ProbabilisticSignatureScheme.class));
         assertEquals(oid, oid(key));
         assertEquals(oid, oid(signature));
     }
@@ -122,9 +122,19 @@ class AlgorithmIdentifiersTest {
     void anUnassignedIdentifierIsNotGuessed() {
         // The generic mapper keeps an unknown name as is, and no signature is invented for it.
         String oid = "2.16.840.1.101.3.4.3.47";
-        assertEquals(
-                oid, AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow().asString());
+        IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
+        assertEquals(oid, key.asString());
+        assertEquals(oid, oid(key));
         assertTrue(AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).isEmpty());
+    }
+
+    @Test
+    void anUnmodeledSignatureKeepsItsRegisteredNameAndOid() {
+        String oid = "1.2.156.10197.1.501";
+        Algorithm signature = AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
+        assertEquals("SM3WITHSM2", signature.asString());
+        assertTrue(signature.is(Signature.class));
+        assertEquals(oid, oid(signature));
     }
 
     @Test

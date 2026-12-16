@@ -8,8 +8,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Nonnull;
 
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.crypto.agreement.DHStandardGroups;
+import org.bouncycastle.jcajce.spec.DHDomainParameterSpec;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openssl.PKCS8Generator;
 import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
@@ -19,7 +23,6 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.bouncycastle.pkcs.jcajce.JcePKCSPBEOutputEncryptorBuilder;
 import org.bouncycastle.util.io.pem.PemWriter;
 import org.cyclonedx.Version;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -36,6 +39,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import javax.crypto.spec.DHParameterSpec;
 
 class KeyAlgorithmsIT {
     @Nonnull @TempDir Path temp;
@@ -75,7 +80,7 @@ class KeyAlgorithmsIT {
         var files = byReference(scanCheckout("dir", root, version));
         var code = byReference(scanCheckout("code", root, version));
         for (String curve : curves) {
-            JsonNode ec = ecPairAlgorithm(files, curve);
+            JsonNode ec = pairAlgorithm(files, curve, X9ObjectIdentifiers.id_ecPublicKey);
             assertEquals("EC-" + curve, ec.path("name").asText());
             JsonNode java = algorithm(code, ec.get("name").asText(), "pke");
             assertEquals("Use" + curve + ".java", location(java));
@@ -90,20 +95,46 @@ class KeyAlgorithmsIT {
             }
         }
 
-        JsonNode sm2 = ecPairAlgorithm(files, "sm2p256v1");
+        JsonNode sm2 = pairAlgorithm(files, "sm2p256v1", X9ObjectIdentifiers.id_ecPublicKey);
         assertEquals("EC", sm2.path("name").asText());
         JsonNode properties = sm2.at("/cryptoProperties/algorithmProperties");
         assertFalse(properties.has("curve"));
         assertFalse(properties.has("ellipticCurve"));
     }
 
-    private static JsonNode ecPairAlgorithm(Map<String, JsonNode> components, String name) {
+    @ParameterizedTest
+    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
+    void bothDhEncodingsReportKeyAgreementWithTheirOwnOid(Version version) throws Exception {
+        var group = DHStandardGroups.rfc7919_ffdhe2048;
+        // Including the subgroup order q selects X9.42 instead of PKCS#3.
+        assertDhPair(
+                version,
+                PKCSObjectIdentifiers.dhKeyAgreement,
+                new DHParameterSpec(group.getP(), group.getG()));
+        assertDhPair(version, X9ObjectIdentifiers.dhpublicnumber, new DHDomainParameterSpec(group));
+    }
+
+    private void assertDhPair(Version version, ASN1ObjectIdentifier oid, DHParameterSpec parameters)
+            throws Exception {
+        // Scan separately: the collector merges algorithms named FFDH and omits conflicting OIDs.
+        Path root = Files.createDirectory(temp.resolve(oid.getId()));
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("DH", new BouncyCastleProvider());
+        generator.initialize(parameters);
+        writePair(root, "dh", generator);
+
+        var files = byReference(scanCheckout("dir", root, version));
+        JsonNode dh = pairAlgorithm(files, "dh", oid);
+        assertEquals("FFDH", dh.path("name").asText());
+        assertEquals("key-agree", dh.at("/cryptoProperties/algorithmProperties/primitive").asText());
+    }
+
+    private static JsonNode pairAlgorithm(
+            Map<String, JsonNode> components, String name, ASN1ObjectIdentifier oid) {
         JsonNode key = privateKey(components, name + ".key");
         String ref = key.at("/cryptoProperties/relatedCryptoMaterialProperties/algorithmRef").asText();
         JsonNode algorithm = components.get(ref);
         assertNotNull(algorithm, name);
-        // The curve identifies the parameters; the algorithm OID remains id-ecPublicKey.
-        assertEquals("1.2.840.10045.2.1", algorithm.at("/cryptoProperties/oid").asText(), name);
+        assertEquals(oid.getId(), algorithm.at("/cryptoProperties/oid").asText(), name);
         assertEquals(
                 Set.of(name + ".key", name + ".pub"),
                 Set.copyOf(algorithm.at("/evidence/occurrences").findValuesAsText("location")));
@@ -289,8 +320,10 @@ class KeyAlgorithmsIT {
         assertFalse(dependsOn(report, components.get(cipherRef)).contains(kdfRef));
     }
 
-    @Test
-    void dsaSubjectAndPssIssuerResolveToTheirRespectiveKeyAlgorithms() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
+    void dsaSubjectAndPssIssuerResolveToTheirRespectiveKeyAlgorithms(Version version)
+            throws Exception {
         Path root = Files.createDirectory(temp.resolve("keys"));
         KeyPair subject = writePair(root, "dsa", "DSA", 2048);
         KeyPair issuer = writePair(root, "pss", "RSASSA-PSS", 3072);
@@ -310,7 +343,7 @@ class KeyAlgorithmsIT {
                                         .build(issuer.getPrivate()));
         Files.write(root.resolve("subject.crt"), certificate.getEncoded());
 
-        var components = byReference(scan(temp, "dir", root.toString(), "keys.json"));
+        var components = byReference(scanCheckout("dir", root, version));
         var keys = new HashMap<String, JsonNode>();
         for (JsonNode component : components.values()) {
             JsonNode material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
@@ -320,6 +353,9 @@ class KeyAlgorithmsIT {
         }
         JsonNode dsa = algorithm(components, "DSA-2048", "signature");
         JsonNode pss = algorithm(components, "RSA-PSS", "signature");
+        assertEquals(X9ObjectIdentifiers.id_dsa.getId(), dsa.at("/cryptoProperties/oid").asText());
+        assertEquals(
+                PKCSObjectIdentifiers.id_RSASSA_PSS.getId(), pss.at("/cryptoProperties/oid").asText());
         assertKeys(keys, dsa, 2048, "dsa.pub", "dsa.key", "subject.crt");
         assertKeys(keys, pss, 3072, "pss.pub", "pss.key");
         assertKeys(keys, algorithm(components, "RSA-2048", "pke"), 2048, "rsa.pub", "rsa.key");
@@ -345,7 +381,7 @@ class KeyAlgorithmsIT {
                     }
                 }
                 """);
-        var code = byReference(scan(temp, "code", source.toString(), "code.json"));
+        var code = byReference(scanCheckout("code", source, version));
         algorithm(code, pss.get("name").asText(), "signature");
     }
 
@@ -357,7 +393,9 @@ class KeyAlgorithmsIT {
                         temp, Map.of(), "scan", scanner, root.toString(),
                         "--spec-version", version.getVersionString(), "-o", output.toString()),
                 () -> log(temp));
-        return readReport(output, version);
+        JsonNode report = readReport(output, version);
+        assertReferences(report);
+        return report;
     }
 
     private static JsonNode privateKey(Map<String, JsonNode> components, String file) {
