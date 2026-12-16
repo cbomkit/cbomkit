@@ -28,6 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.pqca.fixture.OpenSshKeys;
 
+import java.io.StringWriter;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,6 +45,47 @@ import javax.crypto.spec.DHParameterSpec;
 
 class KeyAlgorithmsIT {
     @Nonnull @TempDir Path temp;
+
+    @ParameterizedTest
+    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
+    void escapedPemLiteralsReportKeysAtTheirSourceLinesWithoutCredentials(Version version)
+            throws Exception {
+        Path root = Files.createDirectory(temp.resolve("checkout"));
+        KeyPairGenerator rsa = KeyPairGenerator.getInstance("RSA");
+        rsa.initialize(1024);
+        StringWriter pem = new StringWriter();
+        try (var writer = new JcaPEMWriter(pem)) {
+            writer.writeObject(rsa.generateKeyPair().getPrivate());
+        }
+        String literal = String.join("\\r\\n", pem.toString().lines().toList());
+        Files.writeString(root.resolve("rsa.js"), "// config\n\nconst key = '" + literal + "';\n");
+
+        rsa.initialize(3072);
+        String ssh = OpenSshKeys.pem(rsa.generateKeyPair().getPublic()).replace("\r\n", "\n");
+        Files.writeString(
+                root.resolve("rsa.json"),
+                "{\n  \"type\": \"rsa\",\n  \"private_key\": " + JSON.writeValueAsString(ssh) + "\n}\n");
+        Files.writeString(
+                root.resolve("header.cs"), "const string Header = \"-----BEGIN PRIVATE KEY-----\";");
+
+        var components = byReference(scanCheckout("dir", root, version));
+        assertEmbeddedRsaKey(components, "rsa.js", "PEM", 1024);
+        assertEmbeddedRsaKey(components, "rsa.json", "OpenSSH", 3072);
+        // Only the two keys and their algorithms, with no credential or header-only finding.
+        assertEquals(4, components.size());
+    }
+
+    private static void assertEmbeddedRsaKey(
+            Map<String, JsonNode> components, String file, String format, int bits) {
+        JsonNode key = privateKey(components, file);
+        assertEquals(3, key.at("/evidence/occurrences/0/line").asInt(), file);
+        JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
+        assertEquals(format, material.path("format").asText(), file);
+        assertEquals(bits, material.path("size").asInt(), file);
+        JsonNode rsa = algorithm(components, "RSA-" + bits, "pke");
+        assertEquals(rsa.get("bom-ref"), material.get("algorithmRef"), file);
+        assertFalse(material.has("value"));
+    }
 
     @ParameterizedTest
     @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})

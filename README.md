@@ -42,6 +42,8 @@ CycloneDX 1.7 adds typed links in `relatedCryptographicAssets` and registry iden
 
 The image scanner applies plain, gzip, or zstd tar layers in manifest order, including replacements, whiteouts, opaque directories, and regular-file hard links. It spools file bodies to temporary storage and gives the directory detectors only the surviving files. Both commands report paths from the scanned root and skip symbolic links, special devices, and files over 4 MiB. Scanning an image needs temporary disk space for layer contents. [OCI layer specification](https://github.com/opencontainers/image-spec/blob/main/layer.md)
 
+`scan dir` and `scan image` also recognize PEM blocks in single-line strings with `\n` or `\r\n` escapes, such as a JSON `private_key` value. A decoded key is reported at the line and column of its `BEGIN` marker, and its line is skipped by credential detection.
+
 For OpenSSH keys protected with `bcrypt`, the key depends directly on `bcrypt_pbkdf`. The round count appears in the KDF's name and `parameterSetIdentifier` when available. For example, an Ed25519 key protected with `aes256-ctr` and 16 rounds references `Ed25519` as its algorithm and `AES-256-CTR` in `securedBy`, and depends on both plus `bcrypt_pbkdf-16`.
 
 ## Detecting credentials
