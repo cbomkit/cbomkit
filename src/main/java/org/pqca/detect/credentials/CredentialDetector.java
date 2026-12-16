@@ -6,56 +6,56 @@ import com.ibm.mapper.model.Credential;
 
 import org.pqca.detect.Detector;
 import org.pqca.detect.Findings;
-import org.pqca.detect.credentials.SecretSifterEngine.Match;
+import org.pqca.detect.credentials.Betterleaks.Finding;
 import org.pqca.files.FileContent;
+import org.pqca.scan.ScanRequest.Confidence;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Reports SecretSifter matches as credentials. A credential records only the type its rule defines
- * and the line where it occurs, never the matched value or the text around it.
+ * Reports Betterleaks findings as credentials. A credential is named after its rule, e.g. {@code
+ * jwt}, and records the line where Betterleaks locates it, never the secret or the text around it.
  */
 public final class CredentialDetector implements Detector {
+    @Nonnull private static final String PRIVATE_KEY = "private-key";
+
+    @Nonnull private final Confidence minimum;
+
+    /** Reports the findings Betterleaks rates at least {@code minimum}. */
+    public CredentialDetector(@Nonnull Confidence minimum) {
+        this.minimum = minimum;
+    }
+
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
         Optional<String> text = file.text();
         if (text.isEmpty()) {
             return;
         }
-        List<Match> matches = SecretSifterEngine.scan(file, text.get());
-        MatchLocator locator = new MatchLocator(file, text.get());
+        List<Finding> matches = Betterleaks.defaultRules().scan(file.path(), text.get());
 
         // Vendor patterns can also match inside the base64 body of a private key.
-        List<int[]> privateKeys =
-                matches.stream()
-                        .filter(m -> m.ruleId().equals(SecretSifterEngine.PRIVATE_KEY_RULE))
-                        .flatMap(m -> locator.occurrences(m.value()).stream())
-                        .toList();
+        List<Finding> privateKeys =
+                matches.stream().filter(m -> m.ruleId().equals(PRIVATE_KEY)).toList();
         // A line another detector reported, e.g. a decoded key block, is not reported again. A
         // line can hold several credentials, so claim the lines only after every match.
-        List<Integer> reported = new java.util.ArrayList<>();
-        for (Match match : matches) {
-            Optional<String> type = SecretSifterEngine.credentialType(match.ruleId());
-            if (type.isEmpty()
-                    || !match.ruleId().equals(SecretSifterEngine.PRIVATE_KEY_RULE)
-                            && within(privateKeys, locator.occurrences(match.value()))) {
+        List<Integer> reported = new ArrayList<>();
+        for (Finding match : matches) {
+            if (match.confidence().compareTo(minimum) < 0
+                    || !match.ruleId().equals(PRIVATE_KEY) && within(match, privateKeys)) {
                 continue;
             }
-            Optional<Integer> line = locator.line(match);
-            if (line.isPresent() && !findings.claimed(line.get())) {
-                findings.add(new Credential(type.get(), file.path(), line.get()));
-                reported.add(line.get());
+            if (!findings.claimed(match.line())) {
+                findings.add(new Credential(match.ruleId(), file.path(), match.line()));
+                reported.add(match.line());
             }
         }
         reported.forEach(line -> findings.claim(line, line));
     }
 
-    private static boolean within(@Nonnull List<int[]> outer, @Nonnull List<int[]> inner) {
-        // Every occurrence of the value must lie inside one of the outer spans.
-        return !outer.isEmpty()
-                && !inner.isEmpty()
-                && inner.stream()
-                        .allMatch(i -> outer.stream().anyMatch(o -> o[0] <= i[0] && i[1] <= o[1]));
+    private static boolean within(@Nonnull Finding match, @Nonnull List<Finding> keys) {
+        return keys.stream().anyMatch(k -> k.start() <= match.start() && match.end() <= k.end());
     }
 }

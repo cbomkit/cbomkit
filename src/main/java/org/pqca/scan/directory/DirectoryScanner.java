@@ -40,6 +40,11 @@ public final class DirectoryScanner implements ScannerPlugin {
     }
 
     @Override
+    public boolean reportsCredentials() {
+        return true;
+    }
+
+    @Override
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws IOException {
         Path root = request.targetDirectory();
@@ -49,7 +54,10 @@ public final class DirectoryScanner implements ScannerPlugin {
                                 excludingReport(root, request.output())
                                         .withoutFile(IgnorePatterns.FILE_NAME));
         return FileAnalyzer.analyze(
-                new DirectoryTree(root, filter), request.phase(), request.specVersion());
+                new DirectoryTree(root, filter),
+                request.phase(),
+                request.specVersion(),
+                request.confidence());
     }
 
     @Nonnull

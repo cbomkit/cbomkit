@@ -52,6 +52,11 @@ public final class ImageScanner implements ScannerPlugin {
     }
 
     @Override
+    public boolean reportsCredentials() {
+        return true;
+    }
+
+    @Override
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws IOException {
         return switch (ImageReference.parse(request.target())) {
@@ -169,7 +174,8 @@ public final class ImageScanner implements ScannerPlugin {
             return FileAnalyzer.analyze(
                     request.ignore().appliedTo(filesystem),
                     LifecycleChoice.Phase.POST_BUILD,
-                    request.specVersion());
+                    request.specVersion(),
+                    request.confidence());
         }
     }
 }

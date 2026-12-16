@@ -17,20 +17,42 @@ import java.util.Objects;
  * ignore patterns given with {@code --ignore} and the CycloneDX version to produce.
  *
  * @param phase the lifecycle phase supplied with {@code --phase}, or {@code null} if omitted
+ * @param confidence the lowest confidence of the credentials to report, from {@code --confidence}
  */
 public record ScanRequest(
         @Nonnull String target,
         @Nonnull Path output,
         @Nonnull IgnorePatterns ignore,
         @Nonnull Version specVersion,
-        @Nullable LifecycleChoice.Phase phase) {
+        @Nullable LifecycleChoice.Phase phase,
+        @Nonnull Confidence confidence) {
     @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
+
+    /** How likely a credential found in a file is to be real, as Betterleaks rates it. */
+    public enum Confidence {
+        LOW,
+        MEDIUM,
+        HIGH;
+
+        /** Generic matches without supporting context are left out by default. */
+        @Nonnull public static final Confidence DEFAULT = MEDIUM;
+    }
 
     public ScanRequest {
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(ignore, "ignore");
         Objects.requireNonNull(specVersion, "specVersion");
+        Objects.requireNonNull(confidence, "confidence");
         output = output.toAbsolutePath().normalize();
+    }
+
+    public ScanRequest(
+            @Nonnull String target,
+            @Nonnull Path output,
+            @Nonnull IgnorePatterns ignore,
+            @Nonnull Version specVersion,
+            @Nullable LifecycleChoice.Phase phase) {
+        this(target, output, ignore, specVersion, phase, Confidence.DEFAULT);
     }
 
     public ScanRequest(

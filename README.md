@@ -6,8 +6,6 @@ A standalone Java 21 proof of concept for creating a CycloneDX JSON cryptography
 
 Use Maven 3.9 or newer with JDK 21. Check `mvn -version` to see which Java installation Maven uses. The CLI currently builds against an unreleased `com.ibm:sonar-cryptography-lib:2.0.0-SNAPSHOT` from your local Maven repository. Install it from a checkout of `cbomkit/sonar-cryptography` at `main` with `mvn -Psonar-cryptography-lib -pl sonar-cryptography-lib -am -DskipTests install`. Switch `sonar-cryptography.version` in `pom.xml` to the first release that includes the upstream changes listed in [#1](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/1) once it is published to GitHub Packages. That registry needs a Maven server with the ID `github` and package-read credentials. [GitHub Packages Maven setup](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) · [Upstream build workflow](https://github.com/cbomkit/sonar-cryptography/blob/main/.github/workflows/maven-publish.yml)
 
-For IntelliJ IDEA, run `mvn generate-resources install:install-file@secretsifter` once per SecretSifter version, then reload the Maven project. This installs the verified engine and rules in your local Maven repository so IntelliJ can resolve `com.secretscanner`.
-
 From the root of this repository, build and add the packaged launcher to your shell's path.
 
 ```sh
@@ -39,12 +37,41 @@ CycloneDX 1.7 adds typed links in `relatedCryptographicAssets` and registry iden
 
 - `scan code` analyzes Java, Python, and C# code in one local checkout. It groups files under the nearest module recognized by the upstream indexers and includes loose files. All three analyzers send their findings to one collector, so an asset found in several languages is one component with every occurrence. Evidence paths are relative to the checkout. The command can scan unbuilt Java code. Available bytecode and dependency jars in the checkout can improve Java type resolution. [Upstream analyzers](https://github.com/cbomkit/sonar-cryptography/tree/main/sonar-cryptography-lib)
 - `scan dir` reports X.509 certificates and public and private keys in PEM, OpenSSH and binary DER files. It also reports each certificate in a PKCS#7 bundle such as a `.p7b`, in binary DER or BER form and in PEM blocks labelled `PKCS7`, `CMS` or `CERTIFICATE`. A bundle is recognized by its structure, whatever the file is called. A text finding records the path and opening line. A binary DER finding records only the path. Each key links to its algorithm, and each certificate links to its subject key and its issuer's signature algorithm. Copies of one certificate, for example in a CA bundle and as its own file, are one component named after the SHA-256 fingerprint of its DER encoding, with an occurrence for each copy. Public keys carry their DER `SubjectPublicKeyInfo` as the value. The key size in bits comes from the modulus for RSA and RSA-PSS and from the parameter `p` for DSA. A DSA key that omits its parameters has no reported size. An encrypted private key keeps its format and occurrence but not a guessed algorithm. Its envelope's protection is reported as `securedBy`: the PBES2, PBES1 or PKCS#12 scheme of a PKCS#8 key with its KDF and cipher, the `DEK-Info` cipher of a legacy PEM key, and the cipher of an OpenSSH key. Algorithms, parameter sets and recognized EC curves use the same Sonar mapper model as code scans. Explicit EC parameters resolve to the same algorithm as a named curve when the curve, generator and order match. Otherwise the report lists `EC` without a curve.
-- `scan dir` also reports SecretSifter credential matches by credential type and line, without the matched value. It also reports the TLS and digest settings of OpenSSL configuration files, each in its section, together with the protocols, cipher suites, groups and digests they resolve to. A hybrid group such as `X25519MLKEM768` resolves to both of its algorithms.
+- `scan dir` also reports credentials such as API tokens, passwords and private keys, by the name of the rule that found them and the line, without the matched value. See [Detecting credentials](#detecting-credentials). It also reports the TLS and digest settings of OpenSSL configuration files, each in its section, together with the protocols, cipher suites, groups and digests they resolve to. A hybrid group such as `X25519MLKEM768` resolves to both of its algorithms.
 - `scan image` resolves a registry tag, digest, or local OCI layout with ORAS Java. For a layout with several named images you can use `./layout:tag` or `./layout@sha256:…`. A platform index defaults to its sole entry or the unique Linux entry for the host CPU. Registry scans first try an anonymous pull. If the registry requires authentication, hides the image, or limits anonymous pulls, the CLI retries with ORAS's configured credentials. Public images such as `nginx` can be scanned without a Docker login. An explicit `http://` reference stays anonymous. [ORAS Java](https://github.com/oras-project/oras-java)
 
 The image scanner applies plain, gzip, or zstd tar layers in manifest order, including replacements, whiteouts, opaque directories, and regular-file hard links. It spools file bodies to temporary storage and gives the directory detectors only the surviving files. Both commands report paths from the scanned root and skip symbolic links, special devices, and files over 4 MiB. Scanning an image needs temporary disk space for layer contents. [OCI layer specification](https://github.com/opencontainers/image-spec/blob/main/layer.md)
 
 For OpenSSH keys protected with `bcrypt`, the key depends directly on `bcrypt_pbkdf`. The round count appears in the KDF's name and `parameterSetIdentifier` when available. For example, an Ed25519 key protected with `aes256-ctr` and 16 rounds references `Ed25519` as its algorithm and `AES-256-CTR` in `securedBy`, and depends on both plus `bcrypt_pbkdf-16`.
+
+## Detecting credentials
+
+`scan dir` and `scan image` find credentials with the rules of Betterleaks 2.0.2, the successor to Gitleaks. The build downloads the pinned `config/betterleaks.toml`, verifies its SHA-256, and packages it with Betterleaks' license in `cbomkit.jar`. The CLI runs the rules in Java: RE2J matches their RE2 regexes as Go does, JTokkit counts the cl100k_base tokens behind the `tokenRatio` filter, and `detect.credentials` evaluates their Expr filters. [Betterleaks](https://github.com/betterleaks/betterleaks) · [Pinned rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) · [RE2J](https://github.com/google/re2j) · [JTokkit](https://github.com/knuddelsgmbh/jtokkit)
+
+A credential component is named after the rule, for example `credential@jwt` or `credential@generic-password`, and records the file and the line where the rule's match begins. The report never contains the matched value. A key the key detector decodes is reported as a key, not as a `private-key` credential, and a vendor pattern inside a reported private key is dropped.
+
+Betterleaks rates each finding `low`, `medium` or `high`. Vendor rules such as `sendgrid-api-token` are mostly `high`. The generic password and API-key rules rate each match by its context, for example a username nearby. `--confidence LEVEL` reports the findings rated at least `LEVEL`. The default is `medium`, which leaves out generic matches without supporting context, such as test passwords and checksums:
+
+```sh
+cbomkit scan dir ./checkout -o dir.json                   # medium and high
+cbomkit scan dir ./checkout --confidence low -o all.json  # everything Betterleaks reports
+cbomkit scan dir ./checkout --confidence high -o high.json
+```
+
+Each `--confidence` level measured on three corpora: Betterleaks' 1,893 rule tests as files, GitHub's public secret-scanning fixtures with 49 labelled secret lines, and the 2,344 tracked files of `cbomkit/sonar-cryptography`, which hold one real credential. [GitHub fixtures](https://github.com/advanced-security/secret-scanning-custom-patterns)
+
+| `--confidence` | Rule tests: found | Rule tests: false alarms | GitHub: found | GitHub: other lines | sonar-cryptography: lines |
+| --- | --- | --- | --- | --- | --- |
+| `low` | 100% of 1,054 | 170 of 839 | 29 | 24 | 27 |
+| `medium` (default) | 97% | 59 | 18 | 16 | 8 |
+| `high` | 87% | 41 | 12 | 5 | 6 |
+
+The CLI runs 410 of the 504 rules. It leaves out, rather than approximates:
+
+- 36 rules that need another rule's match nearby, such as `aws-access-token` with its secret key or `azure-ad-client-secret` with its tenant and client IDs, and the 51 rules that exist only as their parts.
+- 7 rules limited to some file names, such as `pkcs12-file` and `kubernetes-secret-yaml`.
+
+Betterleaks also decodes base64, hex, percent and Unicode escapes and scans the decoded text again. The CLI scans text as it is, so a JWT that only appears base64-encoded is not found. Otherwise the CLI reports the same rule, line and confidence as Betterleaks 2.0.2 on all three corpora: every finding Betterleaks makes that the CLI doesn't is in decoded text, and the CLI makes none that Betterleaks doesn't. Live validation of a found key against its vendor's API is out of scope: a scan never makes network calls for a credential.
 
 ## Ignoring files and directories
 
@@ -93,7 +120,7 @@ The Java packages live under `src/main/java/org/pqca/`. A scan obtains a tree of
 | `files` | File trees, path filters, ignore patterns, and file content read once and classified as text or binary |
 | `detect` | Detector interface, per-file findings and claimed lines, and the analyzer that runs the detectors |
 | `detect.keys` | Locating, decoding, and mapping keys and certificates |
-| `detect.credentials` | SecretSifter adapter, match line recovery, and credential reporting |
+| `detect.credentials` | Betterleaks' rule engine, its Expr filter subset, and credential reporting |
 | `detect.config` | OpenSSL configuration parsing and TLS setting resolution |
 | `detect.mapping` | Algorithm identifier mapping shared by the detectors |
 | `output` | Atomic publication of the JSON report in the selected CycloneDX version |
@@ -112,22 +139,18 @@ Return a CycloneDX `Bom`. Use `request.specVersion()` when mapping version-speci
 
 Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, add it to the existing service file and rebuild. For a separately packaged scanner, include the service file in its JAR and place the JAR and any additional dependencies in the distribution's `lib/` directory. Run the packaged `cbomkit scan --help` launcher to see the new command. [Plugin interface](src/main/java/org/pqca/scan/ScannerPlugin.java) · [Built-in providers](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin)
 
-## SecretSifter coverage baseline
-
-The build verifies the pinned SecretSifter 1.0.0 add-on's SHA-256 and packages its engine and rules in `cbomkit.jar`. The alpha add-on is not published as a library, so its packaging and API can change. Each credential type comes from the rule definition, never from the scanned file. A vendor match inside a reported private-key block is dropped. These results cover seven public Theia fixtures and preserve the comparison with Gitleaks 8.30.1 for dependency upgrades. [Pinned SecretSifter release](https://github.com/OWASP/SecretSifter/releases/tag/zap-v1.0.0) · [Theia fixtures](https://github.com/cbomkit/cbomkit-theia/tree/v1.3.0/testdata/secrets/dir)
-
-| Fixture | SecretSifter 1.0.0 | Gitleaks 8.30.1 |
-| --- | --- | --- |
-| `jwt/test_jwt.txt` | JWTs on lines 1 and 2 | Same two JWTs |
-| `vendors/sendgrid.py` | Vendor and generic rules on line 1 | One SendGrid finding |
-| `vendors/datadog.txt` | No findings | Datadog tokens on lines 7, 11, and 37 |
-| `rsa/ssh_rsa` | Private key on line 1 | Private key on line 1 |
-| `rsa/ssh_rsa.pub`, `generic/uuids.txt`, `vendors/not_okta.txt` | No secret findings | No secret findings |
-
-A directory scan reports a decoded key such as `rsa/ssh_rsa` as a key rather than a credential.
-
 ## Verification
 
-`mvn test` runs the unit tests for the file, detector, configuration, and image-reference classes without the packaged CLI. `mvn verify` also runs the packaged CLI against a multi-module, three-language checkout, Theia fixtures, and a two-layer OCI image. It validates reports against the requested CycloneDX schema (1.7 or 1.6) and checks the key, certificate and configuration relationships, evidence locations, path-only DER evidence, and omission of credential values.
+`mvn test` runs the unit tests for the file, detector, credential engine, configuration, and image-reference classes without the packaged CLI. `mvn verify` also runs the packaged CLI against a multi-module, three-language checkout, Theia fixtures, and a two-layer OCI image. It validates reports against the requested CycloneDX schema (1.7 or 1.6) and checks the key, certificate and configuration relationships, evidence locations, path-only DER evidence, and omission of credential values.
+
+`-DbetterleaksRuleTests=FILE` also replays Betterleaks' own rule tests against the credential engine, for every rule it runs. The tests live in Betterleaks' Go sources and hold realistic-looking tokens, so they are not in this repository. The `Build` workflow exports them from the pinned tag with `src/test/betterleaks/export-rule-tests/main.go` and passes the file to `mvn verify`. To run them locally, export them from a Betterleaks checkout at the pinned tag:
+
+```sh
+git clone --depth 1 --branch v2.0.2 https://github.com/betterleaks/betterleaks.git /tmp/betterleaks
+mkdir -p /tmp/betterleaks/cmd/export-rule-tests
+cp src/test/betterleaks/export-rule-tests/main.go /tmp/betterleaks/cmd/export-rule-tests/
+(cd /tmp/betterleaks && go run ./cmd/export-rule-tests /tmp/rule-tests.json)
+mvn verify -DbetterleaksRuleTests=/tmp/rule-tests.json
+```
 
 With Docker running, use `mvn clean verify -DregistryIT=true` to include a disposable `registry:3.0.0` on a loopback port. The test copies the fixture image, verifies its manifest digest, and compares directory, layout, and registry reports by findings and resolved relationships. It removes the container when the test finishes.
