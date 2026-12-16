@@ -114,7 +114,13 @@ public final class FileContent {
     /** Evidence at the start of a one-based line. */
     @Nonnull
     public DetectionLocation location(int line) {
-        return new DetectionLocation(path, line, 0);
+        return location(line, 0);
+    }
+
+    /** Evidence at a zero-based column on a one-based line. */
+    @Nonnull
+    public DetectionLocation location(int line, int column) {
+        return new DetectionLocation(path, line, column);
     }
 
     /** The lines of the text, without their terminators. */

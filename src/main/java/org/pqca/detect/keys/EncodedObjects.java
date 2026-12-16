@@ -19,7 +19,7 @@ final class EncodedObjects {
     @Nonnull
     private static final Pattern PEM_START =
             Pattern.compile(
-                    "^-----BEGIN ((?:[A-Z0-9 ]+ )?(?:KEY|CERTIFICATE)|PKCS7|CMS)-----[ \\t]*$");
+                    "-----BEGIN ((?:[A-Z0-9 ]+ )?(?:KEY|CERTIFICATE)|PKCS7|CMS)-----[ \\t]*");
 
     @Nonnull
     private static final Pattern SSH_PUBLIC =
@@ -68,6 +68,10 @@ final class EncodedObjects {
                 label = header.group(1);
                 begin = line;
                 block.setLength(0);
+            } else if (text.contains("-----BEGIN ") && text.contains("\\n")) {
+                addEscapedPem(objects, file, line, text);
+                label = null;
+                continue;
             }
             if (label == null) {
                 continue;
@@ -85,6 +89,38 @@ final class EncodedObjects {
             }
         }
         return objects;
+    }
+
+    /** Unescape line breaks only inside a complete block, keeping its source coordinates. */
+    private static void addEscapedPem(
+            @Nonnull List<EncodedObject> objects,
+            @Nonnull FileContent file,
+            int line,
+            @Nonnull String text) {
+        Matcher header = PEM_START.matcher(text);
+        while (header.find()) {
+            if (!text.startsWith("\\n", header.end()) && !text.startsWith("\\r\\n", header.end())) {
+                continue;
+            }
+            // Stop at the next boundary so an incomplete block cannot swallow a later key.
+            int end = text.indexOf("-----", header.end());
+            String label = header.group(1);
+            String footer = "-----END " + label + "-----";
+            if (end < 0 || !text.startsWith("\\n", end - 2) || !text.startsWith(footer, end)) {
+                continue;
+            }
+            String pem =
+                    text.substring(header.start(), end + footer.length())
+                            .replace("\\r\\n", "\n")
+                            .replace("\\n", "\n");
+            objects.add(
+                    new EncodedObject(
+                            Encoding.PEM,
+                            label,
+                            pem.getBytes(StandardCharsets.UTF_8),
+                            file.location(line, header.start()),
+                            line));
+        }
     }
 
     /**

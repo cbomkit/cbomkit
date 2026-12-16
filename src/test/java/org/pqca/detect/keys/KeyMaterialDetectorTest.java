@@ -69,6 +69,42 @@ class KeyMaterialDetectorTest {
     }
 
     @Test
+    void escapedBlocksShareOnePhysicalLineAndKeepTheirHeaderOffsets() {
+        String escaped = pem("PUBLIC KEY", EC_PUBLIC_KEY).replace("\n", "\\n");
+        String line = "keys = [\"" + escaped + "\", \"" + escaped + "\"]";
+        Findings findings = detect(FileContent.ofText("config.py", "# keys\n" + line + "\nafter\n"));
+        assertEquals(2, findings.nodes().size());
+        var first = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        var second = assertInstanceOf(PublicKey.class, findings.nodes().getLast());
+        assertEquals(2, first.getDetectionContext().lineNumber());
+        assertEquals(line.indexOf(escaped), first.getDetectionContext().offSet());
+        assertEquals(line.lastIndexOf(escaped), second.getDetectionContext().offSet());
+        assertFalse(findings.claimed(1));
+        assertTrue(findings.claimed(2));
+        assertFalse(findings.claimed(3));
+    }
+
+    @Test
+    void incompleteAndInvalidLiteralsDoNotClaimLinesOrHideLaterKeys() {
+        String header = "-----BEGIN PUBLIC KEY-----\\n";
+        String invalid = header + "AAAA\\n-----END PUBLIC KEY-----";
+        String escaped = pem("PUBLIC KEY", EC_PUBLIC_KEY).replace("\n", "\\n");
+        String mismatched = escaped.replace("END PUBLIC KEY", "END PRIVATE KEY");
+        String text = """
+                String header = "%s";
+                String invalid = "%s";
+                String mismatched = "%s";
+                String[] keys = {"%s", "%s"};
+                """.formatted(header, invalid, mismatched, header, escaped);
+        Findings findings = detect(FileContent.ofText("Keys.java", text));
+        assertEquals(1, findings.nodes().size());
+        assertFalse(findings.claimed(1));
+        assertFalse(findings.claimed(2));
+        assertFalse(findings.claimed(3));
+        assertTrue(findings.claimed(4));
+    }
+
+    @Test
     void wholeFileDerHasPathOnlyEvidenceAndTheSameValueAsPem() {
         Findings der = detect(FileContent.ofBytes("keys/a.der", EC_PUBLIC_KEY));
         PublicKey key = (PublicKey) der.nodes().getFirst();
