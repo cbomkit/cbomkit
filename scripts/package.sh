@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+
+case "$(uname -m)" in
+    x86_64|amd64) arch=x64 ;;
+    arm64|aarch64) arch=arm64 ;;
+    *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+
+image=cbomkit
+options=(--type app-image --name cbomkit --vendor PQCA)
+case "$(uname -s)" in
+    Linux) os=linux ;;
+    Darwin) os=macos; image=cbomkit.app ;;
+    MINGW*|MSYS*) os=windows; options+=(--win-console) ;;
+    *) echo "Unsupported platform: $(uname -s)" >&2; exit 1 ;;
+esac
+
+work=$(mktemp -d "$PWD/target/jpackage.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+tar -xzf target/cbomkit-dist.tar.gz -C "$work"
+# The Maven distribution's shell launcher needs system Java. jpackage replaces it.
+rm "$work/cbomkit/cbomkit"
+
+# macOS requires a positive first version number, even for 0.x releases.
+jpackage "${options[@]}" \
+    --app-version "${GITHUB_RUN_NUMBER:-1}" \
+    --input "$work/cbomkit" --main-jar cbomkit.jar --dest "$work/image" \
+    --add-modules java.se,jdk.charsets,jdk.compiler,jdk.crypto.ec,jdk.management,jdk.unsupported,jdk.zipfs
+
+archive="cbomkit-$os-$arch.tar.gz"
+mkdir -p target/release
+COPYFILE_DISABLE=1 tar -czf "target/release/$archive" -C "$work/image" "$image"
+cd target/release
+if command -v sha256sum >/dev/null; then
+    sha256sum "$archive" > "$archive.sha256"
+else
+    shasum -a 256 "$archive" > "$archive.sha256"
+fi

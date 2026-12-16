@@ -3,7 +3,48 @@
 
 # Contributing to CBOMkit CLI
 
-Follow the [build instructions](README.md#build-from-source) to install the Sonar Cryptography snapshot and build the CLI. Report bugs and request features in [GitHub Issues](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues).
+Report bugs and request features in [GitHub Issues](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues).
+
+## Build from source
+
+Install **JDK 21**, **Maven 3.9 or newer**, and **Git**. Run `mvn -version` to check which JDK Maven uses.
+
+First install the [unreleased Sonar Cryptography library](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/1) in your local Maven repository:
+
+```sh
+git clone --depth 1 https://github.com/cbomkit/sonar-cryptography.git
+mvn -f sonar-cryptography/pom.xml -Psonar-cryptography-lib \
+  -pl sonar-cryptography-lib -am -DskipTests install
+```
+
+Build the CLI and add the development launcher to your current shell’s `PATH`:
+
+```sh
+git clone https://github.com/n1ckl0sk0rtge/cbomkit-cli.git
+cd cbomkit-cli
+mvn package
+export PATH="$PWD/target/cbomkit-dist/cbomkit:$PATH"
+cbomkit scan --help
+```
+
+The development launcher uses `JAVA_HOME` when set. Keep it alongside `cbomkit.jar` and `lib/`.
+
+## Release bundles
+
+Publishing a GitHub release triggers the [Build workflow](.github/workflows/build.yml). It verifies the tagged code once, then runs JDK 21’s `jpackage` on Linux and macOS (x64 and arm64) and Windows (x64) using the same Maven archive. Each runner installs its bundle and scans the sample project. Once all platforms pass, the workflow attaches `install.sh`, the archives and their SHA-256 checksums to the release. The installer selects GitHub’s latest stable release.
+
+To build and test a bundle locally after `mvn package`, put JDK 21’s `jpackage` on `PATH` and run:
+
+```bash
+bash scripts/package.sh
+(
+  export HOME="$PWD/target/test home"
+  bash install.sh target/release
+  "$HOME/.local/bin/cbomkit" scan --help
+)
+```
+
+`target/release/` contains `cbomkit-<os>-<arch>.tar.gz` and its `.sha256` file. The installer keeps the app image and its runtime under `~/.local/lib/cbomkit/` and exposes the command in `~/.local/bin/`.
 
 ## Development
 
@@ -62,7 +103,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 1. Implement [`ScannerPlugin`](src/main/java/org/pqca/scan/ScannerPlugin.java) in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. See the [example scanner](src/test/java/org/pqca/fixture/ExampleScanner.java).
 2. Use [`ScanRequest`](src/main/java/org/pqca/scan/ScanRequest.java) for the original target, absolute output path, ignore patterns, and CycloneDX version. Local scanners can call `targetDirectory()` to validate the directory and `ignoreIn(directory)` to include `.cbomkitignore`.
 3. Return a CycloneDX `Bom`. Use `request.specVersion()` for version-specific fields. The CLI writes a plain `Bom` in the requested version and rejects a report that declares a different version.
-4. Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, update the [existing service file](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin) and rebuild. For an external scanner, include the service file in its JAR and put that JAR and any extra dependencies in the distribution’s `lib/` directory.
+4. Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, update the [existing service file](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin) and rebuild. For an external scanner, include the service file in its JAR and put that JAR and any extra dependencies in the development distribution’s `lib/` directory. `jpackage` fixes the classpath when it builds a release bundle.
 5. Run `cbomkit scan --help` with the packaged launcher to see the new command.
 
 Override these methods to expose scanner-specific options:

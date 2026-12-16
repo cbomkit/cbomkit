@@ -13,6 +13,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 jobs:
@@ -55,3 +57,76 @@ jobs:
 
       - name: Build and verify
         run: mvn -B spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
+
+      # Use the same verified JARs, including the snapshot, on every platform.
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'release'
+        with:
+          name: cli-dist
+          path: target/cbomkit-dist.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  bundle:
+    if: github.event_name == 'release'
+    needs: verify
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: temurin
+      - uses: actions/download-artifact@v8
+        with:
+          name: cli-dist
+          path: target
+
+      - name: Bundle the CLI and Java runtime
+        shell: bash
+        run: bash scripts/package.sh
+
+      - name: Install and scan with the bundled runtime
+        shell: bash
+        run: |
+          export HOME="$PWD/target/test home"
+          export JAVA_HOME="$HOME/no-system-java"
+          bash install.sh target/release
+          export PATH="$HOME/.local/bin:$PATH"
+          cbomkit scan code src/test/fixtures/checkout -o target/cbom.json
+          grep -q 'SHA-256' target/cbom.json
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            codesign --verify --deep --strict "$HOME/.local/lib/cbomkit/cbomkit.app"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.os }}
+          path: target/release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bundle-*
+          merge-multiple: true
+          path: bundles
+      - name: Attach bundles, checksums and installer to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" bundles/* install.sh --clobber

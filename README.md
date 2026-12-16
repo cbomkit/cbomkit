@@ -17,38 +17,27 @@ CBOMkit CLI scans source code, directories, and container images for cryptograph
 
 ## Installation
 
-### Build from source
+Install the [latest release](https://github.com/n1ckl0sk0rtge/cbomkit-cli/releases/latest) on **Linux or macOS** (x64 and arm64) or **Windows** (x64, Git Bash). Each bundle includes Java 21.
 
-Install **JDK 21**, **Maven 3.9 or newer**, and **Git**. Run `mvn -version` to check which JDK Maven uses.
+For private repository access, sign in with `gh auth login` and run:
 
-This proof of concept depends on an [unreleased version of Sonar Cryptography](https://github.com/n1ckl0sk0rtge/cbomkit-cli/issues/1). Install the library in your local Maven repository first:
-
-```sh
-git clone --depth 1 https://github.com/cbomkit/sonar-cryptography.git
-mvn -f sonar-cryptography/pom.xml -Psonar-cryptography-lib \
-  -pl sonar-cryptography-lib -am -DskipTests install
+```bash
+gh release download -R n1ckl0sk0rtge/cbomkit-cli -p install.sh -O - | bash
 ```
 
-Build the CLI and add the launcher to your current shell’s `PATH`:
+For public releases, use `curl`:
 
-```sh
-git clone https://github.com/n1ckl0sk0rtge/cbomkit-cli.git
-cd cbomkit-cli
-mvn package
-export PATH="$PWD/target/cbomkit-dist/cbomkit:$PATH"
-cbomkit scan --help
+```bash
+curl -fsSL https://github.com/n1ckl0sk0rtge/cbomkit-cli/releases/latest/download/install.sh | bash
 ```
 
-### Install from a built archive
-
-Copy `target/cbomkit-dist.tar.gz` to any machine with Java 21. From the directory containing the archive, run:
+The [installer](install.sh) selects your platform, verifies the SHA-256 checksum, and installs `cbomkit` in `~/.local/bin`. If that directory isn’t on your `PATH`, run this line and add it to your shell profile:
 
 ```sh
-tar -xzf cbomkit-dist.tar.gz
-export PATH="$PWD/cbomkit:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Keep the launcher, `cbomkit.jar`, and `lib/` together. The launcher uses `JAVA_HOME` when set. You can also run `java -jar cbomkit.jar scan --help` from the unpacked directory.
+Run `cbomkit scan --help` to check the installation. Rerun the installer to upgrade. To build an unreleased version, see [Build from source](CONTRIBUTING.md#build-from-source).
 
 ## Usage
 

@@ -13,6 +13,15 @@ files are in cbomkit.jar under META-INF/third-party/<artifact>-<version>-jar/.
 Additional license texts are listed below. All META-INF paths refer to
 cbomkit.jar unless another JAR is named explicitly.
 
+Bundled Java runtime
+--------------------
+
+GitHub release bundles include a runtime built from Eclipse Temurin 21
+(OpenJDK, GPL-2.0 with the Classpath Exception). The runtime's release
+file identifies the Java version. See legal/ beside that file for module
+licenses, exceptions and third-party notices.
+  https://github.com/adoptium/temurin21-binaries/releases
+
 Code and data incorporated into CBOMkit CLI
 -------------------------------------------
 

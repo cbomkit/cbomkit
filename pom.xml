@@ -192,8 +192,11 @@
                         </format>
                         <format>
                             <includes>
+                                <include>.gitattributes</include>
                                 <include>.github/workflows/*.yml</include>
                                 <include>bin/cbomkit</include>
+                                <include>install.sh</include>
+                                <include>scripts/*.sh</include>
                                 <include>src/**/*.properties</include>
                                 <include>src/main/resources/META-INF/services/*</include>
                                 <include>src/test/fixtures/**/*.py</include>
