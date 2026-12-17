@@ -23,6 +23,7 @@ import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.INode;
 
+import org.cyclonedx.model.Bom;
 import org.pqca.detect.Detector;
 import org.pqca.detect.Findings;
 import org.pqca.files.FileContent;
@@ -38,6 +39,13 @@ public final class OpenSslConfigDetector implements Detector {
     @Nonnull
     private static final Set<String> NAMES = Set.of("openssl.cnf", "openssl.cnf.dist");
 
+    private final SuiteGroups suiteGroups = new SuiteGroups();
+
+    /** Apply per-suite evidence after the shared mapper merges protocol occurrences. */
+    public void applyGroups(Bom bom) {
+        suiteGroups.apply(bom);
+    }
+
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
         String name = file.lowerCaseName();
@@ -49,15 +57,19 @@ public final class OpenSslConfigDetector implements Detector {
         // credential is never a setting.
         List<Setting> settings = new ArrayList<>();
         List<INode> assets = new ArrayList<>();
-        for (Setting setting : OpenSslConfigParser.settings(file.lines())) {
+        var parsed = OpenSslConfigParser.parse(file.lines());
+        var suites = new ArrayList<SuiteGroups.Offer>();
+        for (Setting setting : parsed.settings()) {
             Integer line = setting.line();
             if (line != null && !findings.claimed(line)) {
                 settings.add(setting);
-                assets.addAll(
-                        TlsSettingResolver.resolve(setting, setting.locationIn(file.path())));
+                var resolved = TlsSettingResolver.resolve(setting, setting.locationIn(file.path()));
+                assets.addAll(resolved);
+                SuiteGroups.collect(suites, setting, resolved);
             }
         }
         if (!settings.isEmpty()) {
+            suiteGroups.record(parsed.defaults(), settings, suites);
             findings.add(new Configuration(FORMAT, file.path(), settings, assets));
         }
     }

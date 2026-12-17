@@ -84,11 +84,12 @@ public final class FileAnalyzer {
             @Nonnull TrustStoreLocations trustStores)
             throws IOException {
         // Keys claim their blocks first, so credentials and settings never repeat them.
+        var openssl = new OpenSslConfigDetector();
         List<Detector> detectors =
                 List.of(
                         new KeyMaterialDetector(),
                         new CredentialDetector(confidence),
-                        new OpenSslConfigDetector());
+                        openssl);
         CBOMOptions.Builder options =
                 CBOMOptions.builder().specVersion(specVersion).tool(CbomWriter.TOOL);
         if (phase != null) {
@@ -116,6 +117,9 @@ public final class FileAnalyzer {
             output.add(certificates.resolve(snapshot, trustStores));
         }
         Bom bom = output.getBom();
+        if (specVersion == Version.VERSION_17) {
+            openssl.applyGroups(bom);
+        }
         if (snapshot != null) {
             bom.getMetadata().addProperty(new Property("cbomkit:ccadbDate", snapshot.date().toString()));
         }

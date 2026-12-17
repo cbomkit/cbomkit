@@ -160,6 +160,29 @@ For OpenPGP, `OpenPGP-S2K-Iterated-Salted-SHA-256-65536-octets` hashes 65,536 oc
 
 The report groups TLS and digest settings by section and links them to the protocols, cipher suites, groups, and digests they resolve to. A hybrid group such as `X25519MLKEM768` resolves to both of its algorithms. Expressions such as `CipherString = DEFAULT` remain in the settings without a resolved asset.
 
+For CycloneDX 1.7, directory and image scans put the configured named groups in
+`cipherSuites[].tlsGroups` when a suite and its groups can be associated in the
+same OpenSSL context. For example, with the following system defaults:
+
+```ini
+[system_default_sect]
+Ciphersuites = TLS_AES_128_GCM_SHA256
+Groups = X25519MLKEM768:X25519:prime256v1
+```
+
+The suite lists `["X25519MLKEM768", "x25519", "secp256r1"]`. These are configured
+choices. A live connection may negotiate a different subset or none of them.
+The scanner uses stock OpenSSL 3.5 group capabilities. TLS 1.2 ECDHE suites
+receive compatible curves. TLS 1.2 DHE uses separate DH parameters.
+
+The scanner follows `openssl_conf`, `ssl_conf` and `system_default` within one
+file. Without these links it considers `system_default_sect` or, if absent,
+unscoped settings. It preserves group order and resolves aliases and removals.
+It omits the structured list for unresolved includes, `DEFAULT`, unknown required
+groups and conflicting settings for a merged suite. A groups-only file keeps
+its settings and recognized algorithms without inventing suites. CycloneDX
+1.6 retains the original settings and algorithm evidence.
+
 ### Detecting credentials
 
 The scanner uses [Betterleaks 2.0.2 rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) locally. Each finding records the rule name, for example `credential@jwt` or `credential@generic-password`, and the file and line where the match begins. The report omits matched values. The scanner makes no network calls to validate credentials. Decoded keys are reported as keys, and the credential detector skips matches inside them.

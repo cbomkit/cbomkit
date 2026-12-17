@@ -23,6 +23,7 @@ import jakarta.annotation.Nullable;
 import com.ibm.mapper.model.Configuration.Setting;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -60,7 +61,15 @@ final class OpenSslConfigParser {
     /** The reported directives with a value, in file order, each at the line that starts it. */
     @Nonnull
     static List<Setting> settings(@Nonnull List<String> lines) {
+        return parse(lines).settings();
+    }
+
+    record Parsed(List<Setting> settings, @Nullable List<String> defaults) {}
+
+    static Parsed parse(List<String> lines) {
         List<Setting> settings = new ArrayList<>();
+        Map<List<String>, String> links = new HashMap<>();
+        boolean incomplete = false;
         @Nullable String section = null;
         for (int index = 0; index < lines.size(); index++) {
             // Join a trailing backslash continuation and keep the line that starts the statement.
@@ -72,6 +81,10 @@ final class OpenSslConfigParser {
             }
             String text = stripComment(statement.toString()).strip();
 
+            // Includes may override the effective context or settings outside this file.
+            if (text.startsWith(".include")) {
+                incomplete = true;
+            }
             Matcher header = SECTION.matcher(text);
             if (header.matches()) {
                 section = header.group(1);
@@ -83,12 +96,40 @@ final class OpenSslConfigParser {
             }
             @Nullable String key = DIRECTIVES.get(directive.group(1).toLowerCase(Locale.ROOT));
             String value = unquote(directive.group(2));
+            String directiveName = directive.group(1);
+            if (directiveName.equals("openssl_conf") || directiveName.equals("ssl_conf")
+                    || directiveName.equals("system_default")) {
+                links.put(List.of(section == null ? "" : section, directiveName), value);
+            }
+            if (key != null && value.isEmpty()
+                    && List.of("Groups", "Curves", "MinProtocol", "MaxProtocol",
+                            "CipherString", "Ciphersuites").contains(key)) {
+                incomplete = true;
+            }
             if (key != null && !value.isEmpty()) {
                 settings.add(
                         new Setting(section == null ? List.of() : List.of(section), key, value, line));
             }
         }
-        return settings;
+        return new Parsed(settings, incomplete ? null : defaultScope(links, settings));
+    }
+
+    // Follow the explicit configuration chain even when the sections use custom names.
+    // A broken chain cannot safely fall back to a similarly named section.
+    @Nullable
+    private static List<String> defaultScope(Map<List<String>, String> links, List<Setting> settings) {
+        String init = links.get(List.of("", "openssl_conf"));
+        if (init == null && links.isEmpty()) {
+            List<String> conventional = List.of("system_default_sect");
+            return settings.stream().anyMatch(s -> s.scope().equals(conventional))
+                    ? conventional : List.of();
+        }
+        String ssl = links.get(List.of(init == null ? "openssl_init" : init, "ssl_conf"));
+        if (ssl == null || ssl.isBlank()) {
+            return null;
+        }
+        String section = links.get(List.of(ssl, "system_default"));
+        return section == null || section.isBlank() ? null : List.of(section);
     }
 
     @Nonnull
