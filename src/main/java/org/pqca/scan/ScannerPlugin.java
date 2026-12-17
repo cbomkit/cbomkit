@@ -48,6 +48,11 @@ public interface ScannerPlugin {
         return false;
     }
 
+    /** Whether the scanner resolves certificate issuers using a local CCADB snapshot. */
+    default boolean reportsCertificates() {
+        return false;
+    }
+
     /** Whether the caller can select source languages with {@code --language}. */
     default boolean acceptsLanguages() {
         return false;

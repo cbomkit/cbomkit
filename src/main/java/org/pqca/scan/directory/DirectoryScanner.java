@@ -62,6 +62,11 @@ public final class DirectoryScanner implements ScannerPlugin {
     }
 
     @Override
+    public boolean reportsCertificates() {
+        return true;
+    }
+
+    @Override
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws IOException {
         Path root = request.targetDirectory();
@@ -74,7 +79,8 @@ public final class DirectoryScanner implements ScannerPlugin {
                 new DirectoryTree(root, filter),
                 request.phase(),
                 request.specVersion(),
-                request.confidence());
+                request.confidence(),
+                request.ccadb());
     }
 
     @Nonnull

@@ -183,6 +183,9 @@ class ImageIT {
                         .toList();
         assertEquals(1, certs.size());
         assertEquals(
+                JSON.readTree("[{\"name\":\"cbomkit:trustAnchor\",\"value\":\"true\"}]"),
+                certs.getFirst().get("properties"));
+        assertEquals(
                 JSON.readTree("""
                         [{"location":"cacerts","additionalContext":"PKCS12 trustedCertEntry: root"},
                          {"location":"config.yaml","line":3,"offset":9,"additionalContext":"PKCS12 trustedCertEntry: root"},

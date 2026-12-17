@@ -136,6 +136,11 @@ class PackagedCliIT {
                 assertTrue(components.containsKey(ref.asText()));
             }
         }
+        for (JsonNode links : report.findValues("relatedCryptographicAssets")) {
+            for (JsonNode link : links) {
+                assertTrue(components.containsKey(link.path("ref").asText()), link::toString);
+            }
+        }
     }
 
     @Nonnull
@@ -735,6 +740,7 @@ class PackagedCliIT {
                 }
                 // Only the scanners that run the file detectors report credentials.
                 assertEquals(!args[1].equals("code"), log(temp).contains("--confidence"), () -> log(temp));
+                assertEquals(!args[1].equals("code"), log(temp).contains("--ccadb"), () -> log(temp));
             }
         }
 

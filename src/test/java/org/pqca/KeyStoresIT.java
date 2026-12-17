@@ -104,9 +104,9 @@ class KeyStoresIT {
             var properties = certificate.at("/cryptoProperties/certificateProperties");
             boolean isCa = properties.path("subjectName").asText().equals("CN=ca");
             var signature = components.get(properties.get("signatureAlgorithmRef").asText());
-            assertEquals(
-                    isCa ? "ECDSA-secp384r1-SHA-256" : "ECDSA-SHA-256",
-                    signature.get("name").asText());
+            assertEquals("ECDSA-secp384r1-SHA-256", signature.get("name").asText());
+            assertEquals(isCa, certificate.path("properties").findValuesAsText("name")
+                    .contains("cbomkit:trustAnchor"));
             Set<String> contexts = new HashSet<>();
             for (var occurrence : certificate.at("/evidence/occurrences")) {
                 if (occurrence.path("location").asText().equals("ca.pem")) {

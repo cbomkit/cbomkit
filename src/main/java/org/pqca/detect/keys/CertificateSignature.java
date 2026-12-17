@@ -22,7 +22,6 @@ import jakarta.annotation.Nullable;
 
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.EllipticCurve;
-import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.PublicKeyEncryption;
@@ -30,7 +29,9 @@ import com.ibm.mapper.model.algorithms.DSA;
 import com.ibm.mapper.model.algorithms.ECDSA;
 import com.ibm.mapper.model.algorithms.RSA;
 import com.ibm.mapper.model.algorithms.RSAssaPSS;
+import com.ibm.mapper.utils.DetectionLocation;
 
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.CertException;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
@@ -39,9 +40,8 @@ import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder;
 import org.pqca.detect.mapping.AlgorithmIdentifiers;
 
 import java.security.Provider;
-import java.util.Optional;
 
-/** What a certificate alone tells us about its issuer's signing key. */
+/** Decode the signature first, then supply signing-key parameters after verification. */
 final class CertificateSignature {
     // The JDK's EC provider accepts named curves but rejects explicit curve parameters.
     @Nonnull private static final Provider BC = new BouncyCastleProvider();
@@ -49,27 +49,13 @@ final class CertificateSignature {
     private CertificateSignature() {}
 
     @Nullable
-    static Algorithm algorithm(@Nonnull X509CertificateHolder holder, @Nonnull PublicKey subject) {
-        var location = subject.getDetectionContext();
+    static Algorithm algorithm(
+            @Nonnull X509CertificateHolder holder, @Nonnull DetectionLocation location) {
         @Nullable
         Algorithm signature =
                 AlgorithmIdentifiers.signatureAlgorithm(holder.getSignatureAlgorithm(), location)
                         .orElse(null);
-        boolean rsa = signature instanceof RSA || signature instanceof RSAssaPSS;
-        Optional<INode> parameter;
-        if (signature instanceof ECDSA) {
-            parameter =
-                    subject.hasChildOfType(PublicKeyEncryption.class)
-                            .flatMap(algorithm -> algorithm.hasChildOfType(EllipticCurve.class));
-        } else if (rsa || signature instanceof DSA) {
-            parameter = subject.hasChildOfType(KeyLength.class);
-        } else {
-            return signature;
-        }
-
-        if (parameter.isPresent() && selfSigned(holder)) {
-            signature.put(parameter.get());
-        } else if (rsa) {
+        if (signature instanceof RSA || signature instanceof RSAssaPSS) {
             // RFC 8017: a PKCS#1 v1.5 or PSS signature is the size of the issuer's modulus
             // rounded up to a whole octet.
             int bytes = holder.getSignature().length;
@@ -80,14 +66,22 @@ final class CertificateSignature {
         return signature;
     }
 
-    /** A matching issuer name alone also occurs during key rollover. */
-    private static boolean selfSigned(@Nonnull X509CertificateHolder holder) {
-        if (!holder.getSubject().equals(holder.getIssuer())) {
-            return false;
+    static void useSigningKey(@Nonnull Algorithm signature, @Nonnull PublicKey key) {
+        if (signature instanceof ECDSA) {
+            key.hasChildOfType(PublicKeyEncryption.class)
+                    .flatMap(algorithm -> algorithm.hasChildOfType(EllipticCurve.class))
+                    .ifPresent(signature::put);
+        } else if (signature instanceof RSA
+                || signature instanceof RSAssaPSS
+                || signature instanceof DSA) {
+            key.hasChildOfType(KeyLength.class).ifPresent(signature::put);
         }
+    }
+
+    static boolean verifies(@Nonnull X509CertificateHolder holder, @Nonnull SubjectPublicKeyInfo key) {
         try {
             var verifier = new JcaContentVerifierProviderBuilder().setProvider(BC);
-            return holder.isSignatureValid(verifier.build(holder.getSubjectPublicKeyInfo()));
+            return holder.isSignatureValid(verifier.build(key));
         } catch (CertException | OperatorCreationException | RuntimeException unverifiable) {
             return false;
         }

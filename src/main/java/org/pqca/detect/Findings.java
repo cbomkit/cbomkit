@@ -19,17 +19,36 @@ package org.pqca.detect;
 
 import jakarta.annotation.Nonnull;
 
+import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
+
+import org.bouncycastle.cert.X509CertificateHolder;
 
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 /** The nodes found in one file so far and the lines that already belong to one of them. */
 public final class Findings {
     @Nonnull private final List<INode> nodes = new ArrayList<>();
+    @Nonnull private final BiConsumer<Certificate, X509CertificateHolder> certificates;
     @Nonnull private final BitSet claimed = new BitSet();
     private boolean wholeFile;
+
+    /** Standalone detection keeps all nodes in file order. */
+    public Findings() {
+        certificates = (node, holder) -> nodes.add(node);
+    }
+
+    /** During a tree scan, defer certificates until every possible issuer has been seen. */
+    Findings(@Nonnull BiConsumer<Certificate, X509CertificateHolder> certificates) {
+        this.certificates = certificates;
+    }
+
+    public void addCertificate(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
+        certificates.accept(node, holder);
+    }
 
     public void add(@Nonnull INode node) {
         nodes.add(node);

@@ -79,6 +79,7 @@ public final class ScanCommand {
         @Nonnull private final ScannerPlugin plugin;
         @Nonnull private final LifecycleOption lifecycle = new LifecycleOption();
         @Nonnull private final ConfidenceOption confidence = new ConfidenceOption();
+        @Nonnull private final CcadbOption ccadb = new CcadbOption();
         @Nonnull private final LanguageOption languages = new LanguageOption();
 
         // Picocli injects the command spec, arguments and options reflectively.
@@ -131,6 +132,9 @@ public final class ScanCommand {
             if (plugin.reportsCredentials()) {
                 command.addMixin("confidence", confidence);
             }
+            if (plugin.reportsCertificates()) {
+                command.addMixin("ccadb", ccadb);
+            }
             if (plugin.acceptsLanguages()) {
                 command.addMixin("languages", languages);
             }
@@ -148,7 +152,8 @@ public final class ScanCommand {
                                 specVersion,
                                 lifecycle.phase,
                                 confidence.level,
-                                languages.selected);
+                                languages.selected,
+                                ccadb.file);
                 CbomWriter.write(plugin.scan(request), request.output(), specVersion);
                 spec.commandLine().getErr().println("Wrote CBOM to " + request.output());
                 return CommandLine.ExitCode.OK;
@@ -179,6 +184,15 @@ public final class ScanCommand {
                         "Report the credentials found in files that are rated at least LEVEL: "
                                 + "low, medium or high (default: ${DEFAULT-VALUE}).")
         @Nonnull private Confidence level = Confidence.DEFAULT;
+    }
+
+    private static final class CcadbOption {
+        @SuppressWarnings("unused")
+        @Option(
+                names = "--ccadb",
+                paramLabel = "FILE",
+                description = "Use a local CCADB snapshot (.json.gz) instead of the bundled one.")
+        @Nullable private Path file;
     }
 
     private static final class LanguageOption {

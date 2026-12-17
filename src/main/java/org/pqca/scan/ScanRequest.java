@@ -40,6 +40,7 @@ import java.util.Set;
  * @param phase the lifecycle phase supplied with {@code --phase}, or {@code null} if omitted
  * @param confidence the lowest confidence of the credentials to report, from {@code --confidence}
  * @param languages source languages selected with {@code --language}; defaults to all bundled languages
+ * @param ccadb a local CCADB snapshot supplied with {@code --ccadb}, or {@code null} for the bundled one
  */
 public record ScanRequest(
         @Nonnull String target,
@@ -48,7 +49,8 @@ public record ScanRequest(
         @Nonnull Version specVersion,
         @Nullable LifecycleChoice.Phase phase,
         @Nonnull Confidence confidence,
-        @Nonnull Set<Language> languages) {
+        @Nonnull Set<Language> languages,
+        @Nullable Path ccadb) {
     @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
 
     /** How likely a credential found in a file is to be real, as Betterleaks rates it. */
@@ -74,6 +76,17 @@ public record ScanRequest(
                         ? Language.bundled()
                         : Collections.unmodifiableSet(EnumSet.copyOf(languages));
         output = output.toAbsolutePath().normalize();
+    }
+
+    public ScanRequest(
+            @Nonnull String target,
+            @Nonnull Path output,
+            @Nonnull IgnorePatterns ignore,
+            @Nonnull Version specVersion,
+            @Nullable LifecycleChoice.Phase phase,
+            @Nonnull Confidence confidence,
+            @Nonnull Set<Language> languages) {
+        this(target, output, ignore, specVersion, phase, confidence, languages, null);
     }
 
     public ScanRequest(

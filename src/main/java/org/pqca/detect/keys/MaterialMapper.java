@@ -136,7 +136,7 @@ final class MaterialMapper {
                 .certificateFileExtension(CertificateFields.fileExtension(location))
                 .extensions(CertificateFields.extensions(holder))
                 .subjectPublicKey(subject)
-                .signatureAlgorithm(CertificateSignature.algorithm(holder, subject))
+                .signatureAlgorithm(CertificateSignature.algorithm(holder, location))
                 .build();
     }
 
@@ -146,7 +146,7 @@ final class MaterialMapper {
     }
 
     @Nonnull
-    private static PublicKey publicKey(
+    static PublicKey publicKey(
             @Nonnull SubjectPublicKeyInfo info, @Nonnull DetectionLocation location)
             throws IOException {
         // Report every public key as its DER SubjectPublicKeyInfo, whatever its file encoding.
