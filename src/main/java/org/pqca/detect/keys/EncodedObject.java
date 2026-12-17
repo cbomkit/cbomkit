@@ -40,7 +40,7 @@ record EncodedObject(
         DER,
         /** An ASCII-armored OpenPGP key block or a binary key ring. */
         OPENPGP,
-        /** The base64 key of an OpenSSH {@code authorized_keys} or {@code .pub} line. */
-        OPENSSH_PUBLIC
+        /** The base64 SSH blob from an OpenSSH line (with its type) or RFC 4716 block. */
+        SSH_PUBLIC
     }
 }

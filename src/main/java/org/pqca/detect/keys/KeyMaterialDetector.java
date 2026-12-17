@@ -31,7 +31,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Reports keys and certificates in PEM, OpenSSH, OpenPGP and binary DER files. */
+/** Reports keys and certificates in PEM, SSH, OpenPGP and binary DER files. */
 public final class KeyMaterialDetector implements Detector {
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {

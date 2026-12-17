@@ -34,7 +34,12 @@ sealed interface DecodedMaterial {
             implements DecodedMaterial {}
 
     /** A public key. Its value is always reported as the DER {@code SubjectPublicKeyInfo}. */
-    record DecodedPublicKey(@Nonnull SubjectPublicKeyInfo info) implements DecodedMaterial {}
+    record DecodedPublicKey(@Nonnull SubjectPublicKeyInfo info, @Nullable String role)
+            implements DecodedMaterial {
+        DecodedPublicKey(@Nonnull SubjectPublicKeyInfo info) {
+            this(info, null);
+        }
+    }
 
     /** An unencrypted PKCS#8 or traditional private key. Its bytes are never reported. */
     record DecodedPrivateKey(@Nonnull PrivateKeyInfo info, @Nonnull String format)

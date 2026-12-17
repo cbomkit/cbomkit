@@ -25,14 +25,53 @@ import org.bouncycastle.crypto.util.PublicKeyFactory;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
 import java.security.PublicKey;
 import java.security.SecureRandom;
+import java.security.Signature;
 import java.util.Base64;
 
-/** Builds OpenSSH container headers through the public key, without writing private key bytes. */
+/** Builds OpenSSH fixtures without writing private key bytes. */
 public final class OpenSshKeys {
     private OpenSshKeys() {}
+
+    public static byte[] publicBlob(PublicKey key) throws IOException {
+        return OpenSSHPublicKeyUtil.encodePublicKey(PublicKeyFactory.createKey(key.getEncoded()));
+    }
+
+    /** A user certificate signed by an Ed25519 CA. */
+    public static String certificate(PublicKey subject, KeyPair ca) throws Exception {
+        byte[] key = publicBlob(subject);
+        int length = ByteBuffer.wrap(key).getInt();
+        String type = new String(key, 4, length, StandardCharsets.US_ASCII) + "-cert-v01@openssh.com";
+        var certificate = new ByteArrayOutputStream();
+        var out = new DataOutputStream(certificate);
+        sshString(out, type.getBytes(StandardCharsets.US_ASCII));
+        sshString(out, new SecureRandom().generateSeed(32));
+        out.write(key, 4 + length, key.length - 4 - length);
+        out.writeLong(42);
+        out.writeInt(1);
+        sshString(out, "private-key-id".getBytes(StandardCharsets.US_ASCII));
+        out.writeInt(0); // all principals
+        out.writeLong(0);
+        out.writeLong(-1L);
+        out.writeInt(0); // critical options
+        out.writeInt(0); // extensions
+        out.writeInt(0); // reserved
+        sshString(out, publicBlob(ca.getPublic()));
+
+        Signature signer = Signature.getInstance("Ed25519");
+        signer.initSign(ca.getPrivate());
+        signer.update(certificate.toByteArray());
+        var signature = new ByteArrayOutputStream();
+        var fields = new DataOutputStream(signature);
+        sshString(fields, "ssh-ed25519".getBytes(StandardCharsets.US_ASCII));
+        sshString(fields, signer.sign());
+        sshString(out, signature.toByteArray());
+        return type + " " + Base64.getEncoder().encodeToString(certificate.toByteArray());
+    }
 
     public static byte[] bcryptOptions(int rounds) throws IOException {
         var options = new ByteArrayOutputStream();

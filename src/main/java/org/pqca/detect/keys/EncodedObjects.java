@@ -36,11 +36,28 @@ final class EncodedObjects {
     private static final Pattern BLOCK_START =
             Pattern.compile(
                     "-----BEGIN ((?:[A-Z0-9 ]+ )?(?:KEY|CERTIFICATE)|PKCS7|CMS"
+                            + "|(?:NEW )?CERTIFICATE REQUEST"
                             + "|PGP (?:PRIVATE|PUBLIC) KEY BLOCK)-----[ \\t]*");
+
+    // Options are one comma-separated field. Spaces, commas and escaped quotes inside a
+    // quoted value don't start the key, even when a command contains another key.
+    @Nonnull
+    private static final String SSH_OPTION =
+            "(?i:restrict|cert-authority|no-touch-required|verify-required"
+                    + "|(?:no-)?(?:agent-forwarding|port-forwarding|pty|user-rc|x11-forwarding)"
+                    + "|(?:command|environment|expiry-time|from|permitlisten|permitopen|principals|tunnel)"
+                    + "=\"(?:[^\"\\\\]++|\\\\.)*+\")";
 
     @Nonnull
     private static final Pattern SSH_PUBLIC =
-            Pattern.compile("^(?:ssh-|ecdsa-)[\\w-]+ ([A-Za-z0-9+/=]+)(?:\\s|$)");
+            Pattern.compile(
+                    "[ \\t]*+(?:" + SSH_OPTION + "(?:," + SSH_OPTION + ")*+[ \\t]++)?+"
+                            + "((?:ssh-|ecdsa-|sk-)[\\w.@-]++)[ \\t]++([A-Za-z0-9+/=]++)(?:[ \\t]|$)");
+
+    @Nonnull private static final String SSH2_BEGIN = "---- BEGIN SSH2 PUBLIC KEY ----";
+    @Nonnull private static final String SSH2_END = "---- END SSH2 PUBLIC KEY ----";
+    @Nonnull private static final Pattern SSH2_HEADER = Pattern.compile("[\\p{Graph}&&[^:]]{1,64}:");
+    @Nonnull private static final Pattern BASE64_LINE = Pattern.compile("[A-Za-z0-9+/=]++");
 
     private EncodedObjects() {}
 
@@ -74,16 +91,11 @@ final class EncodedObjects {
             int line = index + 1;
             String text = lines.get(index);
 
-            // SSH public keys occupy a single line, even after an incomplete PEM block.
-            Matcher ssh = SSH_PUBLIC.matcher(text);
-            if (ssh.find()) {
-                objects.add(
-                        new EncodedObject(
-                                Encoding.OPENSSH_PUBLIC,
-                                "",
-                                ssh.group(1).getBytes(StandardCharsets.UTF_8),
-                                file.location(line),
-                                line));
+            // A new SSH key can follow an unterminated PEM block.
+            @Nullable EncodedObject ssh = sshKey(file, lines, index);
+            if (ssh != null) {
+                objects.add(ssh);
+                index = ssh.lastLine() - 1;
                 label = null;
                 continue;
             }
@@ -115,6 +127,60 @@ final class EncodedObjects {
             }
         }
         return objects;
+    }
+
+    @Nullable
+    private static EncodedObject sshKey(
+            @Nonnull FileContent file, @Nonnull List<String> lines, int index) {
+        String text = lines.get(index);
+        if (text.startsWith(SSH2_BEGIN) && text.stripTrailing().equals(SSH2_BEGIN)) {
+            return ssh2Block(file, lines, index);
+        }
+        if (!text.contains("ssh-") && !text.contains("ecdsa-")) {
+            return null;
+        }
+        Matcher ssh = SSH_PUBLIC.matcher(text);
+        if (!ssh.lookingAt()) {
+            return null;
+        }
+        return new EncodedObject(
+                Encoding.SSH_PUBLIC,
+                ssh.group(1),
+                ssh.group(2).getBytes(StandardCharsets.US_ASCII),
+                file.location(index + 1),
+                index + 1);
+    }
+
+    /** RFC 4716 headers end at the first non-continuation line without a header tag. */
+    @Nullable
+    private static EncodedObject ssh2Block(
+            @Nonnull FileContent file, @Nonnull List<String> lines, int start) {
+        StringBuilder body = new StringBuilder();
+        boolean continued = false;
+        for (int i = start + 1; i < lines.size(); i++) {
+            String text = lines.get(i).stripTrailing();
+            if (text.equals(SSH2_BEGIN)) {
+                return null;
+            }
+            if (continued || (body.isEmpty() && SSH2_HEADER.matcher(text).lookingAt())) {
+                continued = text.endsWith("\\");
+                continue;
+            }
+            if (text.equals(SSH2_END) && !body.isEmpty()) {
+                return new EncodedObject(
+                        Encoding.SSH_PUBLIC,
+                        "",
+                        body.toString().getBytes(StandardCharsets.US_ASCII),
+                        file.location(start + 1),
+                        i + 1);
+            }
+            if (!BASE64_LINE.matcher(text).matches()) {
+                // Resume the outer scan so a broken block cannot hide a later entry.
+                return null;
+            }
+            body.append(text);
+        }
+        return null;
     }
 
     /** Unescape line breaks only inside a complete block, keeping its source coordinates. */
