@@ -14,6 +14,7 @@ CBOMkit scans source code, directories, and container images for cryptographic a
 - Identify certificates, keys, and OpenSSL settings in local files and container images.
 - Locate credentials such as API tokens and passwords without including their values in the report.
 - Trace relationships between assets, such as a certificate, its public key, and its signature algorithm.
+- Check a saved CBOM against a local [CEL policy](docs/evaluation.md) and use the result in CI.
 
 ## Installation
 
@@ -31,6 +32,7 @@ Run `cbomkit scan --help` to check the installation. To upgrade, use the install
 
 ```text
 cbomkit scan <code|dir|image> <target> -o <file> [options]
+cbomkit eval <report.json> --policy <file.yaml>
 ```
 
 **Try it** from the repository root with the [sample project](src/test/fixtures/checkout):
@@ -68,7 +70,7 @@ cbomkit scan image ./oci-layout -o layout.cbom.json
 
 Use a registry tag, digest, or local OCI image layout. Include the registry and repository path so the reference also works on hosts that reject ambiguous short names. The CLI applies the image layers and scans the files that remain. It needs temporary disk space for the layers and runs without a Docker daemon.
 
-### Options
+### Scan options
 
 | Option | Commands | Description |
 | --- | --- | --- |
@@ -96,13 +98,61 @@ Use one `--ignore` per pattern to add exclusions for a single scan. Image scans 
 cbomkit scan image docker.io/library/nginx:alpine --ignore 'usr/share/doc/' --ignore '*.tmp' -o image.cbom.json
 ```
 
+### Evaluate a saved CBOM
+
+Use a [source build](CONTRIBUTING.md#build-from-source) for `eval`. From the repository root, try the [example report](examples/assessment.cdx.json):
+
+```sh
+cbomkit eval examples/assessment.cdx.json --policy policies/no-md5.yaml
+```
+
+The [policy](policies/no-md5.yaml) is a YAML file with a name, version and rules. Each `when` is a [Common Expression Language](https://cel.dev/) (CEL) condition evaluated for each component. It can read `component`, the full `bom`, the `byRef` component index and the current component’s `dependsOn` references.
+
+```yaml
+name: no-md5
+version: "1"
+rules:
+  - id: md5
+    when: >-
+      component.?cryptoProperties.assetType.orValue('') == 'algorithm'
+      && component.name == 'MD5'
+    message: MD5 is not collision resistant.
+```
+
+The example exits **3** and prints one JSON document to stdout:
+
+```json
+{
+  "policy": "no-md5",
+  "version": "1",
+  "passed": false,
+  "findings": [{
+    "rule": "md5",
+    "severity": "violation",
+    "message": "MD5 is not collision resistant.",
+    "bom-ref": "digest",
+    "name": "MD5",
+    "occurrences": [{"location": "src/Hash.java", "line": 7}]
+  }]
+}
+```
+
+Use the same command with any saved CycloneDX 1.6 or 1.7 JSON report from `scan code`, `scan dir` or `scan image`. To check [quantum readiness](policies/quantum_safe.yaml) on the same inventory, run:
+
+```sh
+cbomkit eval examples/assessment.cdx.json --policy policies/quantum_safe.yaml > findings.json
+```
+
+Evaluation runs locally, reads the report without changing it and needs no access to the original target. See the [policy reference](docs/evaluation.md) for rule variables, severity, unknown results and migration from Rego.
+
 ### Output and exit codes
 
 | Code | Meaning |
 | --- | --- |
-| `0` | The scan wrote a report, even if it found no assets, or the CLI displayed help. |
-| `1` | The scan failed or the CLI could not write the report. |
+| `0` | Scan succeeded, evaluation found no violations, or the CLI displayed help. |
+| `1` | Scan, evaluation or I/O failed, including an invalid CBOM or policy. |
 | `2` | Invalid arguments or ignore patterns. |
+| `3` | Evaluation completed with at least one policy violation. |
 
 A successful scan replaces the output file. A failed scan preserves the previous report. See the [scanner reference](docs/scanning.md) for supported formats, detection limits, and report fields.
 

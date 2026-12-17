@@ -112,6 +112,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | Package | Responsibility |
 | --- | --- |
 | `command` | Picocli commands, targets, and options |
+| `eval` | Saved CBOM validation, reference indexing, CEL policy compilation and findings |
 | `scan` | Scanner plugin interface and scan request |
 | `scan.code` | Git metadata, languages, and module assignment for the upstream analyzers |
 | `scan.directory` | Directory scanner |
@@ -123,6 +124,14 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | `detect.config` | OpenSSL configuration parsing and TLS setting resolution |
 | `detect.mapping` | Shared algorithm identifier mapping |
 | `output` | Publication of the JSON report in the selected CycloneDX version |
+
+## Maintaining evaluation policies
+
+The CLI embeds CEL-Java so the same distribution can evaluate a local file on every platform. Using the 2.x OPA integration would require a running service; shipping an OPA executable would add a platform-specific dependency. CEL supplies the conditions, and the CLI handles component iteration, references, evidence and exit codes.
+
+Keep the [policy inputs](docs/evaluation.md#writing-a-rule) in `Inventory.bindings` and `Policy.INPUTS` in sync. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in the inventory when they become available. Keep decisions such as which algorithms to flag in the policy file.
+
+When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `PolicyTest` covers saved reports and `EvalIT` runs the packaged CLI against fresh scanner output. Bump the policy version when its decisions change.
 
 ## Adding a scanner
 

@@ -166,6 +166,8 @@ files, where provided, for additional attributions.
   com.fasterxml.jackson.dataformat:jackson-dataformat-yaml
   com.fasterxml.woodstox:woodstox-core
   com.github.ben-manes.caffeine:caffeine
+  com.google.auto.value:auto-value-annotations
+    https://github.com/google/auto/tree/auto-value-1.11.1/value
   com.google.code.findbugs:jsr305
   com.google.code.gson:gson
   com.google.errorprone:error_prone_annotations
@@ -177,6 +179,13 @@ files, where provided, for additional attributions.
   com.networknt:json-schema-validator
   commons-codec:commons-codec
   commons-io:commons-io
+  dev.cel:cel
+  dev.cel:common
+  dev.cel:compiler
+  dev.cel:protobuf
+  dev.cel:runtime
+  dev.cel:v1alpha1
+    https://github.com/cel-expr/cel-java/tree/v0.16.0
   info.picocli:picocli
   io.github.hakky54:ayza
   io.github.hakky54:desidero

@@ -22,7 +22,9 @@ git clone --branch 3.x https://github.com/cbomkit/cbomkit.git checkout
 cbomkit scan code ./checkout --language java -o code.json
 ```
 
-Use the [2.x deployment instructions](https://github.com/cbomkit/cbomkit/tree/2.x#quick-start) for the web viewer, Git and PURL input, REST and WebSocket APIs, database-backed inventory and compliance checks. Running the CLI does not read, migrate or delete stored reports. You can open a CLI report through **Upload a CBOM** in the 2.x viewer. For a 2.x deployment upgrade, follow the [database migration guide](https://github.com/cbomkit/cbomkit/blob/2.x/docs/DATABASE_MIGRATIONS.md).
+For local compliance checks, run `cbomkit eval code.json --policy policies/quantum_safe.yaml` from a 3.x source build. The [CEL policy guide](evaluation.md) describes how the example differs from the 2.x Rego policy.
+
+Use the [2.x deployment instructions](https://github.com/cbomkit/cbomkit/tree/2.x#quick-start) for the web viewer, Git and PURL input, REST and WebSocket APIs, database-backed inventory and OPA integration. Running the CLI does not read, migrate or delete stored reports. You can open a CLI report through **Upload a CBOM** in the 2.x viewer. For a 2.x deployment upgrade, follow the [database migration guide](https://github.com/cbomkit/cbomkit/blob/2.x/docs/DATABASE_MIGRATIONS.md).
 
 ## From CBOMkit Theia
 

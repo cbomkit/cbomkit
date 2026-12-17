@@ -1,0 +1,147 @@
+/*
+ * CBOMkit CLI
+ * Copyright (C) 2026 PQCA
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.pqca;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.pqca.PackagedCliIT.*;
+
+import jakarta.annotation.Nonnull;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+class EvalIT {
+    private static final Path MD5 = Path.of("policies/no-md5.yaml").toAbsolutePath();
+    private static final Path QUANTUM = Path.of("policies/quantum_safe.yaml").toAbsolutePath();
+    private static final Path EXAMPLE = Path.of("examples/assessment.cdx.json").toAbsolutePath();
+
+    @Nonnull @TempDir Path temp;
+
+    @Test
+    void md5FailsAndSha256PassesWithTheSamePolicy() throws Exception {
+        var result = evaluate(EXAMPLE, MD5, 3);
+        assertFalse(result.required("passed").asBoolean());
+        assertEquals("no-md5", result.required("policy").asText());
+        assertEquals(1, result.required("findings").size());
+        JsonNode finding = result.at("/findings/0");
+        assertEquals("digest", finding.required("bom-ref").asText());
+        assertEquals("md5", finding.required("rule").asText());
+        assertTrue(finding.required("message").asText().contains("MD5"));
+        assertEquals("src/Hash.java", finding.at("/occurrences/0/location").asText());
+        assertEquals(7, finding.at("/occurrences/0/line").asInt());
+
+        var sha =
+                Files.writeString(
+                        temp.resolve("sha.json"),
+                        """
+                        {"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[
+                          {"type":"cryptographic-asset","bom-ref":"sha","name":"SHA-256",
+                           "cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"hash"}}}
+                        ]}
+                        """);
+        var pass = evaluate(sha, MD5, 0);
+        assertTrue(pass.required("passed").asBoolean());
+        assertTrue(pass.required("findings").isEmpty());
+    }
+
+    @Test
+    void samePolicyEvaluatesAllScannerOutputsAndFollowsTheScannersKeyLinks() throws Exception {
+        scan(temp, "code", CHECKOUT.toString(), "code.json");
+        evaluate(temp.resolve("code.json"), QUANTUM, 0);
+
+        Path key = FILE_FIXTURES.resolve("pqc_key/mlkem768_public.pem");
+        Path layout =
+                ImageIT.singleFileImage(temp.resolve("layout"), "key.pem", Files.readAllBytes(key));
+        for (String command : List.of("dir", "image")) {
+            Path target = command.equals("dir") ? key.getParent() : layout;
+            Path report = temp.resolve(command + ".json");
+            String version = command.equals("dir") ? "1.6" : "1.7";
+            assertEquals(
+                    0,
+                    invoke(
+                            temp,
+                            Map.of(),
+                            "scan",
+                            command,
+                            target.toString(),
+                            "--spec-version",
+                            version,
+                            "-o",
+                            report.toString()),
+                    () -> log(temp));
+            var findings = evaluate(report, QUANTUM, 0).required("findings");
+            assertEquals(2, findings.size());
+            assertTrue(findings.findValuesAsText("name").contains("ML-KEM-768"));
+            for (var finding : findings) {
+                assertEquals("quantum-safe", finding.required("result").asText());
+                assertEquals(1, finding.at("/occurrences/0/line").asInt());
+            }
+        }
+    }
+
+    @Test
+    void errorsAreDistinctFromViolationsAndPublishNoPartialResult() throws Exception {
+        assertEquals(0, invoke(temp, Map.of(), "eval", "--help"));
+        assertTrue(log(temp).contains("--policy"));
+        assertEquals(2, invoke(temp, Map.of(), "eval", EXAMPLE.toString()));
+
+        var bad =
+                Files.writeString(
+                        temp.resolve("invalid.json"),
+                        """
+                        {"bomFormat":"CycloneDX","specVersion":"1.7","components":[{"type":"library"}]}
+                        """);
+        assertEquals(1, invoke(temp, Map.of(), "eval", bad.toString(), "--policy", MD5.toString()));
+        assertTrue(
+                log(temp).contains("invalid.json") && log(temp).contains("name"), () -> log(temp));
+
+        var policy =
+                Files.writeString(
+                        temp.resolve("broken.yaml"),
+                        """
+                        name: broken
+                        version: "1"
+                        rules:
+                          - {id: first, when: true, message: first}
+                          - {id: second, when: component.missing, message: second}
+                        """);
+        assertEquals(
+                1,
+                invoke(temp, Map.of(), "eval", EXAMPLE.toString(), "--policy", policy.toString()));
+        assertTrue(log(temp).contains("second") && log(temp).contains("digest"), () -> log(temp));
+        assertFalse(log(temp).contains("\"findings\""));
+        assertFalse(log(temp).contains("Exception"));
+    }
+
+    private JsonNode evaluate(Path report, Path policy, int exit) throws Exception {
+        byte[] before = Files.readAllBytes(report);
+        assertEquals(
+                exit,
+                invoke(temp, Map.of(), "eval", report.toString(), "--policy", policy.toString()),
+                () -> log(temp));
+        assertArrayEquals(before, Files.readAllBytes(report));
+        return JSON.readTree(log(temp));
+    }
+}

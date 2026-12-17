@@ -19,6 +19,7 @@ package org.pqca;
 
 import jakarta.annotation.Nonnull;
 
+import org.pqca.command.EvalCommand;
 import org.pqca.command.ScanCommand;
 
 import picocli.CommandLine;
@@ -28,7 +29,7 @@ import picocli.CommandLine.ScopeType;
 
 import java.util.ServiceConfigurationError;
 
-@Command(name = "cbomkit", description = "Create a CycloneDX JSON cryptography bill of materials.")
+@Command(name = "cbomkit", description = "Create or evaluate a CycloneDX JSON cryptography bill of materials.")
 public final class Main {
     @SuppressWarnings("unused") // Picocli handles usage help directly.
     @Option(
@@ -44,13 +45,14 @@ public final class Main {
         CommandLine cli = new CommandLine(new Main());
         try {
             cli.addSubcommand(ScanCommand.create());
+            cli.addSubcommand(new EvalCommand());
         } catch (ServiceConfigurationError | CommandLine.InitializationException error) {
             cli.getErr().println("cbomkit: " + error.getMessage());
             System.exit(CommandLine.ExitCode.SOFTWARE);
             return;
         }
 
-        // Keep scan failures concise. Picocli handles invalid arguments and usage help.
+        // Keep failures concise. Picocli handles invalid arguments and usage help.
         cli.setExecutionExceptionHandler(
                 (error, command, parsed) -> {
                     command.getErr().println("cbomkit: " + error.getMessage());
