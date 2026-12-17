@@ -39,6 +39,8 @@ resolve_version() {
             split("+")[0] | sub("-"; ".") | split(".") |
             map(if test("^[0-9]+$") then [0, length, .] else [1, .] end);
         [ .[][] | select(.draft == false and .prerelease == $beta)
+          # The release workflow uploads the pinned installer after all bundles.
+          | select(any(.assets[]?; .name == "install.sh" and .state == "uploaded"))
           | .tag_name | strings | select(test($tag))
           | select((split("+")[0] | contains("-")) == $beta)
         ] | max_by(precedence) // empty
@@ -198,4 +200,7 @@ EOF
     fi
 }
 
-main "$@"
+# CI sources the tag pattern. Run the installer both as a file and via bash -s.
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
+    main "$@"
+fi

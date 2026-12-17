@@ -10,8 +10,7 @@ permissions:
 
 on:
   push:
-    branches: ['3.x']
-    tags: ['3.*']
+    branches: ['3.x', 'release/3.*']
   pull_request:
     branches: ['3.x']
   workflow_dispatch:
@@ -30,6 +29,14 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
           cache: ${{ github.event_name != 'workflow_dispatch' && 'maven' || '' }}
+
+      - name: Check the CLI version against the branch
+        run: |
+          version=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
+          bash scripts/check-version.sh "$GITHUB_REF" "$version"
+
+      - name: Test release checks and installer selection offline
+        run: bash scripts/test-release.sh
 
       - name: Read the pinned Betterleaks version
         id: betterleaks
@@ -66,7 +73,7 @@ jobs:
           retention-days: 1
 
       - name: Smoke-test the unpacked distribution
-        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
         run: |
           tar -xzf target/cbomkit-dist.tar.gz -C "$RUNNER_TEMP"
           export PATH="$RUNNER_TEMP/cbomkit:$PATH"
@@ -120,34 +127,5 @@ jobs:
           path: target/release/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
-
-  draft-release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: bundle
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: bundle-*
-          merge-multiple: true
-          path: bundles
-      - name: Draft a CLI release with all five bundles
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          [[ "$TAG" =~ ^3\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          flags=()
-          if [[ "$TAG" == *-* ]]; then
-            flags+=(--prerelease --latest=false)
-          fi
-          sed -i "s/^version=.*/version=$TAG/" install.sh
-          grep -Fx "version=$TAG" install.sh
-          gh release create "$TAG" --verify-tag --draft "${flags[@]}" \
-            --title "CBOMkit $TAG" --notes-file docs/migration.md bundles/* install.sh
+          # Allow time for a maintainer to publish the release from this commit.
+          retention-days: ${{ startsWith(github.ref, 'refs/heads/release/') && 7 || 1 }}

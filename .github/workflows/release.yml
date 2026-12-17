@@ -1,0 +1,51 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+name: Upload CLI release assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    if: startsWith(github.event.release.tag_name, '3.')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Find the successful release branch build for the tagged commit
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="release/$GITHUB_REF_NAME"
+          run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs" \
+            -f event=push -f branch="$branch" -f head_sha="$GITHUB_SHA" -f status=success \
+            --jq '.workflow_runs[0].id // empty')
+          if [[ -z "$run_id" ]]; then
+            echo "No successful Build CLI push run for $branch at $GITHUB_SHA." >&2
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.build.outputs.run_id }}
+          pattern: bundle-*
+          merge-multiple: true
+          path: bundles
+
+      - name: Verify and attach the bundles to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: bash scripts/upload-release.sh
