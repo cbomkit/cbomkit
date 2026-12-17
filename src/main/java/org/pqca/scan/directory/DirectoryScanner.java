@@ -71,11 +71,15 @@ public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws IOException {
         Path root = request.targetDirectory();
+        PathFilter reports = excludingReport(root, request.output());
+        Path input = request.inputBom();
+        if (input != null && input.startsWith(root)) {
+            reports = reports.withoutFile(root.relativize(input).toString().replace(input.getFileSystem().getSeparator(), "/"));
+        }
         PathFilter filter =
                 request.ignoreIn(root)
                         .appliedTo(
-                                excludingReport(root, request.output())
-                                        .withoutFile(IgnorePatterns.FILE_NAME));
+                                reports.withoutFile(IgnorePatterns.FILE_NAME));
         return FileAnalyzer.analyze(
                 new DirectoryTree(root, filter),
                 request.phase(),

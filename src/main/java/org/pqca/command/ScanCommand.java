@@ -24,6 +24,7 @@ import org.cyclonedx.Version;
 import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.output.CbomWriter;
+import org.pqca.output.InputBom;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScanRequest.Confidence;
 import org.pqca.scan.ScannerPlugin;
@@ -77,6 +78,7 @@ public final class ScanCommand {
     @Command
     private static final class ScanTarget implements Callable<Integer> {
         @Nonnull private final ScannerPlugin plugin;
+        @Nonnull private final BomOption bom = new BomOption();
         @Nonnull private final LifecycleOption lifecycle = new LifecycleOption();
         @Nonnull private final ConfidenceOption confidence = new ConfidenceOption();
         @Nonnull private final CertificateOptions certificates = new CertificateOptions();
@@ -126,6 +128,9 @@ public final class ScanCommand {
             var parameter = spec.positionalParameters().getFirst();
             spec.remove(parameter)
                     .addPositional(parameter.toBuilder().paramLabel(plugin.targetLabel()).build());
+            if (plugin.commandName().equals("dir") || plugin.commandName().equals("image")) {
+                command.addMixin("bom", bom);
+            }
             if (plugin.acceptsPhase()) {
                 command.addMixin("lifecycle", lifecycle);
             }
@@ -144,6 +149,16 @@ public final class ScanCommand {
         @Override
         public Integer call() throws Exception {
             try {
+                InputBom input = null;
+                if (bom.file != null) {
+                    input = InputBom.read(bom.file, output);
+                    if (spec.commandLine().getParseResult().hasMatchedOption("--spec-version")
+                            && specVersion != input.version()) {
+                        throw new ParameterException(spec.commandLine(),
+                                "--spec-version must match the input BOM (" + input.version().getVersionString() + ")");
+                    }
+                    specVersion = input.version();
+                }
                 ScanRequest request =
                         new ScanRequest(
                                 target,
@@ -154,14 +169,21 @@ public final class ScanCommand {
                                 confidence.level,
                                 languages.selected,
                                 certificates.ccadb,
-                                certificates.trustStores);
-                CbomWriter.write(plugin.scan(request), request.output(), specVersion);
+                                certificates.trustStores,
+                                input == null ? null : input.path());
+                CbomWriter.write(plugin.scan(request), request.output(), specVersion, input);
                 spec.commandLine().getErr().println("Wrote CBOM to " + request.output());
                 return CommandLine.ExitCode.OK;
             } catch (IgnorePatterns.InvalidPatternException invalid) {
                 throw new ParameterException(spec.commandLine(), invalid.getMessage());
             }
         }
+    }
+
+    private static final class BomOption {
+        @Option(names = "--bom", paramLabel = "FILE",
+                description = "Enrich a CycloneDX 1.6 or 1.7 JSON BOM, retaining its version. Use a separate output file.")
+        @Nullable private Path file;
     }
 
     private static final class LifecycleOption {

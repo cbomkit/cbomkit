@@ -34,7 +34,8 @@ Use the [2.x deployment instructions](https://github.com/cbomkit/cbomkit/tree/2.
 | `cbomkit-theia image docker.io/library/nginx:alpine > image.json` | `cbomkit scan image docker.io/library/nginx:alpine -o image.json` |
 | `--ignore 'testdata/,**/node_modules/'` | `--ignore 'testdata/' --ignore '**/node_modules/'` |
 | `--plugins` or YAML configuration | All detectors run. [Detector selection](https://github.com/cbomkit/cbomkit/issues/418) is deferred. Use CLI options and a root `.cbomkitignore` for directory and source scans. Images accept `--ignore` only. |
-| `--bom` and `java.security` checks | The CLI generates a new report. Keep Theia for enriching an existing BOM or [evaluating JDK restrictions](https://github.com/cbomkit/cbomkit/issues/417). |
+| `--bom input.json` | `cbomkit scan dir ./rootfs --bom input.json -o enriched.json` (also available for `scan image`). See [BOM enrichment](../README.md#enrich-an-existing-bom). |
+| `java.security` checks | Keep Theia for [evaluating JDK restrictions](https://github.com/cbomkit/cbomkit/issues/417). |
 
 `scan image` accepts a registry reference or a local OCI layout directory, for example `cbomkit scan image ./layout -o layout.json`. Export daemon-only images to a layout first. Unpack an OCI archive or convert a Docker archive into a layout. There is no direct Singularity SIF input.
 

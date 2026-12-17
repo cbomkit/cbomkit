@@ -18,6 +18,7 @@
 package org.pqca.output;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import com.ibm.output.cyclondx.CBOMOptions;
 
@@ -43,6 +44,11 @@ public final class CbomWriter {
 
     public static void write(@Nonnull Bom bom, @Nonnull Path output, @Nonnull Version specVersion)
             throws Exception {
+        write(bom, output, specVersion, null);
+    }
+
+    public static void write(@Nonnull Bom bom, @Nonnull Path output, @Nonnull Version specVersion,
+            @Nullable InputBom input) throws Exception {
         // A plugin can return a plain Bom without a version. Never relabel a version-specific
         // mapping as another schema: the two versions represent some relationships differently.
         if (bom.getSpecVersion() != null && !specVersion.getVersionString().equals(bom.getSpecVersion())) {
@@ -69,6 +75,9 @@ public final class CbomWriter {
         try {
             try (var stream = Files.newOutputStream(temporary)) {
                 BomGeneratorFactory.createJson(specVersion, bom).writeJson(stream, true);
+            }
+            if (input != null) {
+                input.enrich(temporary);
             }
             try {
                 Files.move(

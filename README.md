@@ -74,11 +74,30 @@ cbomkit scan image ./oci-layout -o layout.cbom.json
 
 Use a registry tag, digest, or local OCI image layout. Include the registry and repository path so the reference also works on hosts that reject ambiguous short names. The CLI applies the image layers and scans the files that remain. It needs temporary disk space for the layers and runs without a Docker daemon.
 
+### Enrich an existing BOM
+
+```sh
+cbomkit scan dir ./rootfs --bom software.json -o enriched.json
+cbomkit scan image ./oci-layout --bom software.json -o image.enriched.json
+```
+
+Use an unsigned CycloneDX 1.6 or 1.7 JSON BOM for the same target. The CLI
+keeps its specification version, serial number (if present), components and
+dependency graph. It increments the BOM revision, updates the timestamp and
+adds the scan findings. An explicit `--spec-version` must match the input.
+
+Use a separate output path. Directory scans exclude both report paths.
+The CLI validates the enriched report before replacing the output. It rejects
+duplicate `bom-ref` values and signed input documents. It does not infer
+which application uses a finding. For repeat scans, start with the original
+SBOM to avoid accumulating findings from earlier runs.
+
 ### Scan options
 
 | Option | Commands | Description |
 | --- | --- | --- |
 | `-o`, `--output FILE` | All | **Required.** Write the JSON report to `FILE`. |
+| `--bom FILE` | `dir`, `image` | Enrich an existing CycloneDX JSON BOM. |
 | `--spec-version VERSION` | All | CycloneDX `1.7` (default) or `1.6`. |
 | `--ignore PATTERN` | All | Exclude matching paths. Repeat for additional patterns. |
 | `--language LANGUAGE` | `code` | Select a bundled language: `java`, `python`, `csharp`, `go`, or `cpp` (C and C++). Repeat to combine languages. |

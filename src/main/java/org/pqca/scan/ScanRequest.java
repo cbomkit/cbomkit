@@ -38,6 +38,7 @@ import java.util.Set;
  * The target as entered on the command line, the absolute, normalized report destination, the
  * ignore patterns given with {@code --ignore} and the CycloneDX version to produce.
  *
+ * @param inputBom the physical input path to exclude during directory enrichment
  * @param phase the lifecycle phase supplied with {@code --phase}, or {@code null} if omitted
  * @param confidence the lowest confidence of the credentials to report, from {@code --confidence}
  * @param languages source languages selected with {@code --language}; defaults to all bundled languages
@@ -53,7 +54,8 @@ public record ScanRequest(
         @Nonnull Confidence confidence,
         @Nonnull Set<Language> languages,
         @Nullable Path ccadb,
-        @Nonnull List<String> trustStores) {
+        @Nonnull List<String> trustStores,
+        @Nullable Path inputBom) {
     @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
 
     /** How likely a credential found in a file is to be real, as Betterleaks rates it. */
@@ -80,6 +82,19 @@ public record ScanRequest(
                         ? Language.bundled()
                         : Collections.unmodifiableSet(EnumSet.copyOf(languages));
         output = output.toAbsolutePath().normalize();
+    }
+
+    public ScanRequest(
+            @Nonnull String target,
+            @Nonnull Path output,
+            @Nonnull IgnorePatterns ignore,
+            @Nonnull Version specVersion,
+            @Nullable LifecycleChoice.Phase phase,
+            @Nonnull Confidence confidence,
+            @Nonnull Set<Language> languages,
+            @Nullable Path ccadb,
+            @Nonnull List<String> trustStores) {
+        this(target, output, ignore, specVersion, phase, confidence, languages, ccadb, trustStores, null);
     }
 
     public ScanRequest(
