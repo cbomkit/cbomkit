@@ -21,26 +21,36 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
-class MigrationRulesTest {
+class CertificatePoliciesTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Path EXAMPLE = Path.of("examples/migration.cdx.json");
-    private static final Path POLICY = Path.of("policies/migration.yaml");
+    private static final Path MIGRATION = Path.of("policies/p256-ca-migration.yaml");
+    private static final Path CHECKS = Path.of("policies/certificate-and-key-checks.yaml");
     private static final LocalDate DATE = LocalDate.of(2030, 1, 1);
+    private static PolicyEvaluator migration;
+    private static PolicyEvaluator checks;
     @TempDir Path temp;
     private ObjectNode bom;
+
+    @BeforeAll
+    static void compilePolicies() throws IOException {
+        migration = PolicyLoader.load(MIGRATION);
+        checks = PolicyLoader.load(CHECKS);
+    }
 
     @BeforeEach
     void readExample() throws IOException {
@@ -49,74 +59,76 @@ class MigrationRulesTest {
 
     @Test
     void checksIssuerKeysSeparatelyFromSubjectKeysAndIncludesTheRoot() throws Exception {
-        var policy = PolicyLoader.load(POLICY);
-        var warnings = policy.evaluate(EXAMPLE, DATE.minusDays(1), null);
+        var warnings = migration.evaluate(EXAMPLE, DATE.minusDays(1), null);
+        assertEquals("p256-ca-migration", warnings.policy());
+        assertEquals("1", warnings.version());
+        assertNotNull(migration.evaluate(EXAMPLE).asOf());
         assertTrue(warnings.passed());
         assertEquals("2029-12-31", warnings.asOf());
         assertEquals(
                 List.of("ca-key:ca", "chain-ca-key:leaf", "expires-after-effective:leaf"),
                 decisions(warnings));
         assertTrue(warnings.findings().stream().allMatch(f -> f.severity().equals("warning")));
-        var violations = policy.evaluate(EXAMPLE, DATE, null);
+        var violations = migration.evaluate(EXAMPLE, DATE, null);
         assertFalse(violations.passed());
         assertEquals(decisions(warnings), decisions(violations));
         assertTrue(violations.findings().stream().allMatch(Finding::isViolation));
 
-        assertEquals(
-                List.of("chain-ca-key:ca", "chain-ca-key:leaf"),
-                decisions(evaluate("- {rule: chain-ca-key, curve: P-384}")));
+        var rootPolicy = withVariables(MIGRATION, Map.of("caCurve", "'secp384r1'"));
+        assertEquals(List.of("ca", "leaf"), refs(rootPolicy.evaluate(saved()), "chain-ca-key"));
         material("ca-key").put("algorithmRef", "p384");
         material("leaf-key").put("algorithmRef", "p256");
-        assertTrue(policy.evaluate(saved(), DATE, null).findings().isEmpty());
+        assertTrue(migration.evaluate(saved(), DATE, null).findings().isEmpty());
     }
 
     @Test
     void publicOnlyDistinguishesStoreTrustFromMembershipAndUsesVerifiedOfflineIssuer()
             throws Exception {
-        String rules =
-                """
-                - {rule: ca-key, curve: P-256, publicOnly: true}
-                - {rule: chain-ca-key, curve: P-256, publicOnly: true}
-                - {rule: client-auth-public}
-                """;
+        var publicOnly = withVariables(MIGRATION, Map.of("publicOnly", "true"));
         property("ca", "trustAnchor", "true");
-        assertTrue(evaluate(rules).findings().isEmpty());
+        assertTrue(publicOnly.evaluate(saved()).findings().isEmpty());
         property("ca", "intermediatePrograms", "Mozilla");
         assertEquals(
-                List.of("ca-key:ca", "chain-ca-key:leaf", "client-auth-public:leaf"),
-                decisions(evaluate(rules)));
+                List.of("ca-key:ca", "chain-ca-key:leaf", "expires-after-effective:leaf"),
+                decisions(publicOnly.evaluate(saved())));
+        assertEquals(List.of("client-auth-public:leaf"), decisions(checks.evaluate(saved())));
 
         var leaf = component("leaf");
         bom.putArray("components").add(leaf);
         bom.remove("dependencies");
         property("leaf", "publicIssuerPrograms", "Mozilla");
         property("leaf", "publicIssuerKeyAlgorithm", "EC-secp256r1");
-        var result = evaluate(rules);
-        assertEquals(List.of("chain-ca-key:leaf", "client-auth-public:leaf"), decisions(result));
+        var result = publicOnly.evaluate(saved());
+        assertEquals(
+                List.of("chain-ca-key:leaf", "expires-after-effective:leaf"), decisions(result));
+        assertEquals(List.of("client-auth-public:leaf"), decisions(checks.evaluate(saved())));
         assertNull(result.findings().getFirst().result());
         assertTrue(result.findings().getFirst().message().contains("EC-secp256r1"));
     }
 
     @Test
     void missingAndCyclicIssuerLinksStayUnresolvedEvenWhenNamesMatch() throws Exception {
-        String rules = "- {rule: chain-ca-key, curve: P-521}";
+        var otherCurve = withVariables(MIGRATION, Map.of("caCurve", "'secp521r1'"));
         bom.putArray("dependencies").addObject().put("ref", "leaf").putArray("dependsOn").add("ca");
-        var result = evaluate(rules);
+        var result = otherCurve.evaluate(saved(), DATE, null);
         assertFalse(result.passed());
         assertEquals(List.of("chain-ca-key:ca", "chain-ca-key:leaf"), decisions(result));
+        var clientAuth = checks.evaluate(saved());
+        assertEquals(List.of("client-auth-public:leaf"), decisions(clientAuth));
+        assertEquals("unresolved", clientAuth.findings().getFirst().result());
         assertTrue(result.findings().stream().allMatch(f -> "unresolved".equals(f.result())));
         bom.withArray("dependencies")
                 .addObject()
                 .put("ref", "ca")
                 .putArray("dependsOn")
                 .add("leaf");
-        assertEquals(decisions(result), decisions(evaluate(rules)));
+        assertEquals(decisions(result), decisions(otherCurve.evaluate(saved())));
         bom.withArray("dependencies")
                 .addObject()
                 .put("ref", "ca")
                 .putArray("dependsOn")
                 .add("root");
-        assertTrue(evaluate(rules).passed());
+        assertTrue(otherCurve.evaluate(saved()).findings().isEmpty());
     }
 
     @Test
@@ -126,17 +138,20 @@ class MigrationRulesTest {
             certificate(ref).remove(List.of("certificateExtensions", "fingerprint"));
         }
         material("ca-key").remove("fingerprint");
-        var result =
-                evaluate(
-                        """
-                        - {rule: ca-key, curve: P-256}
-                        - {rule: chain-ca-key, curve: P-256}
-                        - {rule: key, algorithm: EC, minBits: 384}
-                        """);
-        assertEquals(List.of("ca-key:ca", "chain-ca-key:leaf", "key:ca-key"), decisions(result));
+        var result = migration.evaluate(saved(), DATE, null);
+        assertEquals(List.of("ca-key:ca", "chain-ca-key:leaf"), decisions(result));
         assertEquals("unresolved", result.findings().getFirst().result());
         assertEquals("unresolved", result.findings().get(1).result());
-        assertNull(result.findings().getLast().result());
+        var custom =
+                load(
+                        """
+                        name: ec-minimum
+                        rule:
+                          match:
+                            - condition: key.?family.orValue('') == 'EC' && key.size < 384
+                              output: "{'rule': 'small-ec', 'message': key.algorithm}"
+                        """);
+        assertEquals(List.of("small-ec:ca-key"), decisions(custom.evaluate(saved())));
     }
 
     @Test
@@ -157,12 +172,27 @@ class MigrationRulesTest {
                 .addObject()
                 .put("type", "algorithm")
                 .put("ref", "p256");
-        String rules = "- {rule: chain-ca-key, curve: P-256}";
-        var result = evaluate(rules);
-        assertEquals(List.of("chain-ca-key:leaf"), decisions(result));
+        var result = migration.evaluate(saved());
+        assertEquals(List.of("leaf"), refs(result, "chain-ca-key"));
         assertNull(result.findings().getFirst().result());
         material.remove("relatedCryptographicAssets");
-        assertEquals("unresolved", evaluate(rules).findings().getFirst().result());
+        var unresolved = migration.evaluate(saved());
+        assertEquals(List.of("leaf"), refs(unresolved, "chain-ca-key"));
+        assertTrue(unresolved.findings().stream().allMatch(f -> "unresolved".equals(f.result())));
+        var keyChecks = checks.evaluate(saved());
+        assertEquals(List.of("signing-key:ca-key", "key:ca-key"), decisions(keyChecks));
+        assertTrue(keyChecks.findings().stream().allMatch(f -> "unresolved".equals(f.result())));
+    }
+
+    @Test
+    void anUnspecifiedEcCurveLeavesBothCaChecksUnresolved() throws Exception {
+        var algorithm = component("p256").put("name", "EC");
+        ((ObjectNode) algorithm.at("/cryptoProperties/algorithmProperties")).remove("curve");
+        var result = migration.evaluate(saved(), DATE, null);
+        assertEquals(List.of("ca-key:ca", "chain-ca-key:leaf"), decisions(result));
+        assertTrue(result.findings().stream().allMatch(f -> "unresolved".equals(f.result())));
+        algorithm.put("name", "RSA-4096");
+        assertTrue(migration.evaluate(saved()).findings().isEmpty());
     }
 
     @Test
@@ -186,98 +216,110 @@ class MigrationRulesTest {
 
     @Test
     void issuanceAndValidityUseUtcAndExactDurations() throws Exception {
-        String rules =
-                """
-                - {rule: validity, issuedAfter: 2029-05-31, maxDays: 365}
-                - {rule: ca-key, issuedAfter: 2026-01-01, curve: P-256}
-                """;
-        assertTrue(evaluate(rules).passed());
+        var revised =
+                withVariables(CHECKS, Map.of("issuedAfter", "'2029-05-31'", "maxDays", "365"));
+        assertTrue(refs(revised.evaluate(saved()), "validity").isEmpty());
         certificate("leaf").put("notValidAfter", "2030-06-01T01:00:01+01:00");
-        assertEquals(List.of("validity:leaf"), decisions(evaluate(rules)));
+        assertEquals(List.of("leaf"), refs(revised.evaluate(saved()), "validity"));
         certificate("leaf").put("notValidBefore", "2029-06-01T00:01:00+01:00");
-        assertTrue(evaluate(rules).passed());
+        var earlier = revised.evaluate(saved());
+        assertTrue(refs(earlier, "validity").isEmpty());
+        certificate("leaf").remove("notValidAfter");
+        assertTrue(refs(revised.evaluate(saved()), "validity").isEmpty());
+        var recentCas = withVariables(MIGRATION, Map.of("caIssuedAfter", "'2026-01-01'"));
+        assertTrue(refs(recentCas.evaluate(saved()), "ca-key").isEmpty());
         certificate("ca").put("notValidBefore", "2026-01-02T00:00:00Z");
-        assertEquals(List.of("ca-key:ca"), decisions(evaluate(rules)));
+        assertEquals(List.of("ca"), refs(recentCas.evaluate(saved()), "ca-key"));
     }
 
     @Test
     void expiryNeedsAMatchingSourceAndStrictlyLaterExpiry() throws Exception {
-        String rules =
-                """
-                - {rule: expires-after-effective, source: deadline}
-                - {rule: chain-ca-key, id: deadline, curve: P-256, effective: 2030-01-01}
-                """;
         for (String end : List.of("2029-12-31T23:59:59Z", "2030-01-01T00:00:00Z")) {
             certificate("leaf").put("notValidAfter", end);
-            assertEquals(List.of("deadline:leaf"), decisions(evaluate(rules)));
+            assertEquals(
+                    List.of("ca-key:ca", "chain-ca-key:leaf"),
+                    decisions(migration.evaluate(saved())));
         }
         certificate("leaf").put("notValidAfter", "2030-01-01T00:00:01Z");
-        assertEquals(
-                List.of("deadline:leaf", "expires-after-effective:leaf"),
-                decisions(evaluate(rules)));
-        assertTrue(evaluate(rules.replace("P-256", "P-521")).passed());
+        assertEquals(List.of("leaf"), refs(migration.evaluate(saved()), "expires-after-effective"));
+        var deferred = withVariables(MIGRATION, Map.of("effective", "'2031-01-01'"));
+        var revised = deferred.evaluate(saved(), DATE, null);
+        assertTrue(revised.passed());
+        assertEquals(List.of("ca-key:ca", "chain-ca-key:leaf"), decisions(revised));
+        certificate("leaf").remove("notValidAfter");
+        assertEquals("unresolved", migration.evaluate(saved()).findings().getLast().result());
+        assertEquals("unresolved", checks.evaluate(saved()).findings().getFirst().result());
     }
 
     @Test
     void signingUsesIssuerLinksExactUsagesOrConfiguredPaths() throws Exception {
-        String signing = "- {rule: signing-key, algorithm: EC}";
-        assertEquals(
-                List.of("signing-key:root-key", "signing-key:ca-key"),
-                decisions(evaluate(signing)));
+        component("p384").put("name", "Ed25519");
+        component("p256").put("name", "Ed25519");
+        assertEquals(List.of("root-key", "ca-key"), refs(checks.evaluate(saved()), "signing-key"));
         var usage = (ObjectNode) certificate("leaf").at("/certificateExtensions/1");
         for (String role : List.of("codeSigning", "tokenSigning")) {
             usage.put("commonExtensionValue", "serverAuth, " + role);
-            assertTrue(decisions(evaluate(signing)).contains("signing-key:leaf-key"));
+            assertTrue(refs(checks.evaluate(saved()), "signing-key").contains("leaf-key"));
         }
         usage.put("commonExtensionValue", "notcodeSigning");
-        assertFalse(decisions(evaluate(signing)).contains("signing-key:leaf-key"));
-        assertTrue(
-                decisions(evaluate("- {rule: signing-key, curve: P-384, path: '**/service.pem'}"))
-                        .contains("signing-key:leaf-key"));
+        assertFalse(refs(checks.evaluate(saved()), "signing-key").contains("leaf-key"));
+        var occurrence = (ObjectNode) component("leaf-key").at("/evidence/occurrences/0");
+        occurrence.put("location", "tokens/service.pem");
+        assertTrue(refs(checks.evaluate(saved()), "signing-key").contains("leaf-key"));
+        occurrence
+                .put("location", "service.pem")
+                .put("additionalContext", "OpenSSH signing CA key");
+        assertTrue(refs(checks.evaluate(saved()), "signing-key").contains("leaf-key"));
     }
 
     @Test
     void minimumSizeAndAlgorithmAreConjunctive() throws Exception {
-        var policy =
-                load(
-                        """
-                        name: keys
-                        rules:
-                          - {rule: key, id: small, algorithm: RSA, minBits: 3072}
-                          - {rule: key, id: equal, algorithm: RSA, minBits: 2048}
-                          - {rule: key, id: other, algorithm: Ed25519}
-                        """);
-        var result = policy.evaluate(Path.of("examples/assessment.cdx.json"));
-        assertEquals(List.of("small:key"), decisions(result));
-        component("p256").put("name", "Ed25519");
-        assertEquals(List.of("other:ca-key"), decisions(policy.evaluate(saved())));
+        Path report = Path.of("examples/assessment.cdx.json");
+        var result = checks.evaluate(report);
+        assertEquals("certificate-and-key-checks", result.policy());
+        assertEquals("1", result.version());
+        assertEquals(List.of("key:key"), decisions(result));
+        assertNull(result.asOf());
+        assertTrue(withVariables(CHECKS, Map.of("minRsaBits", "2048")).evaluate(report).passed());
+        assertTrue(checks.evaluate(EXAMPLE).findings().isEmpty());
+        assertTrue(migration.evaluate(report).findings().isEmpty());
     }
 
-    @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "{rule: ca-key}",
-                "{rule: key, minBits: -1}",
-                "{rule: ca-key, curve: EC, publicOnly: 'false'}",
-                "{rule: key, algorithm: RSA, effective: 2030-02-29}",
-                "{rule: validity, maxDays: 1.5}",
-                "{rule: expires-after-effective, source: typo}",
-                "{rule: not-a-rule}",
-                "{rule: client-auth-public, publicOnly: false}",
-                "{rule: signing-key, curve: EC, path: '['}",
-                "{rule: key, algorithm: RSA, minBitz: 2048}",
-                "{rule: key, algorithm: RSA}, {rule: key, curve: EC}"
-            })
-    void rejectsConfigurationErrorsBeforeEvaluation(String entry) {
-        assertThrows(IOException.class, () -> load("name: invalid\nrules: [" + entry + "]"));
+    @Test
+    void migrationUsesOnlyTheStandardCelPolicyFormat() {
+        assertThrows(
+                IOException.class,
+                () ->
+                        load(
+                                """
+                                name: unsupported
+                                rules:
+                                  - {rule: ca-key, curve: P-256}
+                                """));
     }
 
     private PolicyEvaluator load(String policy) throws IOException {
         return PolicyLoader.load(Files.writeString(temp.resolve("policy.yaml"), policy));
     }
 
-    private Evaluation evaluate(String rules) throws IOException {
-        return load("name: rules\nrules:\n" + rules).evaluate(saved(), DATE, null);
+    private PolicyEvaluator withVariables(Path file, Map<String, String> replacements)
+            throws IOException {
+        var yaml = new YAMLMapper();
+        var document = yaml.readTree(file.toFile());
+        for (var variable : document.at("/rule/variables")) {
+            var value = replacements.get(variable.get("name").asText());
+            if (value != null) {
+                ((ObjectNode) variable).put("expression", value);
+            }
+        }
+        return load(yaml.writeValueAsString(document));
+    }
+
+    private List<String> refs(Evaluation result, String rule) {
+        return result.findings().stream()
+                .filter(f -> f.rule().equals(rule))
+                .map(Finding::ref)
+                .toList();
     }
 
     private List<String> decisions(Evaluation result) {

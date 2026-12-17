@@ -25,7 +25,6 @@ import dev.cel.runtime.CelRuntime.Program;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -35,31 +34,13 @@ import java.util.Optional;
 /** Evaluate one policy in document order and apply approvals to its findings. */
 public final class PolicyEvaluator {
     @Nonnull private final String name;
-    @Nonnull private final Check check;
-    private final boolean dated;
+    @Nonnull private final Program program;
+    private final boolean usesDate;
 
-    @FunctionalInterface
-    interface Check {
-        List<Finding> evaluate(CbomContext context, CbomContext.Component component, LocalDate asOf)
-                throws CelEvaluationException;
-    }
-
-    PolicyEvaluator(String name, Check check, boolean dated) {
+    PolicyEvaluator(@Nonnull String name, @Nonnull Program program, boolean usesDate) {
         this.name = name;
-        this.check = check;
-        this.dated = dated;
-    }
-
-    static PolicyEvaluator cel(String name, Program program) {
-        return new PolicyEvaluator(
-                name,
-                (context, component, asOf) -> {
-                    var result = program.eval(context.bindings(component, asOf));
-                    return outputs(result).stream()
-                            .map(output -> Finding.from(output, component))
-                            .toList();
-                },
-                false);
+        this.program = program;
+        this.usesDate = usesDate;
     }
 
     @Nonnull
@@ -77,10 +58,12 @@ public final class PolicyEvaluator {
         var findings = new ArrayList<Finding>();
         for (var component : context.components()) {
             try {
-                for (var finding : check.evaluate(context, component, asOf)) {
+                var result = program.eval(context.bindings(component, asOf));
+                for (var output : outputs(result)) {
+                    var finding = Finding.from(output, component);
                     approvals.apply(finding, component, context.crypto).ifPresent(findings::add);
                 }
-            } catch (CelEvaluationException | IllegalArgumentException | DateTimeException error) {
+            } catch (CelEvaluationException | IllegalArgumentException error) {
                 throw new IOException(
                         "Policy "
                                 + name
@@ -93,7 +76,7 @@ public final class PolicyEvaluator {
                         error);
             }
         }
-        boolean includeDate = dated || date != null || exceptions != null;
+        boolean includeDate = usesDate || date != null || exceptions != null;
         return Evaluation.of(
                 name, findings, includeDate ? asOf.toString() : null, approvals.audit());
     }

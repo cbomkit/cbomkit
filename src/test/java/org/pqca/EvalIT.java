@@ -106,7 +106,7 @@ class EvalIT {
     @Test
     void migrationDeadlinesApplyToEveryFormat() throws Exception {
         String example = Path.of("examples/migration.cdx.json").toAbsolutePath().toString();
-        String policy = Path.of("policies/migration.yaml").toAbsolutePath().toString();
+        String policy = Path.of("policies/p256-ca-migration.yaml").toAbsolutePath().toString();
         assertEquals(
                 0,
                 invoke(
@@ -189,10 +189,15 @@ class EvalIT {
                 Files.writeString(
                         temp.resolve("policy.yaml"),
                         """
-                        name: migration
-                        rules:
-                          - {rule: validity, maxDays: 365}
-                          - {rule: key, curve: P-256}
+                        name: local-migration
+                        rule:
+                          aggregate:
+                            - condition: >-
+                                has(certificate.notValidAfter) && timestamp(certificate.notValidAfter)
+                                  - timestamp(certificate.notValidBefore) > duration('8760h')
+                              output: "{'rule':'validity', 'message':'More than a year.'}"
+                            - condition: key.?curve.orValue('') == 'secp256r1'
+                              output: "{'rule':'key', 'message':'P-256 key.'}"
                         """);
         for (String command : List.of("dir", "image")) {
             var target = command.equals("dir") ? directory : image;

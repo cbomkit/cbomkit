@@ -130,7 +130,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 `PolicyLoader` uses CEL-Java’s YAML parser and policy compiler. The compiler composes variables, conditions and outputs into one program. `PolicyEvaluator` runs it for each component. `Finding` validates the returned decision and attaches evidence. `Evaluation` derives the overall pass or fail from those findings.
 
-Keep the [policy inputs](docs/evaluation.md#policy-inputs) in `CbomContext.bindings` and `PolicyLoader.environment` in sync. `CryptoInventory` resolves key and chain facts for CEL and `MigrationRules`. Keep decisions such as which algorithms to flag and when in the policy file. Both policy formats share `PolicyExceptions` and `EvaluationFormat`.
+Keep the [policy inputs](docs/evaluation.md#policy-inputs) in `CbomContext.bindings` and `PolicyLoader.environment` in sync. `CryptoInventory` resolves certificate and key facts for CEL. Keep decisions such as which algorithms to flag, how to identify signing keys and when to enforce deadlines in the [CEL policies](policies/). `CertificatePoliciesTest` runs both certificate policies against saved reports and checks policy revisions.
 
 When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `QuantumSafePolicyTest` covers saved reports and `EvalIT` runs the packaged CLI against fresh scanner output. Bump the policy version when its decisions change. When upgrading CEL-Java, verify that the policy still compiles within the composer and optimizer limits in `PolicyLoader`.
 

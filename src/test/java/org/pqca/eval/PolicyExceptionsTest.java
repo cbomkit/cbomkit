@@ -47,9 +47,12 @@ class PolicyExceptionsTest {
                                 temp.resolve("policy.yaml"),
                                 """
                                 name: keys
-                                rules:
-                                  - {rule: ca-key, curve: P-256}
-                                  - {rule: key, curve: P-256}
+                                rule:
+                                  aggregate:
+                                    - condition: certificate.?ca.orValue(false) && certificate.curve == 'secp256r1'
+                                      output: "{'rule':'ca-key', 'message':'Review CA key.'}"
+                                    - condition: key.?curve.orValue('') == 'secp256r1'
+                                      output: "{'rule':'key', 'message':'Review key.'}"
                                 """));
         var exceptions =
                 exceptions(
@@ -138,7 +141,7 @@ class PolicyExceptionsTest {
                 "path: '*', certificateSha256: abc"
             })
     void rejectsUnstableAmbiguousAndMalformedApprovals(String selector) throws Exception {
-        var policy = PolicyLoader.load(Path.of("policies/migration.yaml"));
+        var policy = PolicyLoader.load(Path.of("policies/p256-ca-migration.yaml"));
         var approvals =
                 exceptions(
                         "- {rule: ca-key, reason: review, expires: 2030-02-01, " + selector + "}");
@@ -149,7 +152,7 @@ class PolicyExceptionsTest {
 
     @Test
     void requiresAnExplanationAndAValidExpiry() throws Exception {
-        var policy = PolicyLoader.load(Path.of("policies/migration.yaml"));
+        var policy = PolicyLoader.load(Path.of("policies/p256-ca-migration.yaml"));
         for (var fields :
                 List.of(
                         "reason: pending",

@@ -165,6 +165,7 @@ final class CbomContext {
     @Nonnull
     Map<String, Object> bindings(@Nonnull Component component, @Nonnull LocalDate asOf) {
         var chain = crypto.chain(component);
+        var cert = crypto.certificate(component);
         return Map.of(
                 "bom",
                 bom,
@@ -176,8 +177,12 @@ final class CbomContext {
                 dependencies.getOrDefault(component.ref(), List.of()),
                 "asOf",
                 asOf.toString(),
+                "key",
+                crypto.keyFields(component),
+                "certificate",
+                cert == null ? Map.of() : cert.fields(),
                 "chain",
-                chain.issuers().stream().map(CryptoInventory.Issuer::fields).toList(),
+                chain.issuers(),
                 "chainResolved",
                 chain.resolved());
     }

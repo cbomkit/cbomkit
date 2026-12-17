@@ -30,7 +30,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Set;
 
-/** Strict YAML input for migration rules and exceptions. Reject typos before evaluating a CBOM. */
+/** Reject duplicate YAML fields in policies and validate exception entries. */
 final class PolicyYaml {
     private static final ObjectMapper YAML =
             new ObjectMapper(
@@ -77,14 +77,6 @@ final class PolicyYaml {
         } catch (DateTimeParseException error) {
             throw new IllegalArgumentException("Expected YYYY-MM-DD for '" + field + "'", error);
         }
-    }
-
-    static int positive(JsonNode node, String field) {
-        var value = node.path(field);
-        if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0) {
-            throw new IllegalArgumentException("Expected a positive integer for '" + field + "'");
-        }
-        return value.intValue();
     }
 
     static String path(JsonNode node) {

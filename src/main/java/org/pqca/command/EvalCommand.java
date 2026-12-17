@@ -49,7 +49,7 @@ public final class EvalCommand implements Callable<Integer> {
             names = "--policy",
             required = true,
             paramLabel = "FILE",
-            description = "Read migration rules or a CEL-Java policy from YAML.")
+            description = "Read a local CEL-Java YAML policy.")
     private Path policy;
 
     @Option(

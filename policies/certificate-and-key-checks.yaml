@@ -1,0 +1,70 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+#
+# Example checks for signing keys, RSA key size, client authentication and validity.
+name: certificate-and-key-checks@1
+rule:
+  variables:
+    - name: signingAlgorithm
+      expression: "'Ed25519'"
+    - name: minRsaBits
+      expression: "3072"
+    - name: maxDays
+      expression: "398"
+    - name: issuedAfter
+      expression: "'2029-01-01'"
+    - name: signingKey
+      expression: >-
+        size(key) > 0
+        && (key.issuesCertificates || key.certificates.exists(c,
+          'keyCertSign' in c.keyUsage || 'codeSigning' in c.extendedKeyUsage
+          || 'tokenSigning' in c.extendedKeyUsage)
+        || component.?evidence.occurrences.orValue([]).exists(o,
+          o.?additionalContext.orValue('') in ['OpenSSH signing CA key', 'codeSigning', 'tokenSigning']
+          || o.location.matches('^tokens/.*[.]pem$')))
+    - name: publicChain
+      expression: chain.exists(i, (i.ca || !i.caKnown) && i['public'])
+    # The first eligible issuance is midnight UTC on the following day.
+    - name: checkValidity
+      expression: >-
+        size(certificate) > 0 && (!has(certificate.notValidBefore)
+          || timestamp(certificate.notValidBefore) >= timestamp(variables.issuedAfter + 'T00:00:00Z') + duration('24h'))
+    - name: hasDates
+      expression: has(certificate.notValidBefore) && has(certificate.notValidAfter)
+
+  aggregate:
+    - condition: variables.signingKey && key.algorithm == variables.signingAlgorithm
+      output: >-
+        {'rule': 'signing-key', 'message': 'Signing key uses ' + key.algorithm + '.'}
+    - condition: variables.signingKey && key.algorithm == ''
+      output: >-
+        {'rule': 'signing-key', 'result': 'unresolved', 'message': 'Missing signing key algorithm.'}
+
+    - condition: key.?family.orValue('') == 'RSA' && key.size > 0 && key.size < variables.minRsaBits
+      output: >-
+        {'rule': 'key', 'message': 'RSA key has ' + string(key.size)
+          + ' bits, below ' + string(variables.minRsaBits) + '.'}
+    - condition: >-
+        size(key) > 0 && (key.algorithm == '' || (key.family == 'RSA' && key.size == 0))
+      output: >-
+        {'rule': 'key', 'result': 'unresolved', 'message': 'Missing key algorithm or RSA size.'}
+
+    - condition: variables.publicChain && 'clientAuth' in certificate.extendedKeyUsage
+      output: >-
+        {'rule': 'client-auth-public', 'message': 'Publicly issued certificate permits clientAuth.'}
+    - condition: >-
+        size(certificate) > 0 && ((!certificate.caKnown && (variables.publicChain || !chainResolved))
+          || ('clientAuth' in certificate.extendedKeyUsage && !variables.publicChain && !chainResolved))
+      output: >-
+        {'rule': 'client-auth-public', 'result': 'unresolved',
+         'message': 'Cannot determine the public issuer or extended key usage.'}
+
+    - condition: >-
+        variables.checkValidity && variables.hasDates
+        && timestamp(certificate.notValidAfter) - timestamp(certificate.notValidBefore)
+          > duration(string(variables.maxDays * 24) + 'h')
+      output: >-
+        {'rule': 'validity', 'message': 'Certificate validity exceeds ' + string(variables.maxDays) + ' days.'}
+    - condition: variables.checkValidity && !variables.hasDates
+      output: >-
+        {'rule': 'validity', 'result': 'unresolved', 'message': 'Certificate validity dates are unavailable.'}

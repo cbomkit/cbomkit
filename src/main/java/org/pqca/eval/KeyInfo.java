@@ -82,7 +82,14 @@ record KeyInfo(String name, String family, String curve, long bits, String publi
         return new KeyInfo(name, family, curve, bits, fingerprint);
     }
 
-    static String normalizeCurve(String curve) {
+    void addFields(Map<String, Object> fields) {
+        fields.put("algorithm", name);
+        fields.put("family", family);
+        fields.put("curve", curve);
+        fields.put("size", bits);
+    }
+
+    private static String normalizeCurve(String curve) {
         return switch (curve.toLowerCase(Locale.ROOT)) {
             case "nist/p-192", "p-192", "prime192v1" -> "secp192r1";
             case "nist/p-224", "p-224" -> "secp224r1";

@@ -44,7 +44,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/** Load built-in rules or compile a native CEL policy before reading the inventory. */
+/** Compile a native CEL policy into one reusable program before reading the inventory. */
 public final class PolicyLoader {
     private static final int COMPILE_ITERATIONS = 10_000;
 
@@ -57,10 +57,7 @@ public final class PolicyLoader {
             String source = Files.readString(file);
             // CEL-Java silently keeps repeated conditions. Check the original YAML for duplicates
             // and pass the source unchanged to CEL so diagnostics retain their locations.
-            var document = PolicyYaml.read(source);
-            if (document.has("rules")) {
-                return MigrationRules.load(document);
-            }
+            PolicyYaml.read(source);
             var policy = parser.parse(source, file.toString());
             if (policy.name().value().isBlank() || policy.rule().matches().isEmpty()) {
                 throw new IllegalArgumentException(
@@ -77,7 +74,10 @@ public final class PolicyLoader {
                 throw new IllegalArgumentException(
                         "Expected a CEL output map with rule and message");
             }
-            return PolicyEvaluator.cel(policy.name().value(), cel.createProgram(ast));
+            boolean usesDate =
+                    ast.getReferenceMap().values().stream()
+                            .anyMatch(reference -> reference.name().equals("asOf"));
+            return new PolicyEvaluator(policy.name().value(), cel.createProgram(ast), usesDate);
         } catch (IOException
                 | CelPolicyValidationException
                 | CelEvaluationException
@@ -109,6 +109,8 @@ public final class PolicyLoader {
                 .addVar("byRef", MapType.create(SimpleType.STRING, object))
                 .addVar("dependsOn", ListType.create(SimpleType.STRING))
                 .addVar("asOf", SimpleType.STRING)
+                .addVar("certificate", object)
+                .addVar("key", object)
                 .addVar("chain", ListType.create(object))
                 .addVar("chainResolved", SimpleType.BOOL)
                 .build();

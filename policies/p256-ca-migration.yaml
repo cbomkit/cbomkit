@@ -1,0 +1,77 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+#
+# Find P-256 CA keys and the certificates that depend on them.
+# Set the example deadline to your own migration date.
+name: p256-ca-migration@1
+rule:
+  variables:
+    - name: caCurve
+      expression: "'secp256r1'"
+    - name: publicOnly
+      expression: "false"
+    - name: caIssuedAfter
+      expression: "''"  # Empty includes CAs issued on any date.
+    - name: effective
+      expression: "'2030-01-01'"
+
+    # Share the CA deadline and the issuer match with the expiry check.
+    - name: severity
+      expression: "asOf < variables.effective ? 'warning' : 'violation'"
+    - name: caInScope
+      expression: >-
+        size(certificate) > 0 && (certificate.ca || !certificate.caKnown)
+        && (!variables.publicOnly || certificate['public'])
+        && (variables.caIssuedAfter == '' || !has(certificate.notValidBefore)
+          || timestamp(certificate.notValidBefore) >= timestamp(variables.caIssuedAfter + 'T00:00:00Z') + duration('24h'))
+    - name: missingIssueDate
+      expression: variables.caIssuedAfter != '' && !has(certificate.notValidBefore)
+    - name: issuers
+      expression: >-
+        chain.filter(i, (i.ca || !i.caKnown) && (!variables.publicOnly || i['public']))
+    - name: matchingIssuers
+      expression: >-
+        variables.issuers.filter(i, i.ca && i.?curve.orValue('') == variables.caCurve)
+    - name: chainMatch
+      expression: size(variables.matchingIssuers) > 0
+
+  aggregate:
+    - condition: >-
+        variables.caInScope && !variables.missingIssueDate
+        && certificate.ca && certificate.?curve.orValue('') == variables.caCurve
+      output: >-
+        {'rule': 'ca-key', 'severity': variables.severity,
+         'message': 'CA key uses ' + certificate.algorithm + '. Effective ' + variables.effective + '.'}
+    - condition: >-
+        variables.caInScope && (variables.missingIssueDate || certificate.?algorithm.orValue('') == ''
+          || (certificate.family == 'EC' && certificate.curve == '')
+          || (!certificate.caKnown && certificate.curve == variables.caCurve))
+      output: >-
+        {'rule': 'ca-key', 'severity': variables.severity, 'result': 'unresolved',
+         'message': 'Cannot determine the CA flag, issue date or subject key.'}
+
+    - condition: variables.chainMatch
+      output: >-
+        {'rule': 'chain-ca-key', 'severity': variables.severity,
+         'message': 'Issuer ' + variables.matchingIssuers[0].name + ' uses '
+           + variables.matchingIssuers[0].algorithm + '. Effective ' + variables.effective + '.'}
+    - condition: >-
+        size(certificate) > 0 && !variables.chainMatch
+        && (!chainResolved || variables.issuers.exists(i, i.?algorithm.orValue('') == ''
+          || (i.family == 'EC' && i.curve == '')
+          || (!i.caKnown && i.curve == variables.caCurve)))
+      output: >-
+        {'rule': 'chain-ca-key', 'severity': variables.severity, 'result': 'unresolved',
+         'message': 'Cannot resolve the issuer chain, CA flags or issuer keys.'}
+
+    - condition: >-
+        variables.chainMatch && has(certificate.notValidAfter)
+        && timestamp(certificate.notValidAfter) > timestamp(variables.effective + 'T00:00:00Z')
+      output: >-
+        {'rule': 'expires-after-effective', 'severity': variables.severity,
+         'message': 'Certificate expires ' + certificate.notValidAfter
+           + ', after chain-ca-key takes effect on ' + variables.effective + '.'}
+    - condition: variables.chainMatch && !has(certificate.notValidAfter)
+      output: >-
+        {'rule': 'expires-after-effective', 'severity': variables.severity, 'result': 'unresolved',
+         'message': 'Certificate expiry is unavailable.'}

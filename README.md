@@ -14,7 +14,7 @@ CBOMkit scans source code, directories, and container images for cryptographic a
 - Identify certificates, keys, and OpenSSL settings in local files and container images.
 - Locate credentials such as API tokens and passwords without including their values in the report.
 - Trace relationships between assets, such as a certificate, its public key, and its signature algorithm.
-- Check a saved CBOM against [certificate and key rules](#certificate-and-key-migration) or a local [CEL policy](docs/evaluation.md) and use the result in CI.
+- Apply a local [CEL policy](docs/evaluation.md) to a saved CBOM, including [certificate and key migration checks](#certificate-and-key-migration).
 
 ## Installation
 
@@ -147,43 +147,64 @@ Evaluation runs locally, reads the report without changing it and needs no acces
 
 ### Certificate and key migration
 
-Use `rules` to enable built-in checks. Try this complete [example policy](policies/migration.yaml) on a [P-384 root, P-256 intermediate and P-384 leaf](examples/migration.cdx.json):
+#### P-256 CA migration
 
-```yaml
-name: certificate-migration@1
-rules:
-  - {rule: ca-key, curve: P-256, effective: 2030-01-01}
-  - {rule: chain-ca-key, curve: P-256, effective: 2030-01-01}
-  - {rule: signing-key, algorithm: Ed25519, path: "tokens/**/*.pem"}
-  - {rule: key, algorithm: RSA, minBits: 3072}
-  - {rule: client-auth-public}
-  - {rule: validity, maxDays: 398, issuedAfter: 2029-01-01}
-  - {rule: expires-after-effective, source: chain-ca-key}
-```
+The [P-256 CA migration policy](policies/p256-ca-migration.yaml) finds P-256 CA keys and the certificates that depend on them. Try it on a [P-384 root, P-256 intermediate and P-384 leaf](examples/migration.cdx.json):
 
 ```sh
-cbomkit eval examples/migration.cdx.json --policy policies/migration.yaml --as-of 2029-12-31
+cbomkit eval examples/migration.cdx.json --policy policies/p256-ca-migration.yaml --as-of 2029-12-31
 ```
 
 The intermediate triggers `ca-key`. The leaf triggers `chain-ca-key` and `expires-after-effective`. All three are warnings (exit 0). Change `--as-of` to `2030-01-01` to see violations (exit 3). The dates are examples. The CLI takes deadlines from the policy and defaults `--as-of` to today in UTC.
 
-Each rule accepts an optional unique `id` (defaults to the rule name). Set one when repeating a rule. `effective` is optional: a match is a violation immediately when omitted. For the four key checks, set at least one of `algorithm` (name or family), `curve` (e.g. `P-256` or `secp256r1`) and `minBits` (report sizes strictly below this value). All supplied filters must match.
+For a smaller policy, save this as `chain.yaml` and use `--policy chain.yaml` on the same report. `chain` contains the issuers in order, starting with the immediate issuer. The policy sets the severity using `asOf`.
 
-| Rule | What it reports and additional parameters |
+```yaml
+name: check-issuers@1
+rule:
+  variables:
+    - name: matchesCA
+      expression: chain.exists(i, i.ca && i.?curve.orValue('') == 'secp256r1')
+  match:
+    - condition: variables.matchesCA
+      output: >-
+        {'rule': 'chain-ca-key', 'message': 'A CA in the chain uses P-256.',
+         'severity': asOf < '2030-01-01' ? 'warning' : 'violation'}
+    - condition: >-
+        size(certificate) > 0 && (!chainResolved ||
+          chain.exists(i, !i.caKnown || (i.ca && i.?algorithm.orValue('') == '')))
+      output: >-
+        {'rule': 'chain-ca-key', 'result': 'unresolved', 'message': 'Check the issuer chain.'}
+```
+
+To customize the [complete policy](policies/p256-ca-migration.yaml), edit the expressions in `rule.variables` or change the conditions and outputs in `rule.aggregate`. For example, set `publicOnly` to `expression: "true"` to limit both CA checks to public CAs. Bump the version in `name` (for example, `p256-ca-migration@2`) and rerun `eval` on the saved report.
+
+| Rule ID | What the example policy checks |
 | --- | --- |
-| `ca-key` | CA certificate with a matching subject key. Optional `publicOnly: true` and `issuedAfter: YYYY-MM-DD` (strictly later UTC date). |
-| `chain-ca-key` | Certificate with a matching CA among its issuers, including the root. `publicOnly: true` checks public CAs only. |
-| `signing-key` | Key identified by an issuer link, `keyCertSign`, `codeSigning`, `tokenSigning` or signing context. Optional `path` glob identifies additional signing keys by location. |
-| `key` | Any matching key, including standalone keys. |
-| `client-auth-public` | Certificate with `clientAuth` in extended key usage and a public CA in its chain. |
-| `validity` | Certificate valid longer than `maxDays` × 24 hours. Optional `issuedAfter` as above. |
-| `expires-after-effective` | Certificate reported by `source` (a dated certificate rule ID) that expires after midnight UTC on that deadline. Inherits the source deadline. |
+| `ca-key` | CA certificate whose own key uses `caCurve` (`secp256r1`, also called P-256). Set `caIssuedAfter` to a date to limit it to CAs issued on later UTC dates. |
+| `chain-ca-key` | Certificate with a CA using `caCurve` anywhere in its chain, including the root. Both CA checks use `effective` for severity. |
+| `expires-after-effective` | Reuses the `chainMatch` condition and checks whether the certificate expires after midnight UTC on `effective`. |
 
-Use CycloneDX **1.7** for CA flags, usages and fingerprints. Chain checks follow issuer links in the saved report and use its public CA metadata, including a verified public issuer recorded when the issuer certificate was absent. An incomplete chain that prevents a decision gives `result: unresolved` with the rule’s current severity. See [evaluation inputs](docs/evaluation.md#policy-inputs).
+Use CycloneDX **1.7** for CA flags, usages and fingerprints. Chain checks follow issuer links in the saved report and use its public CA metadata, including a verified public issuer recorded when the issuer certificate was absent. When an incomplete chain or missing key information prevents a decision, the policy reports `result: unresolved` with the rule’s current severity. See [evaluation inputs](docs/evaluation.md#policy-inputs).
+
+#### Certificate and key checks
+
+Run the [other four checks](policies/certificate-and-key-checks.yaml) independently. This example reports the 2048-bit RSA key in `keys/public.der` and exits 3:
+
+```sh
+cbomkit eval examples/assessment.cdx.json --policy policies/certificate-and-key-checks.yaml
+```
+
+| Rule ID | What the example policy checks |
+| --- | --- |
+| `signing-key` | Key using `signingAlgorithm` (Ed25519) identified by an issuer link, key usage, extended key usage, signing context or a `.pem` path under `tokens/`. Edit the CEL path expression for your layout. |
+| `key` | RSA key smaller than `minRsaBits` (3072), including standalone keys. |
+| `client-auth-public` | Certificate with `clientAuth` in extended key usage and a public CA in its chain. |
+| `validity` | Certificate issued after the UTC date `issuedAfter` and valid longer than `maxDays` × 24 hours. |
 
 #### Approved exceptions
 
-Pass `--exceptions exceptions.yaml` with either policy format. Each entry needs a rule ID, a reason, an exclusive expiry date and exactly one of `certificateSha256`, `publicKeySha256` (64 hex digits) or `path` (slash-separated glob). For example:
+Pass `--exceptions exceptions.yaml` with any CEL policy. Each entry needs a rule ID, a reason, an exclusive expiry date and exactly one of `certificateSha256`, `publicKeySha256` (64 hex digits) or `path` (slash-separated glob). For example:
 
 ```yaml
 exceptions:
@@ -206,8 +227,8 @@ The result lists approvals as `accepted`, `expired` or `unmatched`. Only accepte
 `--format json` (default) writes the complete result. `--format sarif` writes SARIF 2.1.0, with one alert per evidence location and its line when known. `--format markdown` groups findings by rule and severity for CI summaries. All formats go to stdout and use the same exit codes.
 
 ```sh
-cbomkit eval examples/migration.cdx.json --policy policies/migration.yaml --format sarif > findings.sarif
-cbomkit eval examples/migration.cdx.json --policy policies/migration.yaml --format markdown > summary.md
+cbomkit eval examples/migration.cdx.json --policy policies/p256-ca-migration.yaml --format sarif > findings.sarif
+cbomkit eval examples/migration.cdx.json --policy policies/p256-ca-migration.yaml --format markdown > summary.md
 ```
 
 ### Output and exit codes

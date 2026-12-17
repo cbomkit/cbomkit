@@ -61,28 +61,19 @@ public record Finding(
             throw new IllegalArgumentException(
                     rule + ".severity must be violation, warning or info");
         }
-        return of(
-                rule,
-                severity,
-                fields.containsKey("result") ? text(fields, "result") : null,
-                text(fields, "message"),
-                component);
-    }
-
-    @Nonnull
-    static Finding of(
-            String rule,
-            String severity,
-            @Nullable String result,
-            String message,
-            CbomContext.Component component) {
         String ref = component.ref();
         if (ref == null || ref.isBlank()) {
             throw new IllegalArgumentException(
                     "Rule '" + rule + "' matched a component without a bom-ref");
         }
         return new Finding(
-                rule, severity, result, message, ref, component.name(), component.occurrences());
+                rule,
+                severity,
+                fields.containsKey("result") ? text(fields, "result") : null,
+                text(fields, "message"),
+                ref,
+                component.name(),
+                component.occurrences());
     }
 
     Finding withOccurrences(List<Map<String, Object>> evidence) {
