@@ -83,7 +83,9 @@ RSA and RSA-PSS signatures give the issuer’s modulus length in octets, even if
 
 The scanner recognizes JKS, JCEKS, and PKCS#12 by content, including extensionless files such as `cacerts`. Each certificate occurrence includes the store type, entry type, and available alias in `additionalContext`. For example, `JKS trustedCertEntry: root` identifies a trusted entry, while `JKS PrivateKeyEntry: server` identifies a certificate in the server key’s chain. `PKCS12 certBag` identifies a certificate-only export without a trust designation. A private key entry gets its own component without the key bytes.
 
-JKS and JCEKS expose their certificates without checking the store’s integrity password. The scanner also reads passwordless and empty-password PKCS#12 stores. For encrypted PKCS#12 certificates, supply the store password through the `CBOMKIT_PKCS12_PASSWORD` environment variable. The scanner tries it for each protected store and omits it from reports and logs. If a store cannot be read, look for a `configuration` named `pkcs12`, `jks`, or `jceks` with `status` set to `unreadable` at the store’s path.
+The scanner reads stores without a password or integrity check. It skips encrypted PKCS#12 contents, warns on standard error with the file path and line when known, and reports the entries it can read. This also applies to contents encrypted with an empty password.
+
+If a store cannot be parsed, look for a `configuration` named `pkcs12`, `jks`, or `jceks` with `status` set to `unreadable` at the store’s path.
 
 ### Encrypted keys
 

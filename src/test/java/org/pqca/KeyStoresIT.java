@@ -24,15 +24,21 @@ import jakarta.annotation.Nonnull;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import org.bouncycastle.asn1.nist.NISTObjectIdentifiers;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.pkcs.PKCS12PfxPduBuilder;
+import org.bouncycastle.pkcs.PKCS12SafeBagBuilder;
+import org.bouncycastle.pkcs.jcajce.JcePKCSPBEOutputEncryptorBuilder;
 import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pqca.fixture.Pkcs7Bundles;
 
+import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -74,35 +80,13 @@ class KeyStoresIT {
                     password.toCharArray(),
                     new X509Certificate[] {leaf, ca});
             try (var output = Files.newOutputStream(root.resolve("store-" + type))) {
-                store.store(output, password.toCharArray());
+                store.store(output, type.equals("PKCS12") ? null : password.toCharArray());
             }
         }
         Files.writeString(root.resolve("ca.pem"), Pkcs7Bundles.pem("CERTIFICATE", ca.getEncoded()));
 
-        JsonNode locked = scan(temp, "dir", root.toString(), "locked.json");
-        assertUnreadable(locked);
-
-        String wrong = UUID.randomUUID().toString();
-        Path legacy = temp.resolve("wrong.json");
-        assertEquals(
-                0,
-                invoke(
-                        temp, Map.of("CBOMKIT_PKCS12_PASSWORD", wrong),
-                        "scan", "dir", root.toString(), "--spec-version", "1.6", "-o", legacy.toString()),
-                () -> log(temp));
-        JsonNode failed = readReport(legacy, Version.VERSION_16);
-        assertReferences(failed);
-        assertUnreadable(failed);
-        assertFalse(failed.toString().contains(wrong));
-        assertFalse(log(temp).contains(wrong));
-
-        Path output = temp.resolve("unlocked.json");
-        assertEquals(
-                0,
-                invoke(temp, "dir", root.toString(), output, Map.of("CBOMKIT_PKCS12_PASSWORD", password)),
-                () -> log(temp));
-        JsonNode report = readReport(output, Version.VERSION_17);
-        assertReferences(report);
+        JsonNode report = scan(temp, "dir", root.toString(), "stores.json");
+        assertFalse(log(temp).contains("skipped encrypted PKCS#12"));
         assertFalse(report.toString().contains("unreadable"));
         String privateBytes = Base64.getEncoder().encodeToString(subject.getPrivate().getEncoded());
         for (String secret : List.of(password, privateBytes)) {
@@ -153,14 +137,46 @@ class KeyStoresIT {
         }
     }
 
-    private static void assertUnreadable(@Nonnull JsonNode report) {
-        var unreadable =
-                byReference(report).values().stream()
-                        .filter(c -> c.path("name").asText().equals("store-PKCS12"))
-                        .findFirst()
-                        .orElseThrow();
-        assertEquals("pkcs12", unreadable.at("/data/0/name").asText());
-        assertEquals("unreadable", unreadable.at("/data/0/contents/properties/0/value").asText());
+    @Test
+    void encryptedContentsWarnAtTheirSourceAndLeaveReadableCertificatesVisible() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("encrypted"));
+        var hidden = Pkcs7Bundles.certificate("hidden");
+        var visible = Pkcs7Bundles.certificate("visible");
+        var encryptor =
+                new JcePKCSPBEOutputEncryptorBuilder(NISTObjectIdentifiers.id_aes256_CBC)
+                        .setProvider(new BouncyCastleProvider())
+                        .build(UUID.randomUUID().toString().toCharArray());
+        var mixed =
+                new PKCS12PfxPduBuilder()
+                        .addEncryptedData(encryptor, new PKCS12SafeBagBuilder(hidden).build())
+                        .addData(new PKCS12SafeBagBuilder(visible).build())
+                        .build(null, null);
+        Files.write(root.resolve("mixed.p12"), mixed.getEncoded());
+
+        // Even an empty password encrypts the certificates in a JDK PKCS#12 store.
+        var store = KeyStore.getInstance("PKCS12");
+        store.load(null, null);
+        store.setCertificateEntry("hidden", new JcaX509CertificateConverter().getCertificate(hidden));
+        var bytes = new ByteArrayOutputStream();
+        store.store(bytes, new char[0]);
+        String encoded = Base64.getEncoder().encodeToString(bytes.toByteArray());
+        Files.writeString(root.resolve("secret.yaml"), "kind: Secret\ndata:\n  store: " + encoded);
+
+        Path output = temp.resolve("report.json");
+        assertEquals(
+                0,
+                invoke(temp, Map.of(), "scan", "dir", root.toString(),
+                        "--spec-version", "1.6", "-o", output.toString()),
+                () -> log(temp));
+        var report = readReport(output, Version.VERSION_16);
+        assertReferences(report);
+        assertEquals(List.of("CN=visible"), report.findValuesAsText("subjectName"));
+        assertFalse(report.toString().contains("unreadable"));
+        assertFalse(report.toString().contains("credential@"));
+        String diagnostics = log(temp);
+        assertTrue(diagnostics.contains("mixed.p12: skipped encrypted PKCS#12"), diagnostics);
+        assertTrue(diagnostics.contains("secret.yaml:3: skipped encrypted PKCS#12"), diagnostics);
+        assertFalse(diagnostics.contains(encoded));
     }
 
     @Test

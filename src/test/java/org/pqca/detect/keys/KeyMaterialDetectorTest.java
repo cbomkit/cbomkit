@@ -32,7 +32,6 @@ import com.ibm.mapper.model.PublicKeyEncryption;
 import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.DERBMPString;
 import org.bouncycastle.asn1.DERSequence;
-import org.bouncycastle.asn1.nist.NISTObjectIdentifiers;
 import org.bouncycastle.asn1.oiw.OIWObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
@@ -50,7 +49,6 @@ import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyPair;
 import org.bouncycastle.pkcs.PKCS12PfxPduBuilder;
 import org.bouncycastle.pkcs.PKCS12SafeBag;
 import org.bouncycastle.pkcs.PKCS12SafeBagBuilder;
-import org.bouncycastle.pkcs.jcajce.JcePKCSPBEOutputEncryptorBuilder;
 import org.bouncycastle.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.pqca.detect.Findings;
@@ -555,16 +553,7 @@ class KeyMaterialDetectorTest {
                         .addBagAttribute(PKCS12SafeBag.friendlyNameAttribute, new DERBMPString("issuer"))
                         .build();
         // A certificate-only export has neither a Java trust attribute nor a key entry.
-        // Generate the empty-password PBKDF2 safe using the equivalent zero-padded HMAC key.
-        var encryptor =
-                new JcePKCSPBEOutputEncryptorBuilder(NISTObjectIdentifiers.id_aes256_CBC)
-                        .setProvider(new BouncyCastleProvider())
-                        .build(new char[1]);
-        var pfx =
-                new PKCS12PfxPduBuilder()
-                        .addData(anonymous)
-                        .addEncryptedData(encryptor, named)
-                        .build(null, null);
+        var pfx = new PKCS12PfxPduBuilder().addData(anonymous).addData(named).build(null, null);
         Findings findings = detect(FileContent.ofBytes("bundle", pfx.getEncoded()));
         assertTrue(findings.claimed(1));
         assertEquals(2, findings.nodes().size());

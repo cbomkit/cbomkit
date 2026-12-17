@@ -26,9 +26,10 @@ import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.bouncycastle.pkcs.PKCSException;
 import org.pqca.detect.Findings;
-import org.pqca.detect.keys.Pkcs12Stores.CertificateBag;
+import org.pqca.detect.keys.Pkcs12Contents.CertificateBag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -50,6 +51,7 @@ import java.util.Set;
  * its certificate chain. Each finding keeps the alias and entry type as evidence.
  */
 final class KeyStores {
+    @Nonnull private static final Logger LOG = LoggerFactory.getLogger(KeyStores.class);
     @Nonnull private static final Set<String> FORMATS = Set.of("JKS", "JCEKS", "PKCS12");
     @Nonnull private static final List<Provider.Service> STORE_SERVICES = keyStoreServices();
 
@@ -64,27 +66,36 @@ final class KeyStores {
         }
 
         try {
-            List<CertificateBag> standaloneCertificates = loadStore(store, bytes);
+            // A null password skips integrity checks and leaves encrypted PKCS#12 contents locked.
+            store.load(new ByteArrayInputStream(bytes), null);
             reportEntries(store, source, findings);
-            for (CertificateBag bag : standaloneCertificates) {
-                reportStandaloneCertificate(bag, source, findings);
+            if (store.getType().equals("PKCS12")) {
+                reportPkcs12Contents(new Pkcs12Contents(bytes), store.size(), source, findings);
             }
-        } catch (GeneralSecurityException | IOException | PKCSException | RuntimeException unreadable) {
+        } catch (GeneralSecurityException | IOException | RuntimeException unreadable) {
             findings.add(unreadableStore(store, source));
         }
         return true;
     }
 
-    /** Load the Java entries and return any PKCS#12 certificates Java did not expose as entries. */
-    @Nonnull
-    private static List<CertificateBag> loadStore(@Nonnull KeyStore store, @Nonnull byte[] bytes)
-            throws GeneralSecurityException, IOException, PKCSException {
-        if (store.getType().equals("PKCS12")) {
-            return Pkcs12Stores.load(store, bytes);
+    private static void reportPkcs12Contents(
+            @Nonnull Pkcs12Contents contents,
+            int entryCount,
+            @Nonnull DetectionLocation source,
+            @Nonnull Findings findings)
+            throws IOException {
+        if (contents.hasEncryptedData()) {
+            String location = source.filePath();
+            if (source.lineNumber() != null) {
+                location += ":" + source.lineNumber();
+            }
+            LOG.warn("{}: skipped encrypted PKCS#12 contents. Some certificates may be missing.", location);
         }
-        // JKS and JCEKS expose certificates without checking the integrity password.
-        store.load(new ByteArrayInputStream(bytes), null);
-        return List.of();
+        if (entryCount == 0) {
+            for (CertificateBag bag : contents.certificates()) {
+                reportStandaloneCertificate(bag, source, findings);
+            }
+        }
     }
 
     private static void reportEntries(
