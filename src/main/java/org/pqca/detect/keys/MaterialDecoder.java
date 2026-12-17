@@ -54,19 +54,22 @@ import org.pqca.detect.keys.DecodedMaterial.Pkcs8Scheme;
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Decodes keys and certificates with Bouncy Castle. Private key bytes stay in the decoder. */
+/** Decodes keys and certificates. Private key bytes stay in the decoder. */
 final class MaterialDecoder {
     private MaterialDecoder() {}
 
     /**
      * @return the decoded objects, or nothing for a recognizable object of an unsupported type
-     * @throws IOException or a runtime exception for a truncated or malformed encoding
+     * @throws IOException for a truncated or malformed encoding
+     * @throws GeneralSecurityException if the SSH parser cannot construct a key
      */
     @Nonnull
-    static List<DecodedMaterial> decode(@Nonnull EncodedObject object) throws IOException {
+    static List<DecodedMaterial> decode(@Nonnull EncodedObject object)
+            throws IOException, GeneralSecurityException {
         return switch (object.encoding()) {
             case PEM -> pem(object.label(), new String(object.body(), StandardCharsets.UTF_8));
             case DER -> der(object.body());
@@ -79,7 +82,7 @@ final class MaterialDecoder {
     private static List<DecodedMaterial> pem(@Nonnull String label, @Nonnull String block)
             throws IOException {
         try (PEMParser parser = new PEMParser(new StringReader(block))) {
-            // Bouncy Castle uses a separate decoder for the OpenSSH private-key container.
+            // PEMParser does not handle the OpenSSH private-key container.
             if (label.equals("OPENSSH PRIVATE KEY")) {
                 @Nullable PemObject object = parser.readPemObject();
                 return object == null

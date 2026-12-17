@@ -20,6 +20,7 @@
         <spotless-plugin.version>3.10.0</spotless-plugin.version>
         <sonar-cryptography.version>2.0.0</sonar-cryptography.version>
         <bouncycastle.version>1.87</bouncycastle.version>
+        <sshd.version>2.21.0</sshd.version>
         <!-- Betterleaks' default rules, run by detect/credentials -->
         <betterleaks.version>2.0.2</betterleaks.version>
         <betterleaks.baseUrl>https://raw.githubusercontent.com/betterleaks/betterleaks/v${betterleaks.version}</betterleaks.baseUrl>
@@ -101,6 +102,18 @@
             <artifactId>bcpg-jdk18on</artifactId>
             <version>${bouncycastle.version}</version>
         </dependency>
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-common</artifactId>
+            <version>${sshd.version}</version>
+            <exclusions>
+                <!-- The key parsers use SLF4J directly. -->
+                <exclusion>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>jcl-over-slf4j</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <!-- Betterleaks' regexes are RE2; RE2J matches them as Go does, in linear time. -->
         <dependency>
             <groupId>com.google.re2j</groupId>
@@ -128,6 +141,13 @@
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <version>5.13.4</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- OpenSshCertificateBuilder signs generated test fixtures. -->
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-core</artifactId>
+            <version>${sshd.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

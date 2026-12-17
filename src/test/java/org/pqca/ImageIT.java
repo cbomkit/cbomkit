@@ -140,9 +140,8 @@ class ImageIT {
 
     @Test
     void wrappedPublicKeysKeepTheirValuesAndLocationsInDirectoryAndImage() throws Exception {
-        var generator = KeyPairGenerator.getInstance("Ed25519");
-        var ed = generator.generateKeyPair();
-        var ca = generator.generateKeyPair();
+        var ed = OpenSshKeys.ed25519();
+        var ca = OpenSshKeys.ed25519();
         var rsa = KeyPairGenerator.getInstance("RSA");
         rsa.initialize(2048);
         PublicKey rsaKey = rsa.generateKeyPair().getPublic();

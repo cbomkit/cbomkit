@@ -39,8 +39,8 @@ final class EncodedObjects {
                             + "|(?:NEW )?CERTIFICATE REQUEST"
                             + "|PGP (?:PRIVATE|PUBLIC) KEY BLOCK)-----[ \\t]*");
 
-    // Options are one comma-separated field. Spaces, commas and escaped quotes inside a
-    // quoted value don't start the key, even when a command contains another key.
+    // MINA's AuthorizedKeyEntry accepts arbitrary prefixes and mishandles escaped quotes.
+    // Match one options field so a command containing another key cannot supply the key.
     @Nonnull
     private static final String SSH_OPTION =
             "(?i:restrict|cert-authority|no-touch-required|verify-required"
@@ -151,7 +151,7 @@ final class EncodedObjects {
                 index + 1);
     }
 
-    /** RFC 4716 headers end at the first non-continuation line without a header tag. */
+    /** Locate the RFC 4716 blob without retaining headers, including empty and continued values. */
     @Nullable
     private static EncodedObject ssh2Block(
             @Nonnull FileContent file, @Nonnull List<String> lines, int start) {

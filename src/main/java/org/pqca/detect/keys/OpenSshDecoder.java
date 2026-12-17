@@ -20,6 +20,11 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import org.apache.sshd.common.SshException;
+import org.apache.sshd.common.config.keys.OpenSshCertificate;
+import org.apache.sshd.common.config.keys.loader.openssh.OpenSSHKeyPairResourceParser;
+import org.apache.sshd.common.util.buffer.ByteArrayBuffer;
+import org.apache.sshd.common.util.buffer.keys.OpenSSHCertPublicKeyParser;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.crypto.util.OpenSSHPublicKeyUtil;
 import org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory;
@@ -28,8 +33,9 @@ import org.pqca.detect.keys.DecodedMaterial.OpenSshCipher;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshPrivateKey;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.PublicKey;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -38,76 +44,54 @@ import java.util.List;
 final class OpenSshDecoder {
     @Nonnull
     private static final byte[] OPENSSH_MAGIC =
-            "openssh-key-v1\0".getBytes(StandardCharsets.US_ASCII);
-    @Nonnull private static final String CERT_SUFFIX = "-cert-v01@openssh.com";
+            (OpenSSHKeyPairResourceParser.AUTH_MAGIC + '\0').getBytes(StandardCharsets.US_ASCII);
 
     private OpenSshDecoder() {}
 
     @Nonnull
-    static List<DecodedMaterial> publicKeys(@Nonnull EncodedObject object) throws IOException {
+    static List<DecodedMaterial> publicKeys(@Nonnull EncodedObject object)
+            throws IOException, GeneralSecurityException {
         byte[] blob = Base64.getDecoder().decode(object.body());
-        ByteBuffer buffer = ByteBuffer.wrap(blob);
-        String type = new String(sshString(buffer), StandardCharsets.US_ASCII);
+        var buffer = new PublicKeyBuffer(blob);
+        String type = buffer.getString();
         // RFC 4716 carries the type only inside the blob. An OpenSSH line must agree with it.
         if (!object.label().isEmpty() && !object.label().equals(type)) {
             return List.of();
         }
-        if (!type.endsWith(CERT_SUFFIX)) {
+        var parser = OpenSSHCertPublicKeyParser.INSTANCE;
+        if (!parser.isKeyTypeSupported(type)) {
             return List.of(new DecodedPublicKey(sshPublicKey(blob)));
         }
 
-        // OpenSSH PROTOCOL.certkeys: the subject follows the nonce; the signing key is a
-        // complete SSH blob near the end. Neither the key ID nor the options are evidence.
-        skipString(buffer); // nonce
-        String keyType = type.substring(0, type.length() - CERT_SUFFIX.length());
-        byte[] subject = certifiedKey(keyType, buffer);
-        buffer.getLong(); // serial
-        int kind = buffer.getInt();
-        if (kind != 1 && kind != 2) { // user or host
-            return List.of();
-        }
-        skipString(buffer); // key ID
-        skipString(buffer); // valid principals
-        buffer.getLong(); // valid after
-        buffer.getLong(); // valid before
-        skipString(buffer); // critical options
-        skipString(buffer); // extensions
-        skipString(buffer); // reserved
-        byte[] ca = sshString(buffer);
-        int signatureLength = stringLength(buffer);
-        if (signatureLength == 0 || signatureLength != buffer.remaining()) {
+        OpenSshCertificate certificate = parser.getRawPublicKey(type, buffer);
+        if (certificate.getRawSignature().length == 0) {
             return List.of();
         }
         return List.of(
-                new DecodedPublicKey(sshPublicKey(subject), "OpenSSH certified key"),
-                new DecodedPublicKey(sshPublicKey(ca), "OpenSSH signing CA key"));
+                new DecodedPublicKey(
+                        SubjectPublicKeyInfo.getInstance(certificate.getCertPubKey().getEncoded()),
+                        "OpenSSH certified key"),
+                new DecodedPublicKey(
+                        SubjectPublicKeyInfo.getInstance(certificate.getCaPubKey().getEncoded()),
+                        "OpenSSH signing CA key"));
     }
 
-    /** Restore the ordinary SSH type in front of the subject's length-prefixed key fields. */
-    @Nonnull
-    private static byte[] certifiedKey(@Nonnull String type, @Nonnull ByteBuffer buffer)
-            throws IOException {
-        int fields =
-                switch (type) {
-                    case "ssh-ed25519" -> 1;
-                    case "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
-                            "ecdsa-sha2-nistp521", "sk-ssh-ed25519" -> 2;
-                    case "sk-ecdsa-sha2-nistp256" -> 3;
-                    case "ssh-dss" -> 4;
-                    default -> throw new IOException("Unsupported OpenSSH certificate type");
-                };
-        int start = buffer.position();
-        for (int i = 0; i < fields; i++) {
-            skipString(buffer);
+    /** OpenSSH forbids certificate chains. MINA would recursively parse a certificate as a CA. */
+    private static final class PublicKeyBuffer extends ByteArrayBuffer {
+        private boolean readingSigner;
+
+        PublicKeyBuffer(@Nonnull byte[] blob) {
+            super(blob);
         }
-        int length = buffer.position() - start;
-        String name = type.startsWith("sk-") ? type + "@openssh.com" : type;
-        byte[] prefix = name.getBytes(StandardCharsets.US_ASCII);
-        return ByteBuffer.allocate(Integer.BYTES + prefix.length + length)
-                .putInt(prefix.length)
-                .put(prefix)
-                .put(buffer.slice(start, length))
-                .array();
+
+        @Override
+        public PublicKey getPublicKey() throws SshException {
+            if (readingSigner) {
+                throw new SshException("Nested OpenSSH certificate");
+            }
+            readingSigner = true;
+            return super.getPublicKey();
+        }
     }
 
     @Nonnull
@@ -118,18 +102,19 @@ final class OpenSshDecoder {
             throw new IOException("Not an OpenSSH private key");
         }
 
-        // The cipher and KDF are named in clear before the first public key.
-        ByteBuffer buffer = ByteBuffer.wrap(container).position(OPENSSH_MAGIC.length);
-        String cipher = new String(sshString(buffer), StandardCharsets.US_ASCII);
-        String kdf = new String(sshString(buffer), StandardCharsets.US_ASCII);
-        byte[] options = sshString(buffer);
+        // Read only the clear header. Loading a key pair would require a passphrase.
+        var buffer = new ByteArrayBuffer(container);
+        buffer.rpos(OPENSSH_MAGIC.length);
+        String cipher = buffer.getString();
+        String kdf = buffer.getString();
+        byte[] options = buffer.getBytes();
         @Nullable Long rounds = kdf.equals("bcrypt") ? bcryptRounds(options) : null;
         @Nullable OpenSshCipher protection =
                 cipher.equals("none") ? null : new OpenSshCipher(cipher, kdf, rounds);
         if (buffer.getInt() < 1) {
             throw new IOException("OpenSSH private key container without keys");
         }
-        byte[] publicBlob = sshString(buffer);
+        byte[] publicBlob = buffer.getBytes();
         try {
             return new OpenSshPrivateKey(sshPublicKey(publicBlob), protection);
         } catch (IOException | RuntimeException unsupported) {
@@ -144,33 +129,12 @@ final class OpenSshDecoder {
         if (options.length < 2 * Integer.BYTES) {
             return null;
         }
-        ByteBuffer buffer = ByteBuffer.wrap(options);
-        int saltLength = buffer.getInt();
-        if (saltLength != buffer.remaining() - Integer.BYTES) {
+        var buffer = new ByteArrayBuffer(options);
+        if (buffer.getUInt() != options.length - 2 * Integer.BYTES) {
             // Unreadable options do not invalidate the cipher, KDF name or public key.
             return null;
         }
-        return Integer.toUnsignedLong(buffer.getInt(options.length - Integer.BYTES));
-    }
-
-    private static int stringLength(@Nonnull ByteBuffer buffer) throws IOException {
-        int length = buffer.getInt();
-        if (length < 0 || length > buffer.remaining()) {
-            throw new IOException("Truncated SSH string");
-        }
-        return length;
-    }
-
-    private static void skipString(@Nonnull ByteBuffer buffer) throws IOException {
-        int length = stringLength(buffer);
-        buffer.position(buffer.position() + length);
-    }
-
-    @Nonnull
-    private static byte[] sshString(@Nonnull ByteBuffer buffer) throws IOException {
-        byte[] value = new byte[stringLength(buffer)];
-        buffer.get(value);
-        return value;
+        return buffer.rawUInt(options.length - Integer.BYTES);
     }
 
     @Nonnull

@@ -244,8 +244,28 @@ class KeyMaterialDetectorTest {
     }
 
     @Test
+    void ssh2AcceptsEmptyHeadersButRejectsTrailingBytes() throws Exception {
+        var key = OpenSshKeys.ed25519().getPublic();
+        byte[] blob = OpenSshKeys.publicBlob(key);
+        String block = """
+                ---- BEGIN SSH2 PUBLIC KEY ----
+                Comment:
+                %s
+                ---- END SSH2 PUBLIC KEY ----
+                """;
+        String broken = block.formatted(Base64.getEncoder().encodeToString(Arrays.append(blob, (byte) 0)));
+        String valid = block.formatted(Base64.getEncoder().encodeToString(blob));
+        Findings findings = detect(FileContent.ofText("keys", broken + valid));
+        assertFalse(findings.claimed(1));
+        assertEquals(1, findings.nodes().size());
+        PublicKey found = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        assertEquals(5, found.getDetectionContext().lineNumber());
+        assertArrayEquals(key.getEncoded(), found.getPublicKeyContent().orElseThrow());
+    }
+
+    @Test
     void truncatedSshCertificatesDoNotClaimLinesOrHideLaterSubjectsAndCas() throws Exception {
-        var ca = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var ca = OpenSshKeys.ed25519();
         for (String algorithm : List.of("RSA", "EC")) {
             var subject = KeyPairGenerator.getInstance(algorithm).generateKeyPair().getPublic();
             String certificate = OpenSshKeys.certificate(subject, ca);
