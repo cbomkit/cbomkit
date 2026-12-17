@@ -74,7 +74,7 @@ class CertificatePoliciesTest {
         assertEquals(decisions(warnings), decisions(violations));
         assertTrue(violations.findings().stream().allMatch(Finding::isViolation));
 
-        var rootPolicy = withVariables(MIGRATION, Map.of("caCurve", "'secp384r1'"));
+        var rootPolicy = withVariables(MIGRATION, Map.of("caAlgorithm", "'EC-secp384r1'"));
         assertEquals(List.of("ca", "leaf"), refs(rootPolicy.evaluate(saved()), "chain-ca-key"));
         material("ca-key").put("algorithmRef", "p384");
         material("leaf-key").put("algorithmRef", "p256");
@@ -108,7 +108,7 @@ class CertificatePoliciesTest {
 
     @Test
     void missingAndCyclicIssuerLinksStayUnresolvedEvenWhenNamesMatch() throws Exception {
-        var otherCurve = withVariables(MIGRATION, Map.of("caCurve", "'secp521r1'"));
+        var otherCurve = withVariables(MIGRATION, Map.of("caAlgorithm", "'EC-secp521r1'"));
         bom.putArray("dependencies").addObject().put("ref", "leaf").putArray("dependsOn").add("ca");
         var result = otherCurve.evaluate(saved(), DATE, null);
         assertFalse(result.passed());
@@ -145,13 +145,13 @@ class CertificatePoliciesTest {
         var custom =
                 load(
                         """
-                        name: ec-minimum
+                        name: review-curve
                         rule:
                           match:
-                            - condition: key.?family.orValue('') == 'EC' && key.size < 384
-                              output: "{'rule': 'small-ec', 'message': key.algorithm}"
+                            - condition: key.?curve.orValue('') == 'secp256r1' && !has(key.size)
+                              output: "{'rule': 'review-ec', 'message': key.algorithm}"
                         """);
-        assertEquals(List.of("small-ec:ca-key"), decisions(custom.evaluate(saved())));
+        assertEquals(List.of("review-ec:ca-key"), decisions(custom.evaluate(saved())));
     }
 
     @Test
@@ -283,6 +283,15 @@ class CertificatePoliciesTest {
         assertTrue(withVariables(CHECKS, Map.of("minRsaBits", "2048")).evaluate(report).passed());
         assertTrue(checks.evaluate(EXAMPLE).findings().isEmpty());
         assertTrue(migration.evaluate(report).findings().isEmpty());
+    }
+
+    @Test
+    void rsaNameDoesNotSupplyAMissingSize() throws Exception {
+        bom = (ObjectNode) JSON.readTree(Path.of("examples/assessment.cdx.json").toFile());
+        material("key").remove("size");
+        var result = checks.evaluate(saved());
+        assertEquals(List.of("key:key"), decisions(result));
+        assertEquals("unresolved", result.findings().getFirst().result());
     }
 
     @Test

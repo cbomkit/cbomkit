@@ -5,7 +5,7 @@
 
 Run `cbomkit eval report.json --policy policy.yaml` for each policy revision. Keep the report, policy, evaluation date, exceptions and result together to reproduce a decision. A `bom-ref` identifies a component within that report and can change on a rescan.
 
-Start with [P-256 CA migration](../policies/p256-ca-migration.yaml), [certificate and key checks](../policies/certificate-and-key-checks.yaml) or your own CEL expressions. Every policy supports [exceptions](../README.md#approved-exceptions) and the same [output formats](../README.md#evaluation-formats).
+Start with [P-256 CA migration](../policies/p256-ca-migration.yaml), [certificate and key checks](../policies/certificate-and-key-checks.yaml) or your own CEL expressions. Every policy supports [exceptions](../README.md#approved-exceptions).
 
 ## Writing a rule
 
@@ -59,12 +59,14 @@ Define reusable expressions in `rule.variables` and reference them as `variables
 | `byRef` | Map from `bom-ref` to component. Check `ref in byRef` before following a link that might be unresolved. |
 | `dependsOn` | List of the current component’s direct `dependencies[].dependsOn` references, empty if absent. |
 | `asOf` | Evaluation date as a `YYYY-MM-DD` string, set by `--as-of` or today in UTC. |
-| `key` | For a key component, `algorithm` (full name), `family`, `curve`, `size` in bits, `certificates` (certificates using this subject key) and `issuesCertificates` (an issuer link uses this key). Empty map for other assets. |
-| `certificate` | For a certificate, `name`, `ca`, `caKnown` (false for 1.6), `public`, `keyUsage` and `extendedKeyUsage` lists, optional `notValidBefore` and `notValidAfter` timestamp strings, and the subject key’s `algorithm`, `family`, `curve` and `size` when available. Empty map for other assets. |
+| `key` | For a key component, its reported key details, `certificates` (certificates using this subject key) and `issuesCertificates` (an issuer link uses this key). Empty map for other assets. |
+| `certificate` | For a certificate, `name`, `ca`, `caKnown` (false for 1.6), `public`, `keyUsage` and `extendedKeyUsage` lists, optional `notValidBefore` and `notValidAfter` timestamp strings, and its subject key’s details. Empty map for other assets. |
 | `chain` | Issuers in order of increasing distance from this certificate, including the root. Scanned issuers have the same fields as `certificate`. A public issuer supplied by the snapshot has the name, CA flags, public status and available key details. Empty for other assets. |
 | `chainResolved` | Whether the certificate reaches a self-issued certificate, trust anchor or known public CA. False for other assets. |
 
-For example, `chain.exists(i, i.ca && i.?curve.orValue('') == 'secp256r1')` checks for a P-256 issuer. Check `chainResolved` when a missing issuer could change the decision. For a resolved key, unknown text fields are empty strings and unknown sizes are zero. When the subject key is missing, use optional field access as above. Use `timestamp(certificate.notValidAfter)` to compare instants including their UTC offsets.
+Key details come from the saved CBOM. `algorithm` is the linked algorithm component’s name, and `size` is the key material’s reported bit length. The fields of `algorithmProperties` are available directly, including `algorithmFamily`, `curve`, `ellipticCurve` and `parameterSetIdentifier` when present. For example, a report can supply `algorithm: EC-secp256r1`, `curve: secp256r1` and `ellipticCurve: nist/P-256`. The evaluator preserves these values and leaves missing fields absent.
+
+Use `chain.exists(i, i.ca && i.?algorithm.orValue('') == 'EC-secp256r1')` to check for a P-256 issuer by name. Check `chainResolved` when a missing issuer could change the decision. Use `timestamp(certificate.notValidAfter)` to compare instants including their UTC offsets.
 
 Issuer links come from certificate dependencies or `issuer` relationships in `relatedCryptographicAssets`. The evaluator visits each cross-signed issuer once and excludes the starting certificate, even in a cycle. It uses the report’s `cbomkit:rootPrograms` and `cbomkit:intermediatePrograms` for public status. A verified missing issuer can appear through `cbomkit:publicIssuerPrograms` and `cbomkit:publicIssuerKeyAlgorithm` on its child. Evaluation never fetches a certificate or consults the current trust store.
 
@@ -74,7 +76,7 @@ CEL sees JSON objects as maps, arrays as lists and integers as signed 64-bit val
 
 ## Reading the result
 
-By default `eval` writes one JSON result to stdout. It includes the policy name, optional version, `passed`, and `findings` (empty if no rule matched). The result includes `asOf` when the compiled policy uses it or you supply `--as-of` or `--exceptions`. A finding contains the rule ID, severity, optional result, message, component name, `bom-ref` and the component’s remaining `evidence.occurrences` as `occurrences`. A binary location may omit `line`. No evidence gives `[]`. The optional `exceptions` list records approvals and their matches. SARIF includes the audit under `runs[0].properties`.
+`eval` writes one JSON result to stdout. It includes the policy name, optional version, `passed`, and `findings` (empty if no rule matched). The result includes `asOf` when the compiled policy uses it or you supply `--as-of` or `--exceptions`. A finding contains the rule ID, severity, optional result, message, component name, `bom-ref` and the component’s remaining `evidence.occurrences` as `occurrences`. A binary location may omit `line`. No evidence gives `[]`. The optional `exceptions` list records approvals and their matches.
 
 Exit `0` means `passed: true`; exit `3` means `passed: false`. Invalid arguments exit `2`. Invalid policy files, malformed or schema-invalid CycloneDX 1.6/1.7 JSON, duplicate component references, matches without a `bom-ref`, and CEL errors exit `1`. The CLI compiles the policy before visiting components and checks the fields of each returned finding at runtime. A failed evaluation writes a diagnostic to stderr without publishing partial findings.
 

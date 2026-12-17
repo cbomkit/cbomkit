@@ -88,14 +88,13 @@ class PolicyExceptionsTest {
         assertFalse(expired.passed());
         assertEquals("expired", expired.exceptions().getFirst().status());
         assertEquals(List.of("ca-key"), expired.findings().stream().map(Finding::rule).toList());
-        assertTrue(EvaluationFormat.markdown.render(expired).contains("**expired**"));
-        var sarif = JSON.readTree(EvaluationFormat.sarif.render(expired));
-        assertEquals("expired", sarif.at("/runs/0/properties/exceptions/0/status").asText());
-        assertEquals(1, sarif.at("/runs/0/results").size());
+        var json = JSON.valueToTree(expired);
+        assertEquals("expired", json.at("/exceptions/0/status").asText());
+        assertEquals(1, json.required("findings").size());
     }
 
     @Test
-    void pathApprovalOnACelFindingLeavesOtherOccurrencesInAllFormats() throws Exception {
+    void pathApprovalOnACelFindingLeavesOtherOccurrences() throws Exception {
         var policy = PolicyLoader.load(Path.of("policies/no-md5.yaml"));
         var report = (ObjectNode) JSON.readTree(Path.of("examples/assessment.cdx.json").toFile());
         var evidence = (ObjectNode) report.at("/components/0/evidence");
@@ -115,20 +114,11 @@ class PolicyExceptionsTest {
         assertEquals("src/Hash.java", accepted.getFirst().get("location"));
         assertEquals(2, result.findings().getFirst().occurrences().size());
 
-        var sarif = JSON.readTree(EvaluationFormat.sarif.render(result));
-        assertEquals("2.1.0", sarif.get("version").asText());
-        var alerts = sarif.at("/runs/0/results");
-        assertEquals(2, alerts.size());
-        assertEquals("md5", alerts.at("/0/ruleId").asText());
-        assertEquals("error", alerts.at("/0/level").asText());
-        var location = alerts.at("/0/locations/0/physicalLocation");
-        assertEquals("other/a%20%231.java", location.at("/artifactLocation/uri").asText());
-        assertEquals(42, location.at("/region/startLine").asInt());
-        assertTrue(alerts.at("/1/locations/0/physicalLocation/region").isMissingNode());
-        var markdown = EvaluationFormat.markdown.render(result);
-        assertTrue(markdown.contains("### md5 — violation"));
-        assertTrue(markdown.contains("other/a #1.java:42"));
-        assertFalse(markdown.contains("src/Hash.java"));
+        var remaining = JSON.valueToTree(result).at("/findings/0/occurrences");
+        assertEquals("other/a #1.java", remaining.at("/0/location").asText());
+        assertEquals(42, remaining.at("/0/line").asInt());
+        assertEquals("binary", remaining.at("/1/location").asText());
+        assertFalse(remaining.get(1).has("line"));
     }
 
     @ParameterizedTest
@@ -136,6 +126,8 @@ class PolicyExceptionsTest {
             strings = {
                 "bom-ref: ca",
                 "path: '[oops'",
+                "path: '*.pem', unexpected: true",
+                "path: '*.pem', path: '**'",
                 "certificateSha256: abc",
                 "publicKeySha256: 123",
                 "path: '*', certificateSha256: abc"

@@ -23,6 +23,8 @@ import jakarta.annotation.Nullable;
 import dev.cel.runtime.CelEvaluationException;
 import dev.cel.runtime.CelRuntime.Program;
 
+import org.pqca.eval.cbom.CbomContext;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -61,7 +63,7 @@ public final class PolicyEvaluator {
                 var result = program.eval(context.bindings(component, asOf));
                 for (var output : outputs(result)) {
                     var finding = Finding.from(output, component);
-                    approvals.apply(finding, component, context.crypto).ifPresent(findings::add);
+                    approvals.apply(finding, component).ifPresent(findings::add);
                 }
             } catch (CelEvaluationException | IllegalArgumentException error) {
                 throw new IOException(

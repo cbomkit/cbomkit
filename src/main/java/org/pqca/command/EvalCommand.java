@@ -17,7 +17,8 @@
  */
 package org.pqca.command;
 
-import org.pqca.eval.EvaluationFormat;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import org.pqca.eval.PolicyLoader;
 
 import picocli.CommandLine;
@@ -34,7 +35,7 @@ import java.util.concurrent.Callable;
 
 @Command(
         name = "eval",
-        description = "Evaluate a saved CycloneDX 1.6 or 1.7 JSON CBOM and print findings.",
+        description = "Evaluate a saved CycloneDX 1.6 or 1.7 JSON CBOM and print JSON findings.",
         footer =
                 "Exit codes: 0 pass, 1 evaluation error, 2 invalid arguments, 3 policy violations.")
 public final class EvalCommand implements Callable<Integer> {
@@ -64,19 +65,12 @@ public final class EvalCommand implements Callable<Integer> {
             description = "Read approved exceptions from YAML.")
     private Path exceptions;
 
-    @Option(
-            names = "--format",
-            paramLabel = "FORMAT",
-            defaultValue = "json",
-            description = "Output: ${COMPLETION-CANDIDATES} (default: ${DEFAULT-VALUE}).")
-    private EvaluationFormat format;
-
     @Override
     public Integer call() throws IOException {
         var result = PolicyLoader.load(policy).evaluate(report, asOf, exceptions);
         // Publish only a complete evaluation, even if a later rule fails.
         var out = spec.commandLine().getOut();
-        out.println(format.render(result));
+        out.println(new ObjectMapper().writeValueAsString(result));
         if (out.checkError()) {
             throw new IOException("Could not write evaluation result");
         }

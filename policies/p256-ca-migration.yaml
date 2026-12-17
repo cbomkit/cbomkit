@@ -6,8 +6,9 @@
 name: p256-ca-migration@1
 rule:
   variables:
-    - name: caCurve
-      expression: "'secp256r1'"
+    # Both linked keys and verified public issuers carry the registry name.
+    - name: caAlgorithm
+      expression: "'EC-secp256r1'"
     - name: publicOnly
       expression: "false"
     - name: caIssuedAfter
@@ -31,21 +32,21 @@ rule:
         chain.filter(i, (i.ca || !i.caKnown) && (!variables.publicOnly || i['public']))
     - name: matchingIssuers
       expression: >-
-        variables.issuers.filter(i, i.ca && i.?curve.orValue('') == variables.caCurve)
+        variables.issuers.filter(i, i.ca && i.?algorithm.orValue('') == variables.caAlgorithm)
     - name: chainMatch
       expression: size(variables.matchingIssuers) > 0
 
   aggregate:
     - condition: >-
         variables.caInScope && !variables.missingIssueDate
-        && certificate.ca && certificate.?curve.orValue('') == variables.caCurve
+        && certificate.ca && certificate.?algorithm.orValue('') == variables.caAlgorithm
       output: >-
         {'rule': 'ca-key', 'severity': variables.severity,
          'message': 'CA key uses ' + certificate.algorithm + '. Effective ' + variables.effective + '.'}
     - condition: >-
-        variables.caInScope && (variables.missingIssueDate || certificate.?algorithm.orValue('') == ''
-          || (certificate.family == 'EC' && certificate.curve == '')
-          || (!certificate.caKnown && certificate.curve == variables.caCurve))
+        variables.caInScope && (variables.missingIssueDate
+          || certificate.?algorithm.orValue('') in ['', 'EC']
+          || (!certificate.caKnown && certificate.algorithm == variables.caAlgorithm))
       output: >-
         {'rule': 'ca-key', 'severity': variables.severity, 'result': 'unresolved',
          'message': 'Cannot determine the CA flag, issue date or subject key.'}
@@ -57,9 +58,8 @@ rule:
            + variables.matchingIssuers[0].algorithm + '. Effective ' + variables.effective + '.'}
     - condition: >-
         size(certificate) > 0 && !variables.chainMatch
-        && (!chainResolved || variables.issuers.exists(i, i.?algorithm.orValue('') == ''
-          || (i.family == 'EC' && i.curve == '')
-          || (!i.caKnown && i.curve == variables.caCurve)))
+        && (!chainResolved || variables.issuers.exists(i, i.?algorithm.orValue('') in ['', 'EC']
+          || (!i.caKnown && i.algorithm == variables.caAlgorithm)))
       output: >-
         {'rule': 'chain-ca-key', 'severity': variables.severity, 'result': 'unresolved',
          'message': 'Cannot resolve the issuer chain, CA flags or issuer keys.'}

@@ -104,7 +104,7 @@ class EvalIT {
     }
 
     @Test
-    void migrationDeadlinesApplyToEveryFormat() throws Exception {
+    void migrationDeadlinesAndApprovalsDetermineTheExitCode() throws Exception {
         String example = Path.of("examples/migration.cdx.json").toAbsolutePath().toString();
         String policy = Path.of("policies/p256-ca-migration.yaml").toAbsolutePath().toString();
         assertEquals(
@@ -117,14 +117,12 @@ class EvalIT {
                         "--policy",
                         policy,
                         "--as-of",
-                        "2029-12-31",
-                        "--format",
-                        "sarif"),
+                        "2029-12-31"),
                 () -> log(temp));
-        var alerts = JSON.readTree(log(temp)).at("/runs/0/results");
-        assertEquals(3, alerts.size());
-        assertEquals("warning", alerts.at("/0/level").asText());
-        assertEquals(12, alerts.at("/1/locations/0/physicalLocation/region/startLine").asInt());
+        var warnings = JSON.readTree(log(temp)).required("findings");
+        assertEquals(3, warnings.size());
+        assertEquals("warning", warnings.at("/0/severity").asText());
+        assertEquals(12, warnings.at("/1/occurrences/0/line").asInt());
 
         assertEquals(
                 3,
@@ -136,12 +134,12 @@ class EvalIT {
                         "--policy",
                         policy,
                         "--as-of",
-                        "2030-01-01",
-                        "--format",
-                        "markdown"),
+                        "2030-01-01"),
                 () -> log(temp));
-        assertTrue(log(temp).contains("### chain-ca-key — violation"));
-        assertTrue(log(temp).contains("certs/service.pem:12"));
+        var violations = JSON.readTree(log(temp)).required("findings");
+        assertEquals(warnings.findValuesAsText("rule"), violations.findValuesAsText("rule"));
+        assertEquals("violation", violations.at("/1/severity").asText());
+        assertEquals("certs/service.pem", violations.at("/1/occurrences/0/location").asText());
         var exceptions =
                 Files.writeString(
                         temp.resolve("exceptions.yaml"),

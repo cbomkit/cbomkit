@@ -32,7 +32,7 @@ Run `cbomkit scan --help` to check the installation. To upgrade, use the install
 
 ```text
 cbomkit scan <code|dir|image> <target> -o <file> [options]
-cbomkit eval <report.json> --policy <file.yaml> [--as-of DATE] [--exceptions FILE] [--format FORMAT]
+cbomkit eval <report.json> --policy <file.yaml> [--as-of DATE] [--exceptions FILE]
 ```
 
 **Try it** from the repository root with the [sample project](src/test/fixtures/checkout):
@@ -164,7 +164,7 @@ name: check-issuers@1
 rule:
   variables:
     - name: matchesCA
-      expression: chain.exists(i, i.ca && i.?curve.orValue('') == 'secp256r1')
+      expression: chain.exists(i, i.ca && i.?algorithm.orValue('') == 'EC-secp256r1')
   match:
     - condition: variables.matchesCA
       output: >-
@@ -172,7 +172,7 @@ rule:
          'severity': asOf < '2030-01-01' ? 'warning' : 'violation'}
     - condition: >-
         size(certificate) > 0 && (!chainResolved ||
-          chain.exists(i, !i.caKnown || (i.ca && i.?algorithm.orValue('') == '')))
+          chain.exists(i, !i.caKnown || (i.ca && i.?algorithm.orValue('') in ['', 'EC'])))
       output: >-
         {'rule': 'chain-ca-key', 'result': 'unresolved', 'message': 'Check the issuer chain.'}
 ```
@@ -181,8 +181,8 @@ To customize the [complete policy](policies/p256-ca-migration.yaml), edit the ex
 
 | Rule ID | What the example policy checks |
 | --- | --- |
-| `ca-key` | CA certificate whose own key uses `caCurve` (`secp256r1`, also called P-256). Set `caIssuedAfter` to a date to limit it to CAs issued on later UTC dates. |
-| `chain-ca-key` | Certificate with a CA using `caCurve` anywhere in its chain, including the root. Both CA checks use `effective` for severity. |
+| `ca-key` | CA certificate whose own key matches `caAlgorithm` (`EC-secp256r1`, the CBOM name for P-256). Set `caIssuedAfter` to a date to limit it to CAs issued on later UTC dates. |
+| `chain-ca-key` | Certificate with a CA using `caAlgorithm` anywhere in its chain, including the root. Both CA checks use `effective` for severity. |
 | `expires-after-effective` | Reuses the `chainMatch` condition and checks whether the certificate expires after midnight UTC on `effective`. |
 
 Use CycloneDX **1.7** for CA flags, usages and fingerprints. Chain checks follow issuer links in the saved report and use its public CA metadata, including a verified public issuer recorded when the issuer certificate was absent. When an incomplete chain or missing key information prevents a decision, the policy reports `result: unresolved` with the rule’s current severity. See [evaluation inputs](docs/evaluation.md#policy-inputs).
@@ -221,15 +221,6 @@ exceptions:
 `certificateSha256` accepts the SHA-256 from `certificateProperties.fingerprint` or the whole-certificate digest in `certificate@id:…`. `publicKeySha256` matches the reported public key fingerprint on the key or a certificate using it. A path approval covers only matching occurrences. Each rule needs its own approval, including derived expiry findings. `bom-ref` changes between scans and cannot be an exception selector.
 
 The result lists approvals as `accepted`, `expired` or `unmatched`. Only accepted entries suppress findings. On the expiry date the finding counts again. JSON includes each entry’s reason, selector, expiry and matching findings.
-
-#### Evaluation formats
-
-`--format json` (default) writes the complete result. `--format sarif` writes SARIF 2.1.0, with one alert per evidence location and its line when known. `--format markdown` groups findings by rule and severity for CI summaries. All formats go to stdout and use the same exit codes.
-
-```sh
-cbomkit eval examples/migration.cdx.json --policy policies/p256-ca-migration.yaml --format sarif > findings.sarif
-cbomkit eval examples/migration.cdx.json --policy policies/p256-ca-migration.yaml --format markdown > summary.md
-```
 
 ### Output and exit codes
 

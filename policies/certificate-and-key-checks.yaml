@@ -13,6 +13,12 @@ rule:
       expression: "398"
     - name: issuedAfter
       expression: "'2029-01-01'"
+    - name: algorithm
+      expression: key.?algorithm.orValue('')
+    # Older reports can supply the algorithm name without algorithmFamily.
+    - name: isRsa
+      expression: >-
+        key.?algorithmFamily.orValue('') == 'RSA' || variables.algorithm.matches('^RSA(-[0-9]+)?$')
     - name: signingKey
       expression: >-
         size(key) > 0
@@ -33,19 +39,19 @@ rule:
       expression: has(certificate.notValidBefore) && has(certificate.notValidAfter)
 
   aggregate:
-    - condition: variables.signingKey && key.algorithm == variables.signingAlgorithm
+    - condition: variables.signingKey && variables.algorithm == variables.signingAlgorithm
       output: >-
         {'rule': 'signing-key', 'message': 'Signing key uses ' + key.algorithm + '.'}
-    - condition: variables.signingKey && key.algorithm == ''
+    - condition: variables.signingKey && variables.algorithm == ''
       output: >-
         {'rule': 'signing-key', 'result': 'unresolved', 'message': 'Missing signing key algorithm.'}
 
-    - condition: key.?family.orValue('') == 'RSA' && key.size > 0 && key.size < variables.minRsaBits
+    - condition: variables.isRsa && key.?size.orValue(0) > 0 && key.size < variables.minRsaBits
       output: >-
         {'rule': 'key', 'message': 'RSA key has ' + string(key.size)
           + ' bits, below ' + string(variables.minRsaBits) + '.'}
     - condition: >-
-        size(key) > 0 && (key.algorithm == '' || (key.family == 'RSA' && key.size == 0))
+        size(key) > 0 && (variables.algorithm == '' || (variables.isRsa && key.?size.orValue(0) == 0))
       output: >-
         {'rule': 'key', 'result': 'unresolved', 'message': 'Missing key algorithm or RSA size.'}
 

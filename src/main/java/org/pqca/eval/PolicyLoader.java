@@ -19,6 +19,9 @@ package org.pqca.eval;
 
 import jakarta.annotation.Nonnull;
 
+import com.fasterxml.jackson.core.StreamReadFeature;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+
 import dev.cel.bundle.Cel;
 import dev.cel.bundle.CelFactory;
 import dev.cel.common.CelOptions;
@@ -55,9 +58,7 @@ public final class PolicyLoader {
         var parser = CelPolicyParserFactory.newYamlParserBuilder().build();
         try {
             String source = Files.readString(file);
-            // CEL-Java silently keeps repeated conditions. Check the original YAML for duplicates
-            // and pass the source unchanged to CEL so diagnostics retain their locations.
-            PolicyYaml.read(source);
+            rejectDuplicateKeys(source);
             var policy = parser.parse(source, file.toString());
             if (policy.name().value().isBlank() || policy.rule().matches().isEmpty()) {
                 throw new IllegalArgumentException(
@@ -88,6 +89,17 @@ public final class PolicyLoader {
                             ? cause.getMessage()
                             : error.getMessage();
             throw new IOException("Invalid policy " + file + ": " + detail, error);
+        }
+    }
+
+    // CEL-Java 0.16.0 silently keeps the last repeated condition or output. Check only YAML
+    // syntax here and pass the original text to CEL so diagnostics retain source locations.
+    private static void rejectDuplicateKeys(@Nonnull String source) throws IOException {
+        var yaml =
+                YAMLFactory.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+        try (var tokens = yaml.createParser(source)) {
+            tokens.nextToken();
+            tokens.skipChildren();
         }
     }
 

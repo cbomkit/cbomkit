@@ -23,6 +23,8 @@ import jakarta.annotation.Nullable;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import org.pqca.eval.cbom.Component;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,7 +48,7 @@ public record Finding(
     }
 
     @Nonnull
-    static Finding from(@Nonnull Object output, @Nonnull CbomContext.Component component) {
+    static Finding from(@Nonnull Object output, @Nonnull Component component) {
         if (!(output instanceof Map<?, ?> fields)) {
             throw new IllegalArgumentException("Expected a CEL output map with rule and message");
         }

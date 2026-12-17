@@ -17,30 +17,36 @@
  */
 package org.pqca.eval;
 
-import static org.pqca.eval.PolicyYaml.*;
-
 import jakarta.annotation.Nullable;
 
+import com.fasterxml.jackson.core.StreamReadFeature;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 
 import org.pqca.eval.Evaluation.ExceptionResult;
+import org.pqca.eval.cbom.Component;
 import org.pqca.files.Glob;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * Per-evaluation audit. Every exception sees the original finding, including overlapping approvals.
  */
 final class PolicyExceptions {
+    private static final YAMLMapper YAML =
+            YAMLMapper.builder()
+                    .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .build();
     private static final List<String> SELECTORS =
             List.of("certificateSha256", "publicKeySha256", "path");
     private final List<Entry> entries = new ArrayList<>();
@@ -51,9 +57,8 @@ final class PolicyExceptions {
             return approvals;
         }
         try {
-            var root = PolicyYaml.read(Files.readString(file));
-            fields(root, Set.of("exceptions"));
-            if (!root.path("exceptions").isArray()) {
+            var root = YAML.readTree(file.toFile());
+            if (root.size() != 1 || !root.path("exceptions").isArray()) {
                 throw new IllegalArgumentException("Expected an exceptions list");
             }
             for (var entry : root.get("exceptions")) {
@@ -79,12 +84,23 @@ final class PolicyExceptions {
                 throw new IllegalArgumentException("Expected exactly one of " + SELECTORS);
             }
             String selector = selectors.getFirst();
-            fields(node, Set.of("rule", "reason", "expires", selector));
-            String value = selector.equals("path") ? path(node) : text(node, selector);
+            if (node.size() != 4) {
+                throw new IllegalArgumentException(
+                        "Expected rule, reason, expires and one selector");
+            }
+            String value = text(node, selector);
+            if (selector.equals("path") && !Glob.isValid(value)) {
+                throw new IllegalArgumentException("Invalid path glob: " + value);
+            }
             if (!selector.equals("path") && !value.matches("[0-9a-fA-F]{64}")) {
                 throw new IllegalArgumentException(selector + " must contain 64 hex digits");
             }
-            var expires = date(node, "expires");
+            LocalDate expires;
+            try {
+                expires = LocalDate.parse(text(node, "expires"));
+            } catch (DateTimeParseException error) {
+                throw new IllegalArgumentException("Expected YYYY-MM-DD for 'expires'", error);
+            }
             return new Entry(
                     text(node, "rule"),
                     selector,
@@ -95,8 +111,16 @@ final class PolicyExceptions {
                     new ArrayList<>());
         }
 
+        private static String text(JsonNode node, String field) {
+            String value = node.path(field).textValue();
+            if (value == null || value.isBlank()) {
+                throw new IllegalArgumentException("Expected non-empty text for '" + field + "'");
+            }
+            return value;
+        }
+
         @Nullable
-        Finding match(Finding finding, CbomContext.Component component, CryptoInventory inventory) {
+        Finding match(Finding finding, Component component) {
             return switch (selector) {
                 case "path" -> {
                     var evidence =
@@ -108,16 +132,8 @@ final class PolicyExceptions {
                                     .toList();
                     yield evidence.isEmpty() ? null : finding.withOccurrences(evidence);
                 }
-                case "certificateSha256" -> {
-                    var cert = inventory.certificate(component);
-                    yield cert != null && cert.matchesFingerprint(value) ? finding : null;
-                }
-                case "publicKeySha256" -> {
-                    var key = inventory.key(component);
-                    yield key != null && value.equalsIgnoreCase(key.publicKeySha256())
-                            ? finding
-                            : null;
-                }
+                case "certificateSha256" -> component.matchesCertificate(value) ? finding : null;
+                case "publicKeySha256" -> component.matchesPublicKey(value) ? finding : null;
                 default -> throw new IllegalStateException(selector);
             };
         }
@@ -135,8 +151,7 @@ final class PolicyExceptions {
         }
     }
 
-    Optional<Finding> apply(
-            Finding finding, CbomContext.Component component, CryptoInventory inventory) {
+    Optional<Finding> apply(Finding finding, Component component) {
         if (entries.isEmpty()) {
             return Optional.of(finding);
         }
@@ -146,7 +161,7 @@ final class PolicyExceptions {
             if (!entry.rule.equals(finding.rule())) {
                 continue;
             }
-            var match = entry.match(finding, component, inventory);
+            var match = entry.match(finding, component);
             if (match != null) {
                 entry.matches.add(match);
                 if (!entry.expired) {
