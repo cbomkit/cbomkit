@@ -19,11 +19,13 @@ package org.pqca.detect.keys;
 
 import jakarta.annotation.Nonnull;
 
+import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.pqca.detect.Detector;
 import org.pqca.detect.Findings;
+import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.files.FileContent;
 
 import java.io.IOException;
@@ -89,11 +91,18 @@ public final class KeyMaterialDetector implements Detector {
             @Nonnull Findings findings) {
         // Report an object only once it decodes and maps completely.
         try {
-            List<INode> nodes = new ArrayList<>();
-            for (DecodedMaterial material : MaterialDecoder.decode(object)) {
+            List<DecodedMaterial> materials = MaterialDecoder.decode(object);
+            List<INode> nodes = new ArrayList<>(materials.size());
+            for (DecodedMaterial material : materials) {
                 nodes.add(MaterialMapper.map(material, location));
             }
-            nodes.forEach(findings::add);
+            for (int i = 0; i < nodes.size(); i++) {
+                if (materials.get(i) instanceof DecodedCertificate certificate) {
+                    findings.addCertificate((Certificate) nodes.get(i), certificate.holder());
+                } else {
+                    findings.add(nodes.get(i));
+                }
+            }
             return !nodes.isEmpty();
         } catch (IOException | GeneralSecurityException | RuntimeException unreadable) {
             // Scanned files can contain truncated, unsupported or unrelated encodings.

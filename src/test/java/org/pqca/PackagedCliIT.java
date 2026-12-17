@@ -136,6 +136,11 @@ class PackagedCliIT {
                 assertTrue(components.containsKey(ref.asText()));
             }
         }
+        for (JsonNode links : report.findValues("relatedCryptographicAssets")) {
+            for (JsonNode link : links) {
+                assertTrue(components.containsKey(link.path("ref").asText()), link::toString);
+            }
+        }
     }
 
     @Nonnull
@@ -735,6 +740,8 @@ class PackagedCliIT {
                 }
                 // Only the scanners that run the file detectors report credentials.
                 assertEquals(!args[1].equals("code"), log(temp).contains("--confidence"), () -> log(temp));
+                assertEquals(!args[1].equals("code"), log(temp).contains("--ccadb"), () -> log(temp));
+                assertEquals(!args[1].equals("code"), log(temp).contains("--trust-store"), () -> log(temp));
             }
         }
 
@@ -758,6 +765,9 @@ class PackagedCliIT {
                         temp, Map.of(), "scan", "dir", root.toString(), "--confidence", "certain",
                         "-o", "missing.json"));
         assertTrue(log(temp).contains("low, medium or high"), () -> log(temp));
+        assertEquals(2, invoke(temp, Map.of(), "scan", "dir", root.toString(),
+                "--trust-store", "../roots", "-o", "missing.json"));
+        assertTrue(log(temp).contains("--trust-store"), () -> log(temp));
         assertEquals(2, invoke(temp, Map.of(), "scan", "dir", root.toString()));
         assertEquals(2, invoke(temp, Map.of(), "scan", "dir", "-o", "missing.json"));
         assertEquals(2, invoke(temp, Map.of(), "scan", "bad-command"));

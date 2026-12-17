@@ -21,6 +21,7 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
 import org.pqca.detect.FileAnalyzer;
+import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.DirectoryTree;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
@@ -62,6 +63,11 @@ public final class DirectoryScanner implements ScannerPlugin {
     }
 
     @Override
+    public boolean reportsCertificates() {
+        return true;
+    }
+
+    @Override
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws IOException {
         Path root = request.targetDirectory();
@@ -74,7 +80,9 @@ public final class DirectoryScanner implements ScannerPlugin {
                 new DirectoryTree(root, filter),
                 request.phase(),
                 request.specVersion(),
-                request.confidence());
+                request.confidence(),
+                request.ccadb(),
+                new TrustStoreLocations(request.trustStores(), root));
     }
 
     @Nonnull

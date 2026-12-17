@@ -107,7 +107,10 @@ final class KeyStores {
         for (String alias : Collections.list(store.aliases())) {
             if (store.isCertificateEntry(alias)) {
                 var location = entryLocation(source, format + " trustedCertEntry: " + alias);
-                reportCertificate(store.getCertificate(alias), location, findings);
+                var holder = new X509CertificateHolder(store.getCertificate(alias).getEncoded());
+                var certificate = MaterialMapper.certificate(holder, "DER", location);
+                certificate.addProperty("cbomkit:trustAnchor", "true");
+                findings.addCertificate(certificate, holder);
             } else if (store.entryInstanceOf(alias, KeyStore.PrivateKeyEntry.class)) {
                 var location = entryLocation(source, format + " PrivateKeyEntry: " + alias);
                 reportPrivateKeyEntry(format, store.getCertificateChain(alias), location, findings);
@@ -141,7 +144,7 @@ final class KeyStores {
             @Nonnull Findings findings)
             throws GeneralSecurityException, IOException {
         var holder = new X509CertificateHolder(certificate.getEncoded());
-        findings.add(MaterialMapper.certificate(holder, "DER", location));
+        findings.addCertificate(MaterialMapper.certificate(holder, "DER", location), holder);
         return holder;
     }
 
@@ -153,7 +156,8 @@ final class KeyStores {
             context += ": " + bag.alias();
         }
         var location = entryLocation(source, context);
-        findings.add(MaterialMapper.certificate(bag.certificate(), "DER", location));
+        findings.addCertificate(
+                MaterialMapper.certificate(bag.certificate(), "DER", location), bag.certificate());
     }
 
     @Nonnull

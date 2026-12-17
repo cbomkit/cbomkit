@@ -27,15 +27,20 @@ import com.ibm.output.cyclondx.CBOMOutputFileFactory;
 import org.cyclonedx.Version;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.LifecycleChoice;
+import org.cyclonedx.model.Property;
 import org.pqca.detect.config.OpenSslConfigDetector;
 import org.pqca.detect.credentials.CredentialDetector;
+import org.pqca.detect.keys.CcadbSnapshot;
+import org.pqca.detect.keys.CertificateInventory;
 import org.pqca.detect.keys.KeyMaterialDetector;
+import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.FileContent;
 import org.pqca.files.FileTree;
 import org.pqca.output.CbomWriter;
 import org.pqca.scan.ScanRequest.Confidence;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
@@ -53,16 +58,30 @@ public final class FileAnalyzer {
         return analyze(tree, phase, specVersion, Confidence.DEFAULT);
     }
 
-    /**
-     * @param phase the lifecycle phase of the scanned files, or {@code null} if it is not known
-     * @param confidence the lowest confidence of the credentials to report
-     */
     @Nonnull
     public static Bom analyze(
             @Nonnull FileTree tree,
             @Nullable LifecycleChoice.Phase phase,
             @Nonnull Version specVersion,
             @Nonnull Confidence confidence)
+            throws IOException {
+        return analyze(tree, phase, specVersion, confidence, null, new TrustStoreLocations(List.of(), null));
+    }
+
+    /**
+     * @param phase the lifecycle phase of the scanned files, or {@code null} if it is not known
+     * @param confidence the lowest confidence of the credentials to report
+     * @param ccadb a local snapshot, or {@code null} to use the bundled one
+     * @param trustStores the trust locations and CA selections for this scan
+     */
+    @Nonnull
+    public static Bom analyze(
+            @Nonnull FileTree tree,
+            @Nullable LifecycleChoice.Phase phase,
+            @Nonnull Version specVersion,
+            @Nonnull Confidence confidence,
+            @Nullable Path ccadb,
+            @Nonnull TrustStoreLocations trustStores)
             throws IOException {
         // Keys claim their blocks first, so credentials and settings never repeat them.
         List<Detector> detectors =
@@ -77,18 +96,29 @@ public final class FileAnalyzer {
         }
         CBOMOutputFile output =
                 new CBOMOutputFileFactory(options.build()).createOutputFormat(List.of());
+        var certificates = new CertificateInventory();
         tree.forEach(
                 file -> {
                     Optional<FileContent> content = FileContent.read(file);
                     if (content.isPresent()) {
-                        Findings findings = new Findings();
+                        trustStores.readConfiguration(content.get());
+                        Findings findings = new Findings(certificates::add);
                         for (Detector detector : detectors) {
                             detector.detect(content.get(), findings);
                         }
                         output.add(findings.nodes());
                     }
                 });
+        // Avoid loading the index for a scan without certificates. Always check an explicit file.
+        @Nullable CcadbSnapshot snapshot = null;
+        if (!certificates.isEmpty() || ccadb != null) {
+            snapshot = CcadbSnapshot.load(ccadb);
+            output.add(certificates.resolve(snapshot, trustStores));
+        }
         Bom bom = output.getBom();
+        if (snapshot != null) {
+            bom.getMetadata().addProperty(new Property("cbomkit:ccadbDate", snapshot.date().toString()));
+        }
 
         if (phase == null) {
             // CBOMOptions requires a phase and defaults to build. A directory alone doesn't

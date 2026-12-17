@@ -25,6 +25,12 @@ licenses, exceptions and third-party notices.
 Code and data incorporated into CBOMkit CLI
 -------------------------------------------
 
+Common CA Database (CCADB) - offline certificate and root program index (ccadb.json.gz)
+  Derived from All Certificate Information and All Certificate PEMs reports.
+  CDLA-Permissive-2.0: META-INF/third-party/CDLA-Permissive-2.0.txt
+  https://www.ccadb.org/resources
+  https://www.ccadb.org/rootstores/usage
+
 Betterleaks 2.0.2 - default detection rules (betterleaks/betterleaks.toml)
   Copyright (c) 2026 Zachary Rice
   MIT: META-INF/licenses/Betterleaks-LICENSE

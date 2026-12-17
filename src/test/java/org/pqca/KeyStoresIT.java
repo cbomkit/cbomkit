@@ -85,7 +85,8 @@ class KeyStoresIT {
         }
         Files.writeString(root.resolve("ca.pem"), Pkcs7Bundles.pem("CERTIFICATE", ca.getEncoded()));
 
-        JsonNode report = scan(temp, "dir", root.toString(), "stores.json");
+        // A custom trust path cannot promote the private-key chain in the same store.
+        JsonNode report = scan(temp, "dir", root.toString(), "stores.json", "--trust-store", "store-JKS");
         assertFalse(log(temp).contains("skipped encrypted PKCS#12"));
         assertFalse(report.toString().contains("unreadable"));
         String privateBytes = Base64.getEncoder().encodeToString(subject.getPrivate().getEncoded());
@@ -104,9 +105,9 @@ class KeyStoresIT {
             var properties = certificate.at("/cryptoProperties/certificateProperties");
             boolean isCa = properties.path("subjectName").asText().equals("CN=ca");
             var signature = components.get(properties.get("signatureAlgorithmRef").asText());
-            assertEquals(
-                    isCa ? "ECDSA-secp384r1-SHA-256" : "ECDSA-SHA-256",
-                    signature.get("name").asText());
+            assertEquals("ECDSA-secp384r1-SHA-256", signature.get("name").asText());
+            assertEquals(isCa, certificate.path("properties").findValuesAsText("name")
+                    .contains("cbomkit:trustAnchor"));
             Set<String> contexts = new HashSet<>();
             for (var occurrence : certificate.at("/evidence/occurrences")) {
                 if (occurrence.path("location").asText().equals("ca.pem")) {

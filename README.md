@@ -63,7 +63,7 @@ cbomkit scan dir ./rootfs --phase post-build -o directory.cbom.json
 cbomkit scan dir . --confidence high --spec-version 1.6 -o files.cbom.json
 ```
 
-Use `dir` to find cryptographic material stored in files, including [key stores](docs/scanning.md#key-stores) and [Kubernetes manifests](docs/scanning.md#certificates-and-keys), even in a source checkout. The confidence threshold applies only to credential findings.
+Use `dir` to find cryptographic material stored in files, including [key stores](docs/scanning.md#key-stores) and [Kubernetes manifests](docs/scanning.md#certificates-and-keys), even in a source checkout. Directory and image scans [verify issuer links and identify trust anchors and public CAs](docs/scanning.md#certificate-issuers-and-trust) offline. The confidence threshold applies only to credential findings.
 
 ### Scan a container image
 
@@ -83,6 +83,8 @@ Use a registry tag, digest, or local OCI image layout. Include the registry and 
 | `--ignore PATTERN` | All | Exclude matching paths. Repeat for additional patterns. |
 | `--language LANGUAGE` | `code` | Select a bundled language: `java`, `python`, `csharp`, `go`, or `cpp` (C and C++). Repeat to combine languages. |
 | `--confidence LEVEL` | `dir`, `image` | Minimum credential confidence: `low`, `medium` (default), or `high`. |
+| `--trust-store PATH` | `dir`, `image` | Treat a certificate file or directory inside the scan root as a [trust source](docs/scanning.md#trust-store-locations). Repeat for additional paths. |
+| `--ccadb FILE` | `dir`, `image` | Use a [local CA snapshot](docs/scanning.md#refreshing-the-ccadb-snapshot) instead of the bundled one. |
 | `--phase PHASE` | `dir` | Set the [lifecycle phase](docs/scanning.md#lifecycle-phase). Omitted by default. |
 | `-h`, `--help` | All | Show command help, for example `cbomkit scan image --help`. |
 

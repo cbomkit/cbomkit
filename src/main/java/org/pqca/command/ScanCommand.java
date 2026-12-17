@@ -79,6 +79,7 @@ public final class ScanCommand {
         @Nonnull private final ScannerPlugin plugin;
         @Nonnull private final LifecycleOption lifecycle = new LifecycleOption();
         @Nonnull private final ConfidenceOption confidence = new ConfidenceOption();
+        @Nonnull private final CertificateOptions certificates = new CertificateOptions();
         @Nonnull private final LanguageOption languages = new LanguageOption();
 
         // Picocli injects the command spec, arguments and options reflectively.
@@ -131,6 +132,9 @@ public final class ScanCommand {
             if (plugin.reportsCredentials()) {
                 command.addMixin("confidence", confidence);
             }
+            if (plugin.reportsCertificates()) {
+                command.addMixin("certificates", certificates);
+            }
             if (plugin.acceptsLanguages()) {
                 command.addMixin("languages", languages);
             }
@@ -148,7 +152,9 @@ public final class ScanCommand {
                                 specVersion,
                                 lifecycle.phase,
                                 confidence.level,
-                                languages.selected);
+                                languages.selected,
+                                certificates.ccadb,
+                                certificates.trustStores);
                 CbomWriter.write(plugin.scan(request), request.output(), specVersion);
                 spec.commandLine().getErr().println("Wrote CBOM to " + request.output());
                 return CommandLine.ExitCode.OK;
@@ -179,6 +185,47 @@ public final class ScanCommand {
                         "Report the credentials found in files that are rated at least LEVEL: "
                                 + "low, medium or high (default: ${DEFAULT-VALUE}).")
         @Nonnull private Confidence level = Confidence.DEFAULT;
+    }
+
+    private static final class CertificateOptions {
+        @SuppressWarnings("unused")
+        @Option(
+                names = "--ccadb",
+                paramLabel = "FILE",
+                description = "Use a local CCADB snapshot (.json.gz) instead of the bundled one.")
+        @Nullable private Path ccadb;
+
+        @SuppressWarnings("FieldMayBeFinal")
+        @Option(
+                names = "--trust-store",
+                paramLabel = "PATH",
+                converter = TrustStorePath.class,
+                description =
+                        "Treat a certificate file or directory inside the scan root as a trust store. "
+                                + "Repeat to add paths.")
+        @Nonnull private List<String> trustStores = new ArrayList<>();
+    }
+
+    private static final class TrustStorePath implements CommandLine.ITypeConverter<String> {
+        @Override
+        @Nonnull
+        public String convert(@Nonnull String value) {
+            // Use the target's slash-separated namespace, including on Windows and for OCI images.
+            List<String> parts = new ArrayList<>();
+            for (String part : value.split("/")) {
+                if (part.equals("..")) {
+                    throw new TypeConversionException("--trust-store paths cannot contain '..'");
+                }
+                if (!part.isEmpty() && !part.equals(".")) {
+                    parts.add(part);
+                }
+            }
+            String path = String.join("/", parts);
+            if (path.isBlank()) {
+                throw new TypeConversionException("Expected a file or directory under the scan root");
+            }
+            return path;
+        }
     }
 
     private static final class LanguageOption {
