@@ -56,9 +56,16 @@ If you already installed a custom library under a different version, select it w
 
 ## Release bundles
 
-The [Build CLI workflow](.github/workflows/build.yml) verifies pull requests against `3.x`. On pushes to `3.x` and `3.*` tags, it also runs JDK 21’s `jpackage` on Linux and macOS (x64 and arm64) and Windows (x64) using the same Maven archive. Each runner installs its bundle and scans the sample project.
+Keep `3.x` on a Maven `-SNAPSHOT` version. A maintainer creates the tag and publishes the release in GitHub. Agents can follow the [CBOMkit release skill](.agents/skills/cbomkit-release/SKILL.md) to prepare the branch and release notes.
 
-To prepare a release, push a SemVer tag (for example `3.0.0-beta.2`) at the tested `3.x` commit. Tag builds scan the sample project, Theia fixtures and `docker.io/library/nginx:alpine` with the unpacked distribution. After all platforms pass, the workflow creates a draft with a tag-specific `install.sh`, the archives and their SHA-256 checksums. Check the notes, assets and prerelease flag before publishing. A tag with a prerelease suffix must be marked as a prerelease and leaves the latest stable release in place.
+1. Choose an unused 3.x SemVer without a `v` prefix, for example `3.0.0-beta.3`. Create `release/<version>` from a tested `3.x` commit. Set the project version in `pom.xml` to `<version>` on that branch, commit and push the branch. Leave the release commit off `3.x`.
+2. Wait for [Build CLI](.github/workflows/build.yml) to pass on the release branch. It checks the version, scans the sample project, Theia fixtures and `docker.io/library/nginx:alpine`, and tests the five bundles. As on `3.x` pushes, JDK 21’s `jpackage` uses one verified Maven archive for Linux and macOS (x64 and arm64) and Windows (x64).
+3. In [GitHub Releases](https://github.com/cbomkit/cbomkit/releases/new), choose **Create new tag** `<version>` and **Target** `release/<version>`. Confirm the branch still points to the tested commit. Add release notes. For a beta or other prerelease, select **Set as a pre-release** and leave the latest stable release in place. Publish manually.
+4. Check [Upload CLI release assets](.github/workflows/release.yml). Publication triggers the upload of the five tested archives and SHA-256 files from the successful branch push at the tagged commit. The workflow attaches the pinned `install.sh` last. Check all 11 assets before announcing the release.
+
+Release branch bundles expire after seven days. If necessary, rerun the original **Build CLI** push run for that commit before publishing. If an upload is interrupted, rerun **Upload CLI release assets**. It skips matching files and stops on conflicting assets. Keep the original build for partial uploads, since a rebuild can produce different bytes.
+
+### Verify an installation
 
 Keep `3.x/install.sh` available at the URL below when changing the default branch. The stable and beta commands use `jq` to select the highest published 3.x SemVer in their channel. After publishing, rerun the appropriate command to verify the upgrade and check the printed version:
 
@@ -68,7 +75,9 @@ curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | ba
 curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash -s -- --version 3.0.0-beta.1
 ```
 
-While only 2.x is stable, the first command should stop and suggest `--beta`. The `--version` command and [installers attached to a release](https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh) stay pinned and skip the GitHub API lookup.
+While only 2.x is stable, the first command should stop and suggest `--beta`. Channel selection skips releases until `install.sh` is uploaded. The `--version` command and [installers attached to a release](https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh) stay pinned and skip the GitHub API lookup.
+
+### Build a local bundle
 
 To build and test a bundle locally after `mvn package`, put JDK 21’s `jpackage` on `PATH` and run:
 

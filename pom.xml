@@ -6,7 +6,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>org.cbomkit</groupId>
     <artifactId>cbomkit-cli</artifactId>
-    <version>3.0.0-beta.2</version>
+    <version>3.0.0-SNAPSHOT</version>
     <licenses>
         <license>
             <name>Apache-2.0</name>
