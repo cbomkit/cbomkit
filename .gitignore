@@ -1,5 +1,54 @@
-# Copyright (C) 2026 PQCA
-# SPDX-License-Identifier: Apache-2.0
-/target/
-/.idea/
+#Maven
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+release.properties
+.flattened-pom.xml
+
+# Eclipse
+.project
+.classpath
+.settings/
+bin/
+
+# IntelliJ
+.idea
+*.ipr
 *.iml
+*.iws
+
+# NetBeans
+nb-configuration.xml
+
+# Visual Studio Code
+.vscode
+.factorypath
+
+# OSX
+.DS_Store
+
+# Vim
+*.swp
+*.swo
+
+# patch
+*.orig
+*.rej
+
+# Local environment
+.env
+/.env.development
+.env.production
+.env*.local
+
+# Plugin directory
+/.quarkus/cli/plugins/
+
+### Claude Code (local only) ###
+.claude/settings.local.json
+.claude/worktrees
+.superpowers
+
+# Local Git worktrees
+/.worktree/
