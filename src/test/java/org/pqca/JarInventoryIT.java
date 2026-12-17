@@ -25,6 +25,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
@@ -163,5 +165,60 @@ class JarInventoryIT {
                 """);
         var result = scan(temp, "dir", "root", "out.json", "--bom", "input.json");
         assertFalse(result.toString().contains("cbomkit:jar:"));
+    }
+
+    private JsonNode inspectJar(byte[] bytes, String fields) throws Exception {
+        Path root = Files.createDirectory(temp.resolve("artifacts"));
+        Files.write(root.resolve("release.jar"), bytes);
+        Files.writeString(temp.resolve("input.json"), """
+                {"bomFormat":"CycloneDX","specVersion":"1.7","version":1,
+                 "components":[{"type":"library","bom-ref":"owner","version":"1.0",%s}]}
+                """.formatted(fields));
+        var result = scan(temp, "dir", "artifacts", "report.json", "--bom", "input.json", "--identify-jars");
+        return file(result, "release.jar");
+    }
+
+    @Test
+    void sha512MismatchOverridesMatchingMavenIdentity() throws Exception {
+        var record = inspectJar(jar("lib"), """
+                "name":"lib","purl":"pkg:maven/example/lib@1.0",
+                "hashes":[{"alg":"SHA-512","content":"%s"}]
+                """.formatted("0".repeat(128)));
+        assertEquals("hash-mismatch", property(record, "status"));
+        assertNull(property(record, "componentRef"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "pkg:generic/lib@1.0", "pkg:maven/example/lib@1.0?classifier=tests"})
+    void digestIdentifiesOwnerWhenCoordinatesAreUnavailable(String purl) throws Exception {
+        byte[] bytes = jar("lib");
+        String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        var record = inspectJar(bytes, """
+                "name":"lib","purl":"%s","hashes":[{"alg":"SHA-256","content":"%s"}]
+                """.formatted(purl, sha));
+        assertEquals("owner", property(record, "componentRef"));
+        assertEquals("sha256", property(record, "evidence"));
+    }
+
+    @Test
+    void stalePathDoesNotOverrideDeclaredArtifactIdentity() throws Exception {
+        var record = inspectJar(jar("lib"), """
+                "group":"other","name":"other-lib",
+                "evidence":{"occurrences":[{"location":"release.jar"}]}
+                """);
+        assertEquals("coordinate-mismatch", property(record, "status"));
+        assertNull(property(record, "componentRef"));
+    }
+
+    @Test
+    void matchingSha512IdentifiesARenamedJarWithoutCoordinates() throws Exception {
+        byte[] bytes = jar("lib");
+        String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(bytes));
+        var record = inspectJar(bytes, """
+                "name":"lib","hashes":[{"alg":"SHA-512","content":"%s"}]
+                """.formatted(sha));
+        assertEquals("owner", property(record, "componentRef"));
+        assertEquals("sha512", property(record, "evidence"));
     }
 }

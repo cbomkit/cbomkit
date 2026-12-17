@@ -24,7 +24,6 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -32,16 +31,20 @@ import java.util.Properties;
 import java.util.zip.ZipFile;
 
 /** Inspect only the archive digest and bounded Maven metadata. Never load target classes. */
-record JarIdentity(String sha256, Coordinates maven, String problem) {
+record JarIdentity(String sha256, String sha512, Coordinates maven, String problem) {
     private static final int MAX_BYTES = 128 * 1024 * 1024;
     private static final int MAX_METADATA = 64 * 1024;
 
     record Coordinates(String group, String artifact, String version) {
         static Coordinates fromPurl(String value) {
+            return fromPurl(value, false);
+        }
+
+        static Coordinates fromPurl(String value, boolean allowClassifier) {
             try {
                 var purl = new PackageURL(value);
                 var qualifiers = purl.getQualifiers();
-                if (qualifiers != null && (qualifiers.containsKey("classifier")
+                if (qualifiers != null && ((!allowClassifier && qualifiers.containsKey("classifier"))
                         || !"jar".equals(qualifiers.getOrDefault("type", "jar")))) {
                     return null;
                 }
@@ -58,26 +61,32 @@ record JarIdentity(String sha256, Coordinates maven, String problem) {
 
     static JarIdentity read(Path path) throws IOException {
         if (Files.size(path) > MAX_BYTES) {
-            return new JarIdentity(null, null, "skipped-size");
+            return new JarIdentity(null, null, null, "skipped-size");
         }
         String hash;
-        try (var stream = new DigestInputStream(Files.newInputStream(path), MessageDigest.getInstance("SHA-256"))) {
+        String hash512;
+        try (var stream = Files.newInputStream(path)) {
+            var sha256 = MessageDigest.getInstance("SHA-256");
+            var sha512 = MessageDigest.getInstance("SHA-512");
             byte[] buffer = new byte[32 * 1024];
             int total = 0;
             for (int read; (read = stream.read(buffer)) >= 0; ) {
                 total += read;
                 if (total > MAX_BYTES) {
-                    return new JarIdentity(null, null, "skipped-size");
+                    return new JarIdentity(null, null, null, "skipped-size");
                 }
+                sha256.update(buffer, 0, read);
+                sha512.update(buffer, 0, read);
             }
-            hash = HexFormat.of().formatHex(stream.getMessageDigest().digest());
+            hash = HexFormat.of().formatHex(sha256.digest());
+            hash512 = HexFormat.of().formatHex(sha512.digest());
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }
 
         try (ZipFile zip = new ZipFile(path.toFile())) {
             if (zip.size() > 100_000) {
-                return new JarIdentity(hash, null, "skipped-entries");
+                return new JarIdentity(hash, hash512, null, "skipped-entries");
             }
             Coordinates coordinates = null;
             var entries = zip.entries();
@@ -88,13 +97,13 @@ record JarIdentity(String sha256, Coordinates maven, String problem) {
                     continue;
                 }
                 if (coordinates != null) {
-                    return new JarIdentity(hash, null, "multiple-maven-records");
+                    return new JarIdentity(hash, hash512, null, "multiple-maven-records");
                 }
                 Properties properties = new Properties();
                 try (var input = zip.getInputStream(entry)) {
                     byte[] bytes = input.readNBytes(MAX_METADATA + 1);
                     if (bytes.length > MAX_METADATA) {
-                        return new JarIdentity(hash, null, "skipped-metadata");
+                        return new JarIdentity(hash, hash512, null, "skipped-metadata");
                     }
                     properties.load(new ByteArrayInputStream(bytes));
                 }
@@ -103,13 +112,13 @@ record JarIdentity(String sha256, Coordinates maven, String problem) {
                 String version = properties.getProperty("version", "");
                 if (group.isBlank() || artifact.isBlank() || version.isBlank()
                         || !name.equals("META-INF/maven/" + group + "/" + artifact + "/pom.properties")) {
-                    return new JarIdentity(hash, null, "invalid-maven-record");
+                    return new JarIdentity(hash, hash512, null, "invalid-maven-record");
                 }
                 coordinates = new Coordinates(group, artifact, version);
             }
-            return new JarIdentity(hash, coordinates, null);
+            return new JarIdentity(hash, hash512, coordinates, null);
         } catch (IOException | IllegalArgumentException malformed) {
-            return new JarIdentity(hash, null, "unsupported-archive");
+            return new JarIdentity(hash, hash512, null, "unsupported-archive");
         }
     }
 }

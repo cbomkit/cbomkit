@@ -196,7 +196,7 @@ public final class ScanCommand {
         @Nullable private Path file;
 
         @Option(names = "--identify-jars",
-                description = "Match local JARs against --bom using SHA-256, Maven coordinates and paths.")
+                description = "Match local JARs against --bom using SHA-256, SHA-512, Maven coordinates and paths.")
         private boolean identifyJars;
     }
 

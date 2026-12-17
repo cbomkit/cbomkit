@@ -74,9 +74,10 @@ public final class JarInventory {
             }
         }
         for (var hash : component.path("hashes")) {
-            if ("SHA-256".equals(hash.path("alg").asText())) {
+            String algorithm = hash.path("alg").asText();
+            if ("SHA-256".equals(algorithm) || "SHA-512".equals(algorithm)) {
                 String digest = hash.path("content").asText().toLowerCase(Locale.ROOT);
-                hashes.computeIfAbsent(digest, k -> new ArrayList<>()).add(component);
+                hashes.computeIfAbsent(algorithm + ":" + digest, k -> new ArrayList<>()).add(component);
             }
         }
         if (component.has("purl")) {
@@ -138,12 +139,14 @@ public final class JarInventory {
             property(result, "status", identity.problem());
             return;
         }
-        List<JsonNode> digest = hashes.getOrDefault(identity.sha256(), List.of());
+        var sha256 = hashes.getOrDefault("SHA-256:" + identity.sha256(), List.of());
+        var sha512 = hashes.getOrDefault("SHA-512:" + identity.sha512(), List.of());
         List<JsonNode> maven = packages.getOrDefault(identity.maven(), List.of());
         List<JsonNode> location = paths.getOrDefault(file.path(), List.of());
         // A weaker claim must never silently override a conflicting digest or owner.
         Set<JsonNode> candidates = Collections.newSetFromMap(new IdentityHashMap<>());
-        candidates.addAll(digest);
+        candidates.addAll(sha256);
+        candidates.addAll(sha512);
         candidates.addAll(maven);
         candidates.addAll(location);
         if (candidates.size() != 1) {
@@ -161,21 +164,39 @@ public final class JarInventory {
             return;
         }
         for (var hash : owner.path("hashes")) {
-            if ("SHA-256".equals(hash.path("alg").asText())
-                    && !identity.sha256().equalsIgnoreCase(hash.path("content").asText())) {
+            String actual = switch (hash.path("alg").asText()) {
+                case "SHA-256" -> identity.sha256();
+                case "SHA-512" -> identity.sha512();
+                default -> null;
+            };
+            if (actual != null && !actual.equalsIgnoreCase(hash.path("content").asText())) {
                 property(result, "status", "hash-mismatch");
                 return;
             }
         }
-        if (identity.maven() != null && ((owner.has("purl") && maven.isEmpty())
-                || (owner.has("version") && !owner.get("version").asText().equals(identity.maven().version())))) {
+        boolean verified = !sha256.isEmpty() || !sha512.isEmpty();
+        if (identity.maven() != null && conflicts(owner, identity.maven(), verified)) {
             property(result, "status", "coordinate-mismatch");
             return;
         }
         property(result, "status", "matched");
         property(result, "componentRef", ref);
         property(result, "relationship", relationships.getOrDefault(ref, "unknown"));
-        property(result, "evidence", !digest.isEmpty() ? "sha256" : !maven.isEmpty() ? "maven" : "path");
+        property(result, "evidence", !sha512.isEmpty() ? "sha512" : !sha256.isEmpty() ? "sha256"
+                : !maven.isEmpty() ? "maven" : "path");
+    }
+
+    private static boolean conflicts(JsonNode owner, JarIdentity.Coordinates actual, boolean verified) {
+        if (owner.has("version") && !actual.version().equals(owner.path("version").asText())) {
+            return true;
+        }
+        if (owner.has("purl")) {
+            // A classifier needs independent digest evidence, but its base coordinates must still agree.
+            var declared = JarIdentity.Coordinates.fromPurl(owner.path("purl").asText(), verified);
+            return declared == null ? !verified : !actual.equals(declared);
+        }
+        return (owner.has("group") && !actual.group().equals(owner.path("group").asText()))
+                || ((!verified || owner.has("group")) && !actual.artifact().equals(owner.path("name").asText()));
     }
 
     private static void property(ObjectNode file, String key, String value) {

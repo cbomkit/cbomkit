@@ -166,11 +166,15 @@ Each file has an occurrence path and a `cbomkit:jar:status` property. For a
 unique match, `cbomkit:jar:componentRef` points to the input component and
 `cbomkit:jar:evidence` records the strongest matching signal:
 
-- `sha256` matches the digest of the whole archive.
+- `sha512` or `sha256` matches the whole archive. All declared SHA-512 and
+  SHA-256 values must agree. Other hash algorithms are ignored. A digest
+  can identify a classified JAR or a component with a generic package URL.
 - `maven` matches a single embedded Maven `pom.properties` group, artifact
   and version to a Maven package URL. Classifiers cannot be verified this way.
 - `path` matches an exact component occurrence relative to the scan root,
   allowing a leading slash. A path alone does not verify the contents.
+  Without a package URL, a path match must agree with the embedded Maven
+  name, group and version wherever declared.
 
 Conflicting candidates, digest or coordinate mismatches, missing references
 and unmatched files have no owner link. Inspect the status for the reason.
