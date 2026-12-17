@@ -32,9 +32,14 @@ import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Enrich the original JSON tree so optional fields outside the Java model survive. */
 public record InputBom(Path path, Version version, ObjectNode document) {
+    // CycloneDX bomLinkElementType. External elements cannot be resolved locally.
+    private static final Pattern EXTERNAL_ELEMENT = Pattern.compile(
+            "urn:cdx:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/[1-9][0-9]*#.+");
     private static final JsonMapper JSON =
             JsonMapper.builder()
                     .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -77,6 +82,22 @@ public record InputBom(Path path, Version version, ObjectNode document) {
             if (!refs.add(ref.asText())) {
                 throw new IOException("Duplicate bom-ref in CycloneDX BOM: " + ref.asText());
             }
+        }
+        for (JsonNode edge : document.path("dependencies")) {
+            requireReference(refs, edge.path("ref"));
+            for (JsonNode target : edge.path("dependsOn")) {
+                requireReference(refs, target);
+            }
+            for (JsonNode target : edge.path("provides")) {
+                requireReference(refs, target);
+            }
+        }
+    }
+
+    private static void requireReference(Set<String> refs, JsonNode reference) throws IOException {
+        String id = reference.asText();
+        if (!refs.contains(id) && !EXTERNAL_ELEMENT.matcher(id).matches()) {
+            throw new IOException("Unresolved CycloneDX dependency reference: " + id);
         }
     }
 
