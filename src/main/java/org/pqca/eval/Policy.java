@@ -42,6 +42,8 @@ import dev.cel.parser.CelStandardMacro;
 import dev.cel.runtime.CelEvaluationException;
 import dev.cel.runtime.CelRuntime.Program;
 
+import org.pqca.eval.Inventory.Component;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -106,25 +108,21 @@ public final class Policy {
             @Nonnull String message,
             @JsonProperty("bom-ref") @Nonnull String ref,
             @Nonnull String name,
-            @Nonnull List<?> occurrences) {
-        private static Finding of(Rule rule, Map<?, ?> component) {
-            if (!(component.get("bom-ref") instanceof String ref) || ref.isBlank()) {
+            @Nonnull List<Map<String, Object>> occurrences) {
+        private static Finding of(Rule rule, Component component) {
+            String ref = component.ref();
+            if (ref == null || ref.isBlank()) {
                 throw new IllegalArgumentException(
                         "Rule '" + rule.id + "' matched a component without a bom-ref");
             }
-            List<?> occurrences =
-                    component.get("evidence") instanceof Map<?, ?> evidence
-                                    && evidence.get("occurrences") instanceof List<?> hits
-                            ? hits
-                            : List.of();
             return new Finding(
                     rule.id,
                     rule.severity,
                     rule.result,
                     rule.message,
                     ref,
-                    (String) component.get("name"),
-                    occurrences);
+                    component.name(),
+                    component.occurrences());
         }
     }
 
@@ -252,9 +250,9 @@ public final class Policy {
                         "Policy "
                                 + name
                                 + " on "
-                                + component.get("name")
+                                + component.name()
                                 + " ("
-                                + component.get("bom-ref")
+                                + component.ref()
                                 + "): "
                                 + error.getMessage(),
                         error);

@@ -67,6 +67,39 @@ class PolicyTest {
     }
 
     @Test
+    void celDistinguishesOmittedFieldsFromExplicitEmptyDependencies() throws Exception {
+        var saved =
+                report(
+                        """
+                        {"bomFormat":"CycloneDX","specVersion":"1.7",
+                         "metadata":{"component":{"type":"application","bom-ref":"app","name":"App",
+                           "components":[{"type":"library","bom-ref":"lib","name":"Library"}]}},
+                         "dependencies":[{"ref":"app"},{"ref":"lib","dependsOn":[]}]}
+                        """);
+        var policy =
+                policy(
+                        """
+                        name: completeness
+                        version: "1"
+                        rules:
+                          - id: unspecified
+                            when: >-
+                              !has(bom.version) && size(dependsOn) == 0
+                              && bom.dependencies.exists(d, d.ref == component['bom-ref'] && !has(d.dependsOn))
+                            message: Dependency information is missing.
+                          - id: leaf
+                            severity: info
+                            when: >-
+                              component == byRef['app'].components[0]
+                              && bom.dependencies.exists(d, d.ref == component['bom-ref'] && d.dependsOn == [])
+                            message: Explicitly has no dependencies.
+                        """);
+        var findings = policy.evaluate(saved).findings();
+        assertEquals(List.of("app", "lib"), findings.stream().map(Finding::ref).toList());
+        assertEquals(List.of("unspecified", "leaf"), findings.stream().map(Finding::rule).toList());
+    }
+
+    @Test
     void emptyInventoryPassesAndAllMatchingRulesFireOnEachComponent() throws Exception {
         var policy =
                 policy(

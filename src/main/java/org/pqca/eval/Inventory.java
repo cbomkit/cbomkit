@@ -18,8 +18,10 @@
 package org.pqca.eval;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import com.fasterxml.jackson.core.StreamReadFeature;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -43,10 +45,34 @@ final class Inventory {
                     .enable(DeserializationFeature.USE_LONG_FOR_INTS) // CEL int is a signed long.
                     .build();
 
-    @Nonnull private final Map<?, ?> bom;
-    @Nonnull private final List<Map<?, ?>> components = new ArrayList<>();
-    @Nonnull private final Map<String, Map<?, ?>> byRef = new HashMap<>();
+    @Nonnull private final Map<String, Object> bom;
+    @Nonnull private final List<Component> components = new ArrayList<>();
+    @Nonnull private final Map<String, Map<String, Object>> byRef = new HashMap<>();
     @Nonnull private final Map<String, List<String>> dependencies = new HashMap<>();
+
+    /** A view of the same component that CEL sees through bom, component and byRef. */
+    static final class Component {
+        @Nonnull private final Map<String, Object> fields;
+
+        private Component(@Nonnull Map<String, Object> fields) {
+            this.fields = fields;
+        }
+
+        @Nullable
+        String ref() {
+            return (String) fields.get("bom-ref");
+        }
+
+        @Nonnull
+        String name() {
+            return (String) fields.get("name");
+        }
+
+        @Nonnull
+        List<Map<String, Object>> occurrences() {
+            return objects(objectAt(fields, "evidence"), "occurrences");
+        }
+    }
 
     @Nonnull
     static Inventory read(@Nonnull Path file) throws IOException {
@@ -71,12 +97,12 @@ final class Inventory {
     }
 
     private Inventory(@Nonnull JsonNode root) {
-        bom = JSON.convertValue(root, Map.class);
-        if (bom.get("metadata") instanceof Map<?, ?> metadata
-                && metadata.get("component") instanceof Map<?, ?> subject) {
+        bom = JSON.convertValue(root, new TypeReference<>() {});
+        var subject = objectAt(bom, "metadata", "component");
+        if (!subject.isEmpty()) {
             add(subject);
         }
-        addChildren(bom);
+        objects(bom, "components").forEach(this::add);
         for (JsonNode edge : root.path("dependencies")) {
             String ref = edge.path("ref").asText();
             var targets = dependencies.computeIfAbsent(ref, ignored -> new ArrayList<>());
@@ -84,35 +110,47 @@ final class Inventory {
         }
     }
 
-    private void addChildren(@Nonnull Map<?, ?> parent) {
-        if (parent.get("components") instanceof List<?> children) {
-            for (Object child : children) {
-                add((Map<?, ?>) child);
-            }
+    // The CycloneDX schema verifies these field shapes before Jackson converts the tree for CEL.
+    // Defaults apply only to traversal; omitted fields stay absent in the policy inputs.
+    @Nonnull
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> objectAt(
+            @Nonnull Map<String, Object> parent, @Nonnull String... path) {
+        for (String key : path) {
+            parent = (Map<String, Object>) parent.getOrDefault(key, Map.of());
         }
-    }
-
-    private void add(@Nonnull Map<?, ?> component) {
-        components.add(component);
-        if (component.get("bom-ref") instanceof String ref
-                && byRef.putIfAbsent(ref, component) != null) {
-            throw new IllegalArgumentException("Duplicate component bom-ref '" + ref + "'");
-        }
-        addChildren(component);
+        return parent;
     }
 
     @Nonnull
-    List<Map<?, ?>> components() {
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> objects(
+            @Nonnull Map<String, Object> parent, @Nonnull String key) {
+        return (List<Map<String, Object>>) parent.getOrDefault(key, List.of());
+    }
+
+    private void add(@Nonnull Map<String, Object> fields) {
+        var component = new Component(fields);
+        components.add(component);
+        String ref = component.ref();
+        if (ref != null && byRef.putIfAbsent(ref, fields) != null) {
+            throw new IllegalArgumentException("Duplicate component bom-ref '" + ref + "'");
+        }
+        objects(fields, "components").forEach(this::add);
+    }
+
+    @Nonnull
+    List<Component> components() {
         return components;
     }
 
     @Nonnull
-    Map<String, Object> bindings(@Nonnull Map<?, ?> component) {
+    Map<String, Object> bindings(@Nonnull Component component) {
         var bindings = new HashMap<String, Object>();
         bindings.put("bom", bom);
-        bindings.put("component", component);
+        bindings.put("component", component.fields);
         bindings.put("byRef", byRef);
-        bindings.put("dependsOn", dependencies.getOrDefault(component.get("bom-ref"), List.of()));
+        bindings.put("dependsOn", dependencies.getOrDefault(component.ref(), List.of()));
         return bindings;
     }
 }
