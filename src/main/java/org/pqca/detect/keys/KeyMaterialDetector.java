@@ -26,12 +26,13 @@ import org.pqca.detect.Findings;
 import org.pqca.files.FileContent;
 
 import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Reports keys and certificates in PEM, OpenSSH, OpenPGP and binary DER files. */
+/** Reports keys and certificates in PEM, SSH, OpenPGP and binary DER files. */
 public final class KeyMaterialDetector implements Detector {
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
@@ -67,7 +68,7 @@ public final class KeyMaterialDetector implements Detector {
                 nodes.add(MaterialMapper.map(material, object.location()));
             }
             return nodes;
-        } catch (IOException | RuntimeException unreadable) {
+        } catch (IOException | GeneralSecurityException | RuntimeException unreadable) {
             // Scanned files can contain truncated, unsupported or unrelated encodings.
             return List.of();
         }

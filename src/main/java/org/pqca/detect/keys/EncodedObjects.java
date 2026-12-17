@@ -20,6 +20,8 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import org.apache.sshd.common.config.keys.loader.KeyPairResourceParser;
+import org.apache.sshd.common.config.keys.loader.ssh2.Ssh2PublicKeyEntryDecoder;
 import org.pqca.detect.keys.EncodedObject.Encoding;
 import org.pqca.files.FileContent;
 
@@ -36,11 +38,12 @@ final class EncodedObjects {
     private static final Pattern BLOCK_START =
             Pattern.compile(
                     "-----BEGIN ((?:[A-Z0-9 ]+ )?(?:KEY|CERTIFICATE)|PKCS7|CMS"
+                            + "|(?:NEW )?CERTIFICATE REQUEST"
                             + "|PGP (?:PRIVATE|PUBLIC) KEY BLOCK)-----[ \\t]*");
 
     @Nonnull
-    private static final Pattern SSH_PUBLIC =
-            Pattern.compile("^(?:ssh-|ecdsa-)[\\w-]+ ([A-Za-z0-9+/=]+)(?:\\s|$)");
+    private static final List<String> SSH2_MARKERS =
+            List.of(Ssh2PublicKeyEntryDecoder.BEGIN_MARKER, Ssh2PublicKeyEntryDecoder.END_MARKER);
 
     private EncodedObjects() {}
 
@@ -74,14 +77,32 @@ final class EncodedObjects {
             int line = index + 1;
             String text = lines.get(index);
 
-            // SSH public keys occupy a single line, even after an incomplete PEM block.
-            Matcher ssh = SSH_PUBLIC.matcher(text);
-            if (ssh.find()) {
+            if (text.contains(Ssh2PublicKeyEntryDecoder.BEGIN_MARKER)) {
+                // Stop at either marker so a missing footer cannot swallow the next block.
+                var next = KeyPairResourceParser.findMarkerLine(lines, index + 1, SSH2_MARKERS);
+                if (next != null && next.getValue() == 1) {
+                    int end = next.getKey();
+                    String ssh2 = String.join("\n", lines.subList(index, end + 1));
+                    objects.add(
+                            new EncodedObject(
+                                    Encoding.SSH2_PUBLIC,
+                                    "",
+                                    ssh2.getBytes(StandardCharsets.UTF_8),
+                                    file.location(line),
+                                    end + 1));
+                    index = end;
+                }
+                label = null;
+                continue;
+            }
+
+            // SSH key blobs start with the base64-encoded length of the key type.
+            if (text.contains("AAAA") && (text.contains("ssh-") || text.contains("ecdsa-"))) {
                 objects.add(
                         new EncodedObject(
                                 Encoding.OPENSSH_PUBLIC,
                                 "",
-                                ssh.group(1).getBytes(StandardCharsets.UTF_8),
+                                text.getBytes(StandardCharsets.UTF_8),
                                 file.location(line),
                                 line));
                 label = null;

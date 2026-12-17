@@ -198,6 +198,7 @@ files, where provided, for additional attributions.
   org.apache.commons:commons-compress
   org.apache.commons:commons-csv
   org.apache.commons:commons-lang3
+  org.apache.sshd:sshd-common
   org.cyclonedx:cyclonedx-core-java
   org.jspecify:jspecify
   org.snakeyaml:snakeyaml-engine

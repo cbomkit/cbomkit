@@ -17,22 +17,47 @@
  */
 package org.pqca.fixture;
 
+import org.apache.sshd.certificate.OpenSshCertificateBuilder;
+import org.apache.sshd.common.config.keys.PublicKeyEntry;
 import org.bouncycastle.crypto.params.AsymmetricKeyParameter;
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
 import org.bouncycastle.crypto.util.OpenSSHPublicKeyUtil;
 import org.bouncycastle.crypto.util.PublicKeyFactory;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.util.Base64;
 
-/** Builds OpenSSH container headers through the public key, without writing private key bytes. */
+/** Builds OpenSSH fixtures without writing private key bytes. */
 public final class OpenSshKeys {
     private OpenSshKeys() {}
+
+    public static byte[] publicBlob(PublicKey key) throws IOException {
+        return OpenSSHPublicKeyUtil.encodePublicKey(PublicKeyFactory.createKey(key.getEncoded()));
+    }
+
+    /** MINA's Ed25519 writer expects keys from the Bouncy Castle provider. */
+    public static KeyPair ed25519() throws NoSuchAlgorithmException {
+        return KeyPairGenerator.getInstance("Ed25519", new BouncyCastleProvider()).generateKeyPair();
+    }
+
+    public static String certificate(PublicKey subject, KeyPair ca) throws Exception {
+        var certificate =
+                OpenSshCertificateBuilder.userCertificate()
+                        .publicKey(subject)
+                        .id("private-key-id")
+                        .criticalOption("force-command", "hidden-certificate-command")
+                        .sign(ca);
+        return PublicKeyEntry.toString(certificate);
+    }
 
     public static byte[] bcryptOptions(int rounds) throws IOException {
         var options = new ByteArrayOutputStream();
