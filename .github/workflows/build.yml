@@ -18,6 +18,8 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      RUN_E2E: ${{ github.event_name == 'push' && github.ref == 'refs/heads/3.x' }}
     permissions:
       contents: read
       packages: read
@@ -45,19 +47,17 @@ jobs:
             exit 1
           fi
 
-      - name: Read the pinned Betterleaks version
-        id: betterleaks
-        run: |
-          echo "version=$(mvn -B -q help:evaluate -Dexpression=betterleaks.version -DforceStdout)" >> "$GITHUB_OUTPUT"
-
       - uses: actions/setup-go@v7
+        if: env.RUN_E2E == 'true'
         with:
           go-version: stable
           cache: false
 
       - name: Export Betterleaks' rule tests
+        if: env.RUN_E2E == 'true'
         run: |
-          git clone --depth 1 --branch "v${{ steps.betterleaks.outputs.version }}" \
+          version=$(mvn -B -q help:evaluate -Dexpression=betterleaks.version -DforceStdout)
+          git clone --depth 1 --branch "v$version" \
             https://github.com/betterleaks/betterleaks.git "$RUNNER_TEMP/betterleaks"
           mkdir -p "$RUNNER_TEMP/betterleaks/cmd/export-rule-tests"
           cp src/test/betterleaks/export-rule-tests/main.go "$RUNNER_TEMP/betterleaks/cmd/export-rule-tests/"
@@ -67,7 +67,15 @@ jobs:
       - name: Build and verify
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: mvn -B clean spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            mvn -B clean spotless:check test
+          elif [[ "$RUN_E2E" == true ]]; then
+            mvn -B clean spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
+          else
+            # Release and manual smoke tests need both the archive and the Theia fixtures.
+            mvn -B clean spotless:check verify -DskipITs
+          fi
 
       # Keep the verified archive available for local smoke tests as well.
       - uses: actions/upload-artifact@v7

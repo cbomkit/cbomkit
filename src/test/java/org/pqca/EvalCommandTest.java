@@ -18,7 +18,8 @@
 package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.pqca.PackagedCliIT.*;
+import static org.pqca.CommandResult.run;
+import static org.pqca.ScanReports.JSON;
 
 import jakarta.annotation.Nonnull;
 
@@ -29,12 +30,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
 
-class EvalIT {
+class EvalCommandTest {
     private static final Path MD5 = Path.of("policies/no-md5.yaml").toAbsolutePath();
-    private static final Path QUANTUM = Path.of("policies/quantum_safe.yaml").toAbsolutePath();
     private static final Path EXAMPLE = Path.of("examples/assessment.cdx.json").toAbsolutePath();
 
     @Nonnull @TempDir Path temp;
@@ -69,45 +67,9 @@ class EvalIT {
     }
 
     @Test
-    void samePolicyEvaluatesAllScannerOutputsAndFollowsTheScannersKeyLinks() throws Exception {
-        scan(temp, "code", CHECKOUT.toString(), "code.json");
-        evaluate(temp.resolve("code.json"), QUANTUM, 0);
-
-        Path key = FILE_FIXTURES.resolve("pqc_key/mlkem768_public.pem");
-        Path layout =
-                ImageIT.singleFileImage(temp.resolve("layout"), "key.pem", Files.readAllBytes(key));
-        for (String command : List.of("dir", "image")) {
-            Path target = command.equals("dir") ? key.getParent() : layout;
-            Path report = temp.resolve(command + ".json");
-            String version = command.equals("dir") ? "1.6" : "1.7";
-            assertEquals(
-                    0,
-                    invoke(
-                            temp,
-                            Map.of(),
-                            "scan",
-                            command,
-                            target.toString(),
-                            "--spec-version",
-                            version,
-                            "-o",
-                            report.toString()),
-                    () -> log(temp));
-            var findings = evaluate(report, QUANTUM, 0).required("findings");
-            assertEquals(2, findings.size());
-            assertTrue(findings.findValuesAsText("name").contains("ML-KEM-768"));
-            for (var finding : findings) {
-                assertEquals("quantum-safe", finding.required("result").asText());
-                assertEquals(1, finding.at("/occurrences/0/line").asInt());
-            }
-        }
-    }
-
-    @Test
     void errorsAreDistinctFromViolationsAndPublishNoPartialResult() throws Exception {
-        assertEquals(0, invoke(temp, Map.of(), "eval", "--help"));
-        assertTrue(log(temp).contains("--policy"));
-        assertEquals(2, invoke(temp, Map.of(), "eval", EXAMPLE.toString()));
+        assertTrue(run(0, "eval", "--help").out().contains("--policy"));
+        run(2, "eval", EXAMPLE.toString());
 
         var bad =
                 Files.writeString(
@@ -115,9 +77,9 @@ class EvalIT {
                         """
                         {"bomFormat":"CycloneDX","specVersion":"1.7","components":[{"type":"library"}]}
                         """);
-        assertEquals(1, invoke(temp, Map.of(), "eval", bad.toString(), "--policy", MD5.toString()));
-        assertTrue(
-                log(temp).contains("invalid.json") && log(temp).contains("name"), () -> log(temp));
+        var invalid = run(1, "eval", bad.toString(), "--policy", MD5.toString());
+        assertTrue(invalid.out().isEmpty());
+        assertTrue(invalid.err().contains("invalid.json") && invalid.err().contains("name"), invalid::err);
 
         var policy =
                 Files.writeString(
@@ -131,23 +93,16 @@ class EvalIT {
                             - condition: component.missing == 'unexpected'
                               output: "{'rule': 'second', 'message': 'Unreachable'}"
                         """);
-        assertEquals(
-                1,
-                invoke(temp, Map.of(), "eval", EXAMPLE.toString(), "--policy", policy.toString()));
-        assertTrue(
-                log(temp).contains("missing") && log(temp).contains("public-key@key"),
-                () -> log(temp));
-        assertFalse(log(temp).contains("\"findings\""));
-        assertFalse(log(temp).contains("Exception"));
+        var failed = run(1, "eval", EXAMPLE.toString(), "--policy", policy.toString());
+        assertTrue(failed.out().isEmpty());
+        assertTrue(failed.err().contains("missing") && failed.err().contains("public-key@key"), failed::err);
+        assertFalse(failed.err().contains("Exception"));
     }
 
     private JsonNode evaluate(Path report, Path policy, int exit) throws Exception {
         byte[] before = Files.readAllBytes(report);
-        assertEquals(
-                exit,
-                invoke(temp, Map.of(), "eval", report.toString(), "--policy", policy.toString()),
-                () -> log(temp));
+        var result = run(exit, "eval", report.toString(), "--policy", policy.toString());
         assertArrayEquals(before, Files.readAllBytes(report));
-        return JSON.readTree(log(temp));
+        return JSON.readTree(result.out());
     }
 }

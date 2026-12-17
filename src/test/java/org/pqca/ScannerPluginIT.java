@@ -43,10 +43,10 @@ class ScannerPluginIT {
     @Test
     void externalScannerAppearsInHelpAndWritesAReport() throws Exception {
         // Install the provider in an isolated copy of the distribution.
-        Path dist = PackagedCliIT.CLI.getParent();
+        Path dist = PackagedCli.CLI.getParent();
         Path launcher =
                 Files.copy(
-                        PackagedCliIT.CLI,
+                        PackagedCli.CLI,
                         temp.resolve("cbomkit"),
                         StandardCopyOption.COPY_ATTRIBUTES);
         Files.copy(dist.resolve("cbomkit.jar"), temp.resolve("cbomkit.jar"));
@@ -59,33 +59,16 @@ class ScannerPluginIT {
         writePluginJar(lib.resolve("example-scanner.jar"));
 
         // Check discovery and the positional argument label supplied by the provider.
-        Path log = temp.resolve("cli.log");
-        assertEquals(0, PackagedCliIT.invokeLauncher(launcher, temp, Map.of(), "scan", "--help"));
-        assertTrue(Files.readString(log).contains("Scan an example target."));
-        assertEquals(
-                0,
-                PackagedCliIT.invokeLauncher(
-                        launcher, temp, Map.of(), "scan", "example", "--help"));
-        assertTrue(Files.readString(log).contains("EXAMPLE"));
+        var help = PackagedCli.runLauncher(launcher, temp, Map.of(), "scan", "example", "--help");
+        assertTrue(help.contains("Scan an example target."));
+        assertTrue(help.contains("EXAMPLE"));
 
         // Exercise the same argument parsing and CycloneDX writer as the bundled scanners.
         String target = "example.org/sample:1.0";
-        assertEquals(
-                0,
-                PackagedCliIT.invokeLauncher(
-                        launcher,
-                        temp,
-                        Map.of(),
-                        "scan",
-                        "example",
-                        target,
-                        "--spec-version",
-                        "1.6",
-                        "-o",
-                        "reports/example.json"),
-                () -> PackagedCliIT.log(temp));
+        PackagedCli.runLauncher(launcher, temp, Map.of(), "scan", "example", target,
+                "--spec-version", "1.6", "-o", "reports/example.json");
         Path output = temp.resolve("reports/example.json");
-        var report = PackagedCliIT.readReport(output, Version.VERSION_16);
+        var report = PackagedCli.readReport(output, Version.VERSION_16);
         assertEquals(target, report.at("/components/0/name").asText());
     }
 

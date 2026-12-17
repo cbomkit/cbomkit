@@ -36,7 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 class CredentialsIT {
-    @Nonnull private static final Path SECRETS = PackagedCliIT.FILE_FIXTURES.resolve("secrets");
+    @Nonnull private static final Path SECRETS = PackagedCli.FILE_FIXTURES.resolve("secrets");
 
     @Nonnull
     private static List<Credential> credentials(

@@ -18,7 +18,7 @@
 package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.pqca.PackagedCliIT.*;
+import static org.pqca.ScanReports.*;
 
 import jakarta.annotation.Nonnull;
 
@@ -57,7 +57,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.zip.GZIPOutputStream;
 
-class CertificateIssuersIT {
+class CertificateIssuersTest {
     @Nonnull @TempDir Path temp;
 
     @ParameterizedTest
@@ -72,7 +72,6 @@ class CertificateIssuersIT {
         Path files = Files.createDirectory(temp.resolve("chain"));
         Path bundle = files.resolve("chain.pem");
         Files.writeString(bundle, pem(service) + pem(ca) + pem(anchor));
-        Path output = temp.resolve("report.json");
         for (boolean separate : List.of(false, true)) {
             if (separate) {
                 Files.delete(bundle);
@@ -80,10 +79,7 @@ class CertificateIssuersIT {
                 Files.write(files.resolve("ca.crt"), ca.getEncoded());
                 Files.write(files.resolve("root.crt"), anchor.getEncoded());
             }
-            assertEquals(0, invoke(temp, Map.of(), "scan", "dir", files.toString(),
-                    "--spec-version", version.getVersionString(), "-o", output.toString()), () -> log(temp));
-            var report = readReport(output, version);
-            assertReferences(report);
+            var report = directory(files, version);
             assertEquals(3, report.findValues("certificateProperties").size());
             var rootNode = certificate(report, anchor);
             var caNode = certificate(report, ca);
@@ -114,7 +110,7 @@ class CertificateIssuersIT {
                 pem(leaf) + pem(wrongKey) + pem(wrongIdentifier) + pem(wrongName) + pem(a) + pem(b));
         Files.write(files.resolve("leaf.der"), leaf.getEncoded());
         Files.write(files.resolve("issuer.der"), b.getEncoded());
-        var report = scan(temp, "dir", files.toString(), "cross.json");
+        var report = directory(files);
         var service = certificate(report, leaf);
         assertEquals(2, service.at("/evidence/occurrences").size());
         assertEquals(2, certificate(report, b).at("/evidence/occurrences").size());
@@ -177,7 +173,7 @@ class CertificateIssuersIT {
                 !mozilla/disabled.crt
                 #mozilla/commented.crt
                 """);
-        var report = scan(temp, "dir", files.toString(), "os.json",
+        var report = CommandResult.scan("dir", files, temp.resolve("os.json"),
                 "--trust-store", "/opt/app/root.pem", "--trust-store", "./custom/roots/");
         assertEquals(certificates.size(), report.findValues("certificateProperties").size());
         for (var entry : certificates.entrySet()) {
@@ -188,7 +184,7 @@ class CertificateIssuersIT {
             assertTrue(properties(node, "rootPrograms").isEmpty());
         }
 
-        var filtered = scan(temp, "dir", files.toString(), "filtered.json",
+        var filtered = CommandResult.scan("dir", files, temp.resolve("filtered.json"),
                 "--ignore", "etc/ca-certificates.conf", "--trust-store", "custom/roots",
                 "--ignore", "custom/roots/");
         for (String path : List.of("usr/share/ca-certificates/mozilla/selected.crt",
@@ -202,9 +198,9 @@ class CertificateIssuersIT {
         var files = Files.createDirectory(temp.resolve("empty"));
         var snapshot = Files.writeString(temp.resolve("invalid.gz"), "not a snapshot");
         var output = Files.writeString(temp.resolve("existing.json"), "previous report");
-        assertEquals(1, invoke(temp, Map.of(), "scan", "dir", files.toString(),
-                "--ccadb", snapshot.toString(), "-o", output.toString()));
-        assertTrue(log(temp).contains("Cannot read CCADB snapshot"), () -> log(temp));
+        var result = CommandResult.run(1, "scan", "dir", files.toString(),
+                "--ccadb", snapshot.toString(), "-o", output.toString());
+        assertTrue(result.err().contains("Cannot read CCADB snapshot"), result::err);
         assertEquals("previous report", Files.readString(output));
     }
 
@@ -237,7 +233,7 @@ class CertificateIssuersIT {
         Files.writeString(files.resolve("bundle.pem"),
                 pem(service) + pem(anchor) + pem(reissued) + pem(privateLeaf));
         Files.write(files.resolve("forged.crt"), forged);
-        var report = scan(temp, "dir", files.toString(), "offline.json", "--ccadb", snapshot.toString());
+        var report = CommandResult.scan("dir", files, temp.resolve("offline.json"), "--ccadb", snapshot.toString());
         assertEquals(5, report.findValues("certificateProperties").size());
         assertEquals(List.of("2025-01-02"), properties(report.get("metadata"), "ccadbDate"));
         var rootNode = certificate(report, anchor);
@@ -256,7 +252,7 @@ class CertificateIssuersIT {
         assertTrue(certificate(report, privateLeaf).path("properties").isEmpty());
 
         Files.write(files.resolve("issuer.der"), intermediate.getEncoded());
-        var local = scan(temp, "dir", files.toString(), "local.json", "--ccadb", snapshot.toString());
+        var local = CommandResult.scan("dir", files, temp.resolve("local.json"), "--ccadb", snapshot.toString());
         var ca = certificate(local, intermediate);
         assertEquals(List.of("Chrome"), properties(ca, "intermediatePrograms"));
         assertTrue(properties(ca, "rootPrograms").isEmpty());

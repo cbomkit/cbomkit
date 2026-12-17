@@ -86,22 +86,17 @@ class RegistryAuthIT {
             // An unreadable credential configuration would fail the public pull if ORAS opened it.
             Files.writeString(auth, "invalid JSON");
             Path output = temp.resolve("public.json");
-            assertEquals(0, PackagedCliIT.invoke(temp, "image", host + "/public", output, env));
-            PackagedCliIT.readReport(output, Version.VERSION_17);
+            PackagedCli.run(temp, env, "scan", "image", host + "/public", "-o", output.toString());
+            PackagedCli.readReport(output, Version.VERSION_17);
 
             // Require a stored credential on the second repository and verify the challenge retry.
-            Files.writeString(auth, PackagedCliIT.JSON.writeValueAsString(
+            Files.writeString(auth, ScanReports.JSON.writeValueAsString(
                     Map.of("auths", Map.of(host, Map.of("auth", CREDENTIAL)))));
             output = temp.resolve("private.json");
-            assertEquals(
-                    0,
-                    PackagedCliIT.invoke(
-                            temp, env, "scan", "image", host + "/private",
-                            "--spec-version", "1.6", "-o", output.toString()));
-            assertTrue(
-                    Files.readString(temp.resolve("cli.log"))
-                            .contains("Retrying with configured credentials"));
-            PackagedCliIT.readReport(output, Version.VERSION_16);
+            var log = PackagedCli.run(temp, env, "scan", "image", host + "/private",
+                    "--spec-version", "1.6", "-o", output.toString());
+            assertTrue(log.contains("Retrying with configured credentials"));
+            PackagedCli.readReport(output, Version.VERSION_16);
         } finally {
             server.stop(0);
         }

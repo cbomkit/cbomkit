@@ -1,0 +1,144 @@
+/*
+ * CBOMkit CLI
+ * Copyright (C) 2026 PQCA
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.pqca;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.pqca.ScanReports.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import org.bouncycastle.asn1.sec.ECPrivateKey;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
+import org.bouncycastle.asn1.x9.ECNamedCurveTable;
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
+import org.bouncycastle.cert.X509v3CertificateBuilder;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.pqca.fixture.Pkcs7Bundles;
+
+import java.math.BigInteger;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPairGenerator;
+import java.security.spec.ECGenParameterSpec;
+import java.util.Base64;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+
+class KeyEncodingTest {
+    @Test
+    void derAndPemShareTheKeyValueButKeepTheirOwnEvidence(@TempDir Path root) throws Exception {
+        var generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        byte[] key = generator.generateKeyPair().getPublic().getEncoded();
+        Files.write(root.resolve("public.der"), key);
+        Files.writeString(root.resolve("public.pem"),
+                "example\r\n\r\n" + Pkcs7Bundles.pem("PUBLIC KEY", key).replace("\n", "\r\n"));
+
+        var components = byReference(directory(root));
+        assertEquals(3, components.size());
+        var occurrences = new HashMap<String, JsonNode>();
+        for (var component : components.values()) {
+            var material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if ("public-key".equals(material.path("type").asText())) {
+                assertEquals("DER", material.get("format").asText());
+                assertEquals(Base64.getEncoder().encodeToString(key), material.get("value").asText());
+                occurrences.put(location(component), component.at("/evidence/occurrences/0"));
+                var algorithm = components.get(material.get("algorithmRef").asText());
+                assertEquals("secp256r1", algorithm.at("/cryptoProperties/algorithmProperties/curve").asText());
+                assertEquals("nist/P-256", algorithm.at("/cryptoProperties/algorithmProperties/ellipticCurve").asText());
+            }
+        }
+        assertEquals(JSON.readTree("{\"location\":\"public.der\"}"), occurrences.get("public.der"));
+        assertEquals(JSON.readTree("{\"location\":\"public.pem\",\"line\":3,\"offset\":0}"),
+                occurrences.get("public.pem"));
+    }
+
+    @Test
+    void explicitAndNamedP256KeysShareOneAlgorithm(@TempDir Path root) throws Exception {
+        var generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        var pair = generator.generateKeyPair();
+        var named = SubjectPublicKeyInfo.getInstance(pair.getPublic().getEncoded());
+        Files.write(root.resolve("named.pub"), named.getEncoded());
+
+        // Encode the same key with the full parameters, as OpenSSL's -param_enc explicit does.
+        var p256 = ECNamedCurveTable.getByName("secp256r1");
+        var explicit = new SubjectPublicKeyInfo(
+                new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, p256), named.getPublicKeyData());
+        Files.write(root.resolve("explicit.pub"), explicit.getEncoded());
+        var privateKey = new ECPrivateKey(p256.getN().bitLength(),
+                ((java.security.interfaces.ECPrivateKey) pair.getPrivate()).getS(), named.getPublicKeyData(), p256);
+        Files.writeString(root.resolve("explicit.key"), Pkcs7Bundles.pem("EC PRIVATE KEY", privateKey.getEncoded()));
+        var name = new X500Name("CN=explicit");
+        var now = new Date();
+        var certificate = new X509v3CertificateBuilder(name, BigInteger.ONE, now,
+                new Date(now.getTime() + 86_400_000L), name, explicit)
+                .build(new JcaContentSignerBuilder("SHA256withECDSA").build(pair.getPrivate()));
+        Files.write(root.resolve("explicit.crt"), certificate.getEncoded());
+
+        var report = directory(root);
+        var components = byReference(report);
+        var keys = new HashMap<String, String>();
+        for (var component : components.values()) {
+            var material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if (material.has("algorithmRef")) {
+                keys.put(material.get("type").asText() + " " + location(component),
+                        material.get("algorithmRef").asText());
+            }
+        }
+        String ref = keys.get("public-key named.pub");
+        assertNotNull(ref);
+        assertEquals(ref, keys.get("public-key explicit.pub"));
+        assertEquals(ref, keys.get("private-key explicit.key"));
+        assertEquals(ref, keys.get("public-key explicit.crt"));
+        assertEquals("EC-secp256r1", components.get(ref).get("name").asText());
+        var signature = components.get(report.findValue("signatureAlgorithmRef").asText());
+        assertEquals("ECDSA-secp256r1-SHA-256", signature.get("name").asText());
+    }
+
+    @Test
+    void copiesOfOneCertificateShareItsSubjectKeyAndOccurrences(@TempDir Path root) throws Exception {
+        String pem = Files.readString(Path.of("src/test/resources/fixtures/ec-certificate.pem"));
+        Files.writeString(root.resolve("ca.pem"), pem);
+        Files.writeString(root.resolve("bundle.pem"), "# bundle\n" + pem + pem);
+        Files.write(root.resolve("ca.der"),
+                Base64.getMimeDecoder().decode(pem.replaceAll("-----[A-Z ]+-----", "")));
+        var report = directory(root);
+        var components = byReference(report);
+        assertEquals(1, report.findValues("certificateProperties").size());
+        assertEquals(1, report.findValues("relatedCryptoMaterialProperties").size());
+        var certificate = components.values().stream()
+                .filter(c -> c.at("/cryptoProperties/certificateProperties").isObject())
+                .findFirst().orElseThrow();
+        assertTrue(certificate.get("name").asText().matches("certificate@id:[0-9a-f]{64}"));
+        var properties = certificate.at("/cryptoProperties/certificateProperties");
+        assertFalse(properties.has("certificateFormat"));
+        var key = components.get(properties.get("subjectPublicKeyRef").asText());
+        assertEquals("public-key", key.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText());
+        for (var component : List.of(certificate, key)) {
+            var hits = component.at("/evidence/occurrences").valueStream()
+                    .map(o -> o.path("location").asText() + ":" + o.path("line").asText()).sorted().toList();
+            assertEquals(List.of("bundle.pem:16", "bundle.pem:2", "ca.der:", "ca.pem:1"), hits);
+        }
+    }
+}

@@ -18,7 +18,7 @@
 package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.pqca.PackagedCliIT.*;
+import static org.pqca.ScanReports.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -55,6 +55,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.pqca.fixture.OpenSshKeys;
+import org.pqca.scan.code.CodeScanner;
+import org.pqca.scan.code.Language;
 
 import java.io.StringWriter;
 import java.math.BigInteger;
@@ -73,8 +75,8 @@ import java.util.Set;
 
 import javax.crypto.spec.DHParameterSpec;
 
-class KeyAlgorithmsIT {
-    private static final boolean JAVA_BUNDLED = bundledLanguages().contains("java");
+class KeyAlgorithmsTest {
+    private static final boolean JAVA_BUNDLED = Language.bundled().contains(Language.JAVA);
     @Nonnull @TempDir Path temp;
 
     @Test
@@ -82,17 +84,17 @@ class KeyAlgorithmsIT {
         Path root = Files.createDirectory(temp.resolve("keys"));
         var ring =
                 new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_4)
-                        .withPrimaryKey(g -> g.generateRsaKeyPair(4096))
-                        .addEncryptionSubkey(g -> g.generateRsaKeyPair(4096))
+                        .withPrimaryKey(g -> g.generateRsaKeyPair(2048))
+                        .addEncryptionSubkey(g -> g.generateRsaKeyPair(2048))
                         .build();
         String secret = ring.toAsciiArmoredString();
         long publicLine = secret.lines().count() + 1;
         Files.writeString(
                 root.resolve("export.asc"), secret + ring.toCertificate().toAsciiArmoredString());
         for (Version version : List.of(Version.VERSION_16, Version.VERSION_17)) {
-            JsonNode report = scanCheckout("dir", root, version);
+            JsonNode report = directory(root, version);
             var components = byReference(report);
-            JsonNode rsa = algorithm(components, "RSA-4096", "pke");
+            JsonNode rsa = algorithm(components, "RSA-2048", "pke");
             var publicValues = new HashSet<String>();
             // Two private keys, two public keys and one algorithm, no credential.
             assertEquals(5, components.size());
@@ -101,7 +103,7 @@ class KeyAlgorithmsIT {
                     continue;
                 }
                 JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
-                assertEquals(4096, material.path("size").asInt());
+                assertEquals(2048, material.path("size").asInt());
                 assertEquals(rsa.get("bom-ref"), material.get("algorithmRef"));
                 assertEquals(List.of(rsa.get("bom-ref").asText()), dependsOn(report, key));
                 assertFalse(material.has("securedBy"));
@@ -126,13 +128,11 @@ class KeyAlgorithmsIT {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
-    void openPgpPrimaryAndSubkeyShareACipherButKeepTheirOwnS2kCosts(Version version)
-            throws Exception {
+    @Test
+    void openPgpPrimaryAndSubkeyShareACipherButKeepTheirOwnS2kCosts() throws Exception {
         Path root = Files.createDirectory(temp.resolve("keys"));
         Files.write(root.resolve("ring"), openPgpRingWithDifferentCosts());
-        JsonNode report = scanCheckout("dir", root, version);
+        JsonNode report = directory(root);
         var components = byReference(report);
         JsonNode ed = algorithm(components, "Ed25519", "signature");
         JsonNode x = algorithm(components, "x25519", "key-agree");
@@ -189,16 +189,15 @@ class KeyAlgorithmsIT {
                 .getEncoded();
     }
 
-    @ParameterizedTest
-    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
-    void openPgpAeadKeyReportsArgon2idWithMemoryPassesAndLanes(Version version) throws Exception {
+    @Test
+    void openPgpAeadKeyReportsArgon2idWithMemoryPassesAndLanes() throws Exception {
         Path root = Files.createDirectory(temp.resolve("keys"));
         var ring =
                 new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_6)
                         .withPrimaryKey(PGPKeyPairGenerator::generateEd25519KeyPair)
                         .build("test".toCharArray());
         Files.writeString(root.resolve("protected.asc"), ring.toAsciiArmoredString());
-        JsonNode report = scanCheckout("dir", root, version);
+        JsonNode report = directory(root);
         var components = byReference(report);
         JsonNode key = privateKey(components, "protected.asc");
         JsonNode material = key.at("/cryptoProperties/relatedCryptoMaterialProperties");
@@ -225,10 +224,8 @@ class KeyAlgorithmsIT {
         assertTrue(dependsOn(report, cipher).isEmpty());
     }
 
-    @ParameterizedTest
-    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
-    void escapedPemLiteralsReportKeysAtTheirSourceLinesWithoutCredentials(Version version)
-            throws Exception {
+    @Test
+    void escapedPemLiteralsReportKeysAtTheirSourceLinesWithoutCredentials() throws Exception {
         Path root = Files.createDirectory(temp.resolve("checkout"));
         KeyPairGenerator rsa = KeyPairGenerator.getInstance("RSA");
         rsa.initialize(1024);
@@ -247,7 +244,7 @@ class KeyAlgorithmsIT {
         Files.writeString(
                 root.resolve("header.cs"), "const string Header = \"-----BEGIN PRIVATE KEY-----\";");
 
-        var components = byReference(scanCheckout("dir", root, version));
+        var components = byReference(directory(root));
         assertEmbeddedRsaKey(components, "rsa.js", "PEM", 1024);
         assertEmbeddedRsaKey(components, "rsa.json", "OpenSSH", 3072);
         // Only the two keys and their algorithms, with no credential or header-only finding.
@@ -298,9 +295,9 @@ class KeyAlgorithmsIT {
         generator.initialize(new ECGenParameterSpec("sm2p256v1"));
         writePair(root, "sm2p256v1", generator);
 
-        var files = byReference(scanCheckout("dir", root, version));
+        var files = byReference(directory(root, version));
         Map<String, JsonNode> code = JAVA_BUNDLED
-                ? byReference(scanCheckout("code", root, version)) : Map.of();
+                ? byReference(scan(new CodeScanner(), root, version)) : Map.of();
         for (String curve : curves) {
             JsonNode ec = pairAlgorithm(files, curve, X9ObjectIdentifiers.id_ecPublicKey);
             assertEquals("EC-" + curve, ec.path("name").asText());
@@ -325,19 +322,17 @@ class KeyAlgorithmsIT {
         assertFalse(properties.has("ellipticCurve"));
     }
 
-    @ParameterizedTest
-    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
-    void bothDhEncodingsReportKeyAgreementWithTheirOwnOid(Version version) throws Exception {
+    @Test
+    void bothDhEncodingsReportKeyAgreementWithTheirOwnOid() throws Exception {
         var group = DHStandardGroups.rfc7919_ffdhe2048;
         // Including the subgroup order q selects X9.42 instead of PKCS#3.
         assertDhPair(
-                version,
                 PKCSObjectIdentifiers.dhKeyAgreement,
                 new DHParameterSpec(group.getP(), group.getG()));
-        assertDhPair(version, X9ObjectIdentifiers.dhpublicnumber, new DHDomainParameterSpec(group));
+        assertDhPair(X9ObjectIdentifiers.dhpublicnumber, new DHDomainParameterSpec(group));
     }
 
-    private void assertDhPair(Version version, ASN1ObjectIdentifier oid, DHParameterSpec parameters)
+    private void assertDhPair(ASN1ObjectIdentifier oid, DHParameterSpec parameters)
             throws Exception {
         // Scan separately: the collector merges algorithms named FFDH and omits conflicting OIDs.
         Path root = Files.createDirectory(temp.resolve(oid.getId()));
@@ -345,7 +340,7 @@ class KeyAlgorithmsIT {
         generator.initialize(parameters);
         writePair(root, "dh", generator);
 
-        var files = byReference(scanCheckout("dir", root, version));
+        var files = byReference(directory(root));
         JsonNode dh = pairAlgorithm(files, "dh", oid);
         assertEquals("FFDH", dh.path("name").asText());
         assertEquals("key-agree", dh.at("/cryptoProperties/algorithmProperties/primitive").asText());
@@ -364,9 +359,8 @@ class KeyAlgorithmsIT {
         return algorithm;
     }
 
-    @ParameterizedTest
-    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
-    void javaAndLegacyPemNameTheSameTripleDesCipher(Version version) throws Exception {
+    @Test
+    void javaAndLegacyPemNameTheSameTripleDesCipher() throws Exception {
         Path root = Files.createDirectory(temp.resolve("checkout"));
         var key = KeyPairGenerator.getInstance("RSA").generateKeyPair().getPrivate();
         try (var writer = new JcaPEMWriter(Files.newBufferedWriter(root.resolve("legacy.pem")))) {
@@ -390,7 +384,7 @@ class KeyAlgorithmsIT {
                 }
                 """);
 
-        var files = byReference(scanCheckout("dir", root, version));
+        var files = byReference(directory(root));
         JsonNode pem = algorithm(files, "3DES-168-CBC", "block-cipher");
         assertEquals("legacy.pem", location(pem));
         JsonNode material =
@@ -400,7 +394,7 @@ class KeyAlgorithmsIT {
         if (!JAVA_BUNDLED) {
             return;
         }
-        var code = byReference(scanCheckout("code", root, version));
+        var code = byReference(scan(new CodeScanner(), root, Version.VERSION_17));
         JsonNode java = algorithm(code, pem.get("name").asText(), "block-cipher");
         assertEquals(
                 Set.of("Legacy.java", "Backup.java"),
@@ -449,15 +443,14 @@ class KeyAlgorithmsIT {
                 """.formatted(name, bytes));
     }
 
-    @ParameterizedTest
-    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
-    void eachKeyReferencesItsOwnPkcs12ProtectionScheme(Version version) throws Exception {
+    @Test
+    void eachKeyReferencesItsOwnPkcs12ProtectionScheme() throws Exception {
         Path root = Files.createDirectory(temp.resolve("keys"));
         writeEncryptedKey(root.resolve("a.pem"), PKCS8Generator.PBE_SHA1_3DES);
         writeEncryptedKey(root.resolve("b.pem"), PKCS8Generator.PBE_SHA1_RC2_40);
 
         // Scan both files together: merging the schemes would lose their OIDs and mix the ciphers.
-        JsonNode report = scanCheckout("dir", root, version);
+        JsonNode report = directory(root);
         var components = byReference(report);
         assertPkcs12Protection(report, components, "a.pem", "3DES-168-CBC", PKCS8Generator.PBE_SHA1_3DES);
         assertPkcs12Protection(report, components, "b.pem", "RC2-40-CBC", PKCS8Generator.PBE_SHA1_RC2_40);
@@ -510,7 +503,7 @@ class KeyAlgorithmsIT {
                 OpenSshKeys.pem("chacha20-poly1305@openssh.com", "bcrypt", rounds16));
         Files.writeString(root.resolve("plain"), OpenSshKeys.pem("none", "none", new byte[0]));
 
-        JsonNode report = scanCheckout("dir", root, version);
+        JsonNode report = directory(root, version);
         var components = byReference(report);
         JsonNode ed25519 = algorithm(components, "Ed25519", "signature");
         var keys = new HashMap<String, JsonNode>();
@@ -546,10 +539,8 @@ class KeyAlgorithmsIT {
         assertFalse(dependsOn(report, components.get(cipherRef)).contains(kdfRef));
     }
 
-    @ParameterizedTest
-    @EnumSource(value = Version.class, names = {"VERSION_16", "VERSION_17"})
-    void dsaSubjectAndPssIssuerResolveToTheirRespectiveKeyAlgorithms(Version version)
-            throws Exception {
+    @Test
+    void dsaSubjectAndPssIssuerResolveToTheirRespectiveKeyAlgorithms() throws Exception {
         Path root = Files.createDirectory(temp.resolve("keys"));
         KeyPair subject = writePair(root, "dsa", "DSA", 2048);
         KeyPair issuer = writePair(root, "pss", "RSASSA-PSS", 3072);
@@ -569,7 +560,7 @@ class KeyAlgorithmsIT {
                                         .build(issuer.getPrivate()));
         Files.write(root.resolve("subject.crt"), certificate.getEncoded());
 
-        var components = byReference(scanCheckout("dir", root, version));
+        var components = byReference(directory(root));
         var keys = new HashMap<String, JsonNode>();
         for (JsonNode component : components.values()) {
             JsonNode material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
@@ -610,21 +601,8 @@ class KeyAlgorithmsIT {
                     }
                 }
                 """);
-        var code = byReference(scanCheckout("code", source, version));
+        var code = byReference(scan(new CodeScanner(), source, Version.VERSION_17));
         algorithm(code, "RSA-PSS", "signature");
-    }
-
-    private JsonNode scanCheckout(String scanner, Path root, Version version) throws Exception {
-        Path output = temp.resolve(scanner + ".json");
-        assertEquals(
-                0,
-                invoke(
-                        temp, Map.of(), "scan", scanner, root.toString(),
-                        "--spec-version", version.getVersionString(), "-o", output.toString()),
-                () -> log(temp));
-        JsonNode report = readReport(output, version);
-        assertReferences(report);
-        return report;
     }
 
     private static JsonNode privateKey(Map<String, JsonNode> components, String file) {

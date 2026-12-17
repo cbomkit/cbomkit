@@ -18,7 +18,7 @@
 package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.pqca.PackagedCliIT.*;
+import static org.pqca.ScanReports.*;
 
 import jakarta.annotation.Nonnull;
 
@@ -55,7 +55,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
-class CertificateFieldsIT {
+class CertificateFieldsTest {
     @Nonnull @TempDir Path temp;
 
     @Test
@@ -73,7 +73,7 @@ class CertificateFieldsIT {
         Files.writeString(files.resolve("service.pem"), Pkcs7Bundles.pem("CERTIFICATE", service));
         Files.write(files.resolve("bare.der"), Pkcs7Bundles.certificate("bare").getEncoded());
 
-        JsonNode report = scan(temp, "dir", files.toString(), "certificates.json");
+        JsonNode report = directory(files);
         var components = byReference(report);
         var certificates = new HashMap<String, JsonNode>();
         for (var component : components.values()) {
@@ -125,14 +125,7 @@ class CertificateFieldsIT {
                 HexFormat.of().formatHex(digest.digest(leaf.getPublic().getEncoded())),
                 key.at("/cryptoProperties/relatedCryptoMaterialProperties/fingerprint/content").asText());
 
-        Path legacy = temp.resolve("legacy.json");
-        assertEquals(
-                0,
-                invoke(temp, Map.of(), "scan", "dir", files.toString(),
-                        "--spec-version", "1.6", "-o", legacy.toString()),
-                () -> log(temp));
-        JsonNode old = readReport(legacy, Version.VERSION_16);
-        assertReferences(old);
+        JsonNode old = directory(files, Version.VERSION_16);
         assertEquals(4, old.findValues("certificateProperties").size());
         for (String field :
                 List.of("serialNumber", "certificateExtensions", "fingerprint", "certificateFileExtension")) {
@@ -158,7 +151,7 @@ class CertificateFieldsIT {
         Path files = Files.createDirectory(temp.resolve("certificates"));
         Files.write(files.resolve("signer.der"), certificate.getEncoded());
 
-        JsonNode report = scan(temp, "dir", files.toString(), "signer.json");
+        JsonNode report = directory(files);
         var properties = report.findValues("certificateProperties").getFirst();
         assertEquals(Map.of("keyUsage", "digitalSignature"), extensions(properties));
         var signature = byReference(report).get(properties.get("signatureAlgorithmRef").asText());

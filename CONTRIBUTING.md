@@ -100,13 +100,15 @@ Run these commands from the repository root with JDK 21:
 | --- | --- |
 | `mvn spotless:apply` | Add or update Apache 2.0 headers. Maven also runs this during `validate`. |
 | `mvn spotless:check` | Check headers without editing files. CI runs this before the build. |
-| `mvn test` | Run the unit tests without packaging the CLI. |
-| `mvn verify` | Build the distribution and run unit and integration tests. |
+| `mvn test` | Run unit, scanner and command tests in the test JVM. |
+| `mvn verify` | Also build the distribution, fetch the Theia fixtures and run the integration tests. |
 | `mvn clean verify -DregistryIT=true` | Also test a local registry. Requires Docker. |
 
-The integration tests run the packaged CLI against a multi-module checkout, [Theia fixtures](src/test/fixtures/README.md), and a two-layer OCI image. They check findings for the bundled languages and rejection of omitted languages, both CycloneDX schemas, asset relationships, evidence locations, and the omission of credential values. The optional registry test starts `registry:3.0.0` on a loopback port, copies the fixture image, checks its manifest digest, compares the directory, layout, and registry reports, and removes the container.
+[Build CLI](.github/workflows/build.yml) runs `mvn -B clean spotless:check test` on pull requests. Pushes to `3.x` run `verify` with the Betterleaks conformance tests. Release branches and manual builds skip Maven integration tests and keep the distribution and bundle smoke tests.
 
-Spotless uses the full license header for Java application and test code and short SPDX headers for scripts, configuration, documentation, and sample sources. The sample project’s line numbers are part of the evidence assertions in [PackagedCliIT](src/test/java/org/pqca/PackagedCliIT.java).
+Use `*Test` for new cases. Test the detector or scanner directly for findings and relationships, and use `Main.commandLine()` for option parsing and exit codes. Reserve `*IT` for checks that need the packaged launcher, isolated process environment or [Theia fixtures](src/test/fixtures/README.md). The packaged tests cover a multi-module checkout, directory scanning and redaction, image scanning followed by policy evaluation, registry authentication, logging and external plugin discovery. The optional registry test starts `registry:3.0.0` on a loopback port, checks the copied image’s manifest digest, compares the directory, layout and registry reports, and removes the container.
+
+Spotless uses the full license header for Java application and test code and short SPDX headers for scripts, configuration, documentation, and sample sources. The sample project’s line numbers are part of the evidence assertions in [Checkout](src/test/java/org/pqca/Checkout.java).
 
 When changing runtime dependencies, check `mvn dependency:list -DincludeScope=runtime` against [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Maven collects the dependency JARs’ license and notice files during `prepare-package`. Add any missing license texts to [META-INF/third-party](src/main/resources/META-INF/third-party/) and update the source links in the notices.
 
@@ -114,7 +116,7 @@ When changing runtime dependencies, check `mvn dependency:list -DincludeScope=ru
 
 The build downloads the pinned [Betterleaks rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) and license, checks their SHA-256 digests, and packages them in `cbomkit.jar`. The CLI runs the rules in Java: [RE2J](https://github.com/google/re2j) matches RE2 expressions, [JTokkit](https://github.com/knuddelsgmbh/jtokkit) counts `cl100k_base` tokens for the `tokenRatio` filter, and `detect.credentials` evaluates Expr filters.
 
-The [Build workflow](.github/workflows/build.yml) also replays Betterleaks’ rule tests. They contain realistic-looking tokens, so the workflow exports them from the pinned Go sources at test time. To run them locally with Go installed:
+On pushes to `3.x`, the workflow exports Betterleaks’ rule tests from the pinned Go sources. They contain realistic-looking tokens, so they stay outside the repository. To run them locally with Go installed:
 
 ```sh
 work=$(mktemp -d)
@@ -122,7 +124,7 @@ git clone --depth 1 --branch v2.0.2 https://github.com/betterleaks/betterleaks.g
 mkdir -p "$work/betterleaks/cmd/export-rule-tests"
 cp src/test/betterleaks/export-rule-tests/main.go "$work/betterleaks/cmd/export-rule-tests/"
 (cd "$work/betterleaks" && go run ./cmd/export-rule-tests "$work/rule-tests.json")
-mvn verify -DbetterleaksRuleTests="$work/rule-tests.json"
+mvn test -DbetterleaksRuleTests="$work/rule-tests.json"
 ```
 
 ## Code layout
@@ -151,7 +153,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 Keep the [policy inputs](docs/evaluation.md#policy-inputs) in `CbomContext.bindings` and `PolicyLoader.environment` in sync. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in `CbomContext` when they become available. Keep decisions such as which algorithms to flag in the policy file.
 
-When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `QuantumSafePolicyTest` covers saved reports and `EvalIT` runs the packaged CLI against fresh scanner output. Bump the policy version when its decisions change. When upgrading CEL-Java, verify that the policy still compiles within the composer and optimizer limits in `PolicyLoader`.
+When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `QuantumSafePolicyTest` covers saved reports and `ImageEvaluationIT` runs the packaged CLI against fresh image scanner output. Bump the policy version when its decisions change. When upgrading CEL-Java, verify that the policy still compiles within the composer and optimizer limits in `PolicyLoader`.
 
 ## Adding a scanner
 

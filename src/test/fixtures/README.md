@@ -1,7 +1,7 @@
 <!-- Copyright (C) 2026 PQCA -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-The source checkout contains small synthetic examples for the packaged CLI tests. Its two Java modules deliberately use the same source filename and class name.
+The source checkout contains small synthetic examples for the command and packaged CLI tests. Its two Java modules deliberately use the same source filename and class name.
 
 Before integration tests, the Maven Download Plugin downloads the pinned `cbomkit/cbomkit-theia` v1.3.0 source archive and verifies its SHA-256. The `prepare-theia-fixtures` execution in [pom.xml](../../../pom.xml) selects files from `testdata/<group>/dir/` and extracts them to `target/theia-fixtures/<group>/`.
 

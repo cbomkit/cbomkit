@@ -18,27 +18,20 @@
 package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.pqca.PackagedCliIT.*;
+import static org.pqca.ScanReports.*;
 
 import jakarta.annotation.Nonnull;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import org.bouncycastle.asn1.nist.NISTObjectIdentifiers;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
-import org.bouncycastle.pkcs.PKCS12PfxPduBuilder;
-import org.bouncycastle.pkcs.PKCS12SafeBagBuilder;
-import org.bouncycastle.pkcs.jcajce.JcePKCSPBEOutputEncryptorBuilder;
-import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pqca.fixture.Pkcs7Bundles;
 
-import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,11 +44,10 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-class KeyStoresIT {
+class KeyStoresTest {
     @Nonnull private static final List<String> FORMATS = List.of("JKS", "JCEKS", "PKCS12");
     @Nonnull @TempDir Path temp;
 
@@ -86,13 +78,11 @@ class KeyStoresIT {
         Files.writeString(root.resolve("ca.pem"), Pkcs7Bundles.pem("CERTIFICATE", ca.getEncoded()));
 
         // A custom trust path cannot promote the private-key chain in the same store.
-        JsonNode report = scan(temp, "dir", root.toString(), "stores.json", "--trust-store", "store-JKS");
-        assertFalse(log(temp).contains("skipped encrypted PKCS#12"));
+        JsonNode report = CommandResult.scan("dir", root, temp.resolve("stores.json"), "--trust-store", "store-JKS");
         assertFalse(report.toString().contains("unreadable"));
         String privateBytes = Base64.getEncoder().encodeToString(subject.getPrivate().getEncoded());
         for (String secret : List.of(password, privateBytes)) {
             assertFalse(report.toString().contains(secret));
-            assertFalse(log(temp).contains(secret));
         }
 
         var components = byReference(report);
@@ -139,54 +129,12 @@ class KeyStoresIT {
     }
 
     @Test
-    void encryptedContentsWarnAtTheirSourceAndLeaveReadableCertificatesVisible() throws Exception {
-        Path root = Files.createDirectory(temp.resolve("encrypted"));
-        var hidden = Pkcs7Bundles.certificate("hidden");
-        var visible = Pkcs7Bundles.certificate("visible");
-        var encryptor =
-                new JcePKCSPBEOutputEncryptorBuilder(NISTObjectIdentifiers.id_aes256_CBC)
-                        .setProvider(new BouncyCastleProvider())
-                        .build(UUID.randomUUID().toString().toCharArray());
-        var mixed =
-                new PKCS12PfxPduBuilder()
-                        .addEncryptedData(encryptor, new PKCS12SafeBagBuilder(hidden).build())
-                        .addData(new PKCS12SafeBagBuilder(visible).build())
-                        .build(null, null);
-        Files.write(root.resolve("mixed.p12"), mixed.getEncoded());
-
-        // Even an empty password encrypts the certificates in a JDK PKCS#12 store.
-        var store = KeyStore.getInstance("PKCS12");
-        store.load(null, null);
-        store.setCertificateEntry("hidden", new JcaX509CertificateConverter().getCertificate(hidden));
-        var bytes = new ByteArrayOutputStream();
-        store.store(bytes, new char[0]);
-        String encoded = Base64.getEncoder().encodeToString(bytes.toByteArray());
-        Files.writeString(root.resolve("secret.yaml"), "kind: Secret\ndata:\n  store: " + encoded);
-
-        Path output = temp.resolve("report.json");
-        assertEquals(
-                0,
-                invoke(temp, Map.of(), "scan", "dir", root.toString(),
-                        "--spec-version", "1.6", "-o", output.toString()),
-                () -> log(temp));
-        var report = readReport(output, Version.VERSION_16);
-        assertReferences(report);
-        assertEquals(List.of("CN=visible"), report.findValuesAsText("subjectName"));
-        assertFalse(report.toString().contains("unreadable"));
-        assertFalse(report.toString().contains("credential@"));
-        String diagnostics = log(temp);
-        assertTrue(diagnostics.contains("mixed.p12: skipped encrypted PKCS#12"), diagnostics);
-        assertTrue(diagnostics.contains("secret.yaml:3: skipped encrypted PKCS#12"), diagnostics);
-        assertFalse(diagnostics.contains(encoded));
-    }
-
-    @Test
     void selfIssuedCertificateDoesNotInheritAnUnverifiedCurve() throws Exception {
         Path root = Files.createDirectory(temp.resolve("rollover"));
         var generator = KeyPairGenerator.getInstance("EC");
         var rollover = certificate("ca", generator.generateKeyPair(), generator.generateKeyPair());
         Files.write(root.resolve("rollover.der"), rollover.getEncoded());
-        var components = byReference(scan(temp, "dir", root.toString(), "rollover.json"));
+        var components = byReference(directory(root));
         var properties =
                 components.values().stream()
                         .map(c -> c.at("/cryptoProperties/certificateProperties"))

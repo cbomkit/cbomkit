@@ -42,23 +42,28 @@ public final class Main {
     private Main() {}
 
     public static void main(@Nonnull String[] args) {
-        CommandLine cli = new CommandLine(new Main());
+        CommandLine cli;
         try {
-            cli.addSubcommand(ScanCommand.create());
-            cli.addSubcommand(new EvalCommand());
+            cli = commandLine();
         } catch (ServiceConfigurationError | CommandLine.InitializationException error) {
-            cli.getErr().println("cbomkit: " + error.getMessage());
+            System.err.println("cbomkit: " + error.getMessage());
             System.exit(CommandLine.ExitCode.SOFTWARE);
             return;
         }
+        System.exit(cli.execute(args));
+    }
+
+    @Nonnull
+    static CommandLine commandLine() {
+        CommandLine cli = new CommandLine(new Main());
+        cli.addSubcommand(ScanCommand.create());
+        cli.addSubcommand(new EvalCommand());
 
         // Keep failures concise. Picocli handles invalid arguments and usage help.
-        cli.setExecutionExceptionHandler(
+        return cli.setExecutionExceptionHandler(
                 (error, command, parsed) -> {
                     command.getErr().println("cbomkit: " + error.getMessage());
                     return CommandLine.ExitCode.SOFTWARE;
                 });
-
-        System.exit(cli.execute(args));
     }
 }
