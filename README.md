@@ -18,15 +18,19 @@ CBOMkit scans source code, directories, and container images for cryptographic a
 
 ## Installation
 
-Paste this line into Bash or Zsh on **Linux or macOS** (x64 or arm64), or Git Bash on **Windows** (x64):
+Use Bash or Zsh on **Linux or macOS** (x64 or arm64), or Git Bash on **Windows** (x64). The installer requires [jq](https://jqlang.org/download/).
+
+Run this command to install or upgrade to the latest stable CLI.[^beta]
 
 ```bash
-curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash
 ```
 
 The installer verifies the bundle’s SHA-256 checksum and installs `cbomkit` in `~/.local/bin`. Java 21 is included. If the installer adds that directory to your Bash or Zsh profile, open a new terminal.
 
-Run `cbomkit scan --help` to check the installation. To upgrade, use the installer from the new release.
+Run `cbomkit scan --help` to check the installation.
+
+[^beta]: If no stable CLI release is available yet, the installer prompts you to rerun the command with `--beta`.
 
 ## Usage
 
