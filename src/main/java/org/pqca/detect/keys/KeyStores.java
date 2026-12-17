@@ -28,6 +28,7 @@ import com.ibm.mapper.utils.DetectionLocation;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.pkcs.PKCSException;
 import org.pqca.detect.Findings;
+import org.pqca.detect.keys.Pkcs12Stores.CertificateBag;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -37,63 +38,133 @@ import java.security.KeyStoreSpi;
 import java.security.Provider;
 import java.security.Security;
 import java.security.cert.Certificate;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-/** Inventory store entries and certificate chains without ever asking for private key bytes. */
+/**
+ * Reports certificates and private key presence without reading private key bytes.
+ * A trusted entry contributes one certificate. A private key entry contributes one key and
+ * its certificate chain. Each finding keeps the alias and entry type as evidence.
+ */
 final class KeyStores {
     @Nonnull private static final Set<String> FORMATS = Set.of("JKS", "JCEKS", "PKCS12");
-
-    @Nonnull
-    private static final List<Provider.Service> PROVIDERS =
-            Arrays.stream(Security.getProviders())
-                    .flatMap(provider -> provider.getServices().stream())
-                    .filter(service -> service.getType().equals("KeyStore"))
-                    .filter(service -> FORMATS.contains(service.getAlgorithm()))
-                    .toList();
+    @Nonnull private static final List<Provider.Service> STORE_SERVICES = keyStoreServices();
 
     private KeyStores() {}
 
+    /** A recognized store belongs to this detector even when it cannot be opened. */
     static boolean detect(
             @Nonnull byte[] bytes, @Nonnull DetectionLocation source, @Nonnull Findings findings) {
-        KeyStore store = probe(bytes);
+        KeyStore store = identifyStore(bytes);
         if (store == null) {
             return false;
         }
 
         try {
-            if (store.getType().equals("PKCS12")) {
-                for (var bag : Pkcs12Stores.load(store, bytes)) {
-                    String context = "PKCS12 certBag" + (bag.alias() == null ? "" : ": " + bag.alias());
-                    findings.add(
-                            MaterialMapper.certificate(bag.certificate(), "DER", entry(source, context)));
-                }
-            } else {
-                // JKS and JCEKS expose certificates without checking the integrity password.
-                store.load(new ByteArrayInputStream(bytes), null);
-            }
-            for (String alias : Collections.list(store.aliases())) {
-                reportEntry(store, alias, source, findings);
+            List<CertificateBag> standaloneCertificates = loadStore(store, bytes);
+            reportEntries(store, source, findings);
+            for (CertificateBag bag : standaloneCertificates) {
+                reportStandaloneCertificate(bag, source, findings);
             }
         } catch (GeneralSecurityException | IOException | PKCSException | RuntimeException unreadable) {
-            // Report the coverage gap, not provider diagnostics or password material.
-            findings.add(
-                    new Configuration(
-                            store.getType().toLowerCase(Locale.ROOT),
-                            source.filePath(),
-                            List.of(new Setting(List.of(), "status", "unreadable", source.lineNumber())),
-                            List.of()));
+            findings.add(unreadableStore(store, source));
         }
         return true;
     }
 
-    /** Use the same provider probes as KeyStore.getInstance(File, ...), also for in-memory values. */
+    /** Load the Java entries and return any PKCS#12 certificates Java did not expose as entries. */
+    @Nonnull
+    private static List<CertificateBag> loadStore(@Nonnull KeyStore store, @Nonnull byte[] bytes)
+            throws GeneralSecurityException, IOException, PKCSException {
+        if (store.getType().equals("PKCS12")) {
+            return Pkcs12Stores.load(store, bytes);
+        }
+        // JKS and JCEKS expose certificates without checking the integrity password.
+        store.load(new ByteArrayInputStream(bytes), null);
+        return List.of();
+    }
+
+    private static void reportEntries(
+            @Nonnull KeyStore store,
+            @Nonnull DetectionLocation source,
+            @Nonnull Findings findings)
+            throws GeneralSecurityException, IOException {
+        String format = store.getType();
+        for (String alias : Collections.list(store.aliases())) {
+            if (store.isCertificateEntry(alias)) {
+                var location = entryLocation(source, format + " trustedCertEntry: " + alias);
+                reportCertificate(store.getCertificate(alias), location, findings);
+            } else if (store.entryInstanceOf(alias, KeyStore.PrivateKeyEntry.class)) {
+                var location = entryLocation(source, format + " PrivateKeyEntry: " + alias);
+                reportPrivateKeyEntry(format, store.getCertificateChain(alias), location, findings);
+            }
+        }
+    }
+
+    private static void reportPrivateKeyEntry(
+            @Nonnull String format,
+            @Nullable Certificate[] chain,
+            @Nonnull DetectionLocation location,
+            @Nonnull Findings findings)
+            throws GeneralSecurityException, IOException {
+        if (chain == null || chain.length == 0) {
+            findings.add(new PrivateKey(location, format));
+            return;
+        }
+
+        // The leaf's public key tells us the private key's algorithm without unlocking the key.
+        var leaf = reportCertificate(chain[0], location, findings);
+        findings.add(MaterialMapper.privateKey(leaf.getSubjectPublicKeyInfo(), format, null, location));
+        for (int i = 1; i < chain.length; i++) {
+            reportCertificate(chain[i], location, findings);
+        }
+    }
+
+    @Nonnull
+    private static X509CertificateHolder reportCertificate(
+            @Nonnull Certificate certificate,
+            @Nonnull DetectionLocation location,
+            @Nonnull Findings findings)
+            throws GeneralSecurityException, IOException {
+        var holder = new X509CertificateHolder(certificate.getEncoded());
+        findings.add(MaterialMapper.certificate(holder, "DER", location));
+        return holder;
+    }
+
+    private static void reportStandaloneCertificate(
+            @Nonnull CertificateBag bag, @Nonnull DetectionLocation source, @Nonnull Findings findings)
+            throws IOException {
+        String context = "PKCS12 certBag";
+        if (bag.alias() != null) {
+            context += ": " + bag.alias();
+        }
+        var location = entryLocation(source, context);
+        findings.add(MaterialMapper.certificate(bag.certificate(), "DER", location));
+    }
+
+    @Nonnull
+    private static DetectionLocation entryLocation(
+            @Nonnull DetectionLocation source, @Nonnull String context) {
+        return new DetectionLocation(
+                source.filePath(), source.lineNumber(), source.offSet(), List.of(context), null);
+    }
+
+    /** Provider diagnostics can contain secrets. Report only the format and the source. */
+    @Nonnull
+    private static Configuration unreadableStore(
+            @Nonnull KeyStore store, @Nonnull DetectionLocation source) {
+        var status = new Setting(List.of(), "status", "unreadable", source.lineNumber());
+        String format = store.getType().toLowerCase(Locale.ROOT);
+        return new Configuration(format, source.filePath(), List.of(status), List.of());
+    }
+
+    /** KeyStore.getInstance(File, ...) uses these same probes, but our input may live inside YAML. */
     @Nullable
-    private static KeyStore probe(@Nonnull byte[] bytes) {
-        for (var service : PROVIDERS) {
+    private static KeyStore identifyStore(@Nonnull byte[] bytes) {
+        for (var service : STORE_SERVICES) {
             try {
                 var probe = (KeyStoreSpi) service.newInstance(null);
                 if (probe.engineProbe(new ByteArrayInputStream(bytes))) {
@@ -107,43 +178,15 @@ final class KeyStores {
     }
 
     @Nonnull
-    private static DetectionLocation entry(@Nonnull DetectionLocation source, @Nonnull String context) {
-        return new DetectionLocation(
-                source.filePath(), source.lineNumber(), source.offSet(), List.of(context), null);
-    }
-
-    private static void reportEntry(
-            @Nonnull KeyStore store,
-            @Nonnull String alias,
-            @Nonnull DetectionLocation source,
-            @Nonnull Findings findings)
-            throws GeneralSecurityException, IOException {
-        boolean trusted = store.isCertificateEntry(alias);
-        if (!trusted && !store.entryInstanceOf(alias, KeyStore.PrivateKeyEntry.class)) {
-            return;
-        }
-        // The same certificate can be trusted in one store and part of a key chain in another.
-        String context =
-                store.getType() + (trusted ? " trustedCertEntry: " : " PrivateKeyEntry: ") + alias;
-        var location = entry(source, context);
-        Certificate[] chain =
-                trusted
-                        ? new Certificate[] {store.getCertificate(alias)}
-                        : store.getCertificateChain(alias);
-        if (chain == null || chain.length == 0) {
-            if (!trusted) {
-                findings.add(new PrivateKey(location, store.getType()));
-            }
-            return;
-        }
-        for (int i = 0; i < chain.length; i++) {
-            var holder = new X509CertificateHolder(chain[i].getEncoded());
-            findings.add(MaterialMapper.certificate(holder, "DER", location));
-            if (!trusted && i == 0) {
-                findings.add(
-                        MaterialMapper.privateKey(
-                                holder.getSubjectPublicKeyInfo(), store.getType(), null, location));
+    private static List<Provider.Service> keyStoreServices() {
+        List<Provider.Service> services = new ArrayList<>();
+        for (Provider provider : Security.getProviders()) {
+            for (var service : provider.getServices()) {
+                if (service.getType().equals("KeyStore") && FORMATS.contains(service.getAlgorithm())) {
+                    services.add(service);
+                }
             }
         }
+        return List.copyOf(services);
     }
 }
