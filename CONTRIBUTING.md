@@ -56,9 +56,19 @@ If you already installed a custom library under a different version, select it w
 
 ## Release bundles
 
-The [Build CLI workflow](.github/workflows/build.yml) verifies pull requests against `3.x`. On pushes to `3.x` and `3.*` tags, it also runs JDK 21’s `jpackage` on Linux and macOS (x64 and arm64) and Windows (x64) using the same Maven archive. Each runner installs its bundle and scans the sample project.
+The [Build CLI workflow](.github/workflows/build.yml) verifies pull requests against `3.x`. Run `bash scripts/test-install.sh` with `jq` to test release selection and upgrades offline. On pushes to `3.x` and `3.*` tags, the workflow also runs JDK 21’s `jpackage` on Linux and macOS (x64 and arm64) and Windows (x64) using the same Maven archive. Each runner installs and reinstalls its bundle and scans the sample project.
 
-To prepare a release, push the version tag (for example `3.0.0-beta.1`) at the tested `3.x` commit. Tag builds scan the sample project, Theia fixtures and `docker.io/library/nginx:alpine` with the unpacked distribution. After all platforms pass, the workflow creates a draft with a tag-specific `install.sh`, the archives and their SHA-256 checksums. Review the notes and assets before publishing. A tag with a prerelease suffix leaves the latest stable release on 2.x.
+To prepare a release, push a SemVer tag (for example `3.0.0-beta.2`) at the tested `3.x` commit. Tag builds scan the sample project, Theia fixtures and `docker.io/library/nginx:alpine` with the unpacked distribution. After all platforms pass, the workflow creates a draft with a tag-specific `install.sh`, the archives and their SHA-256 checksums. Check the notes, assets and prerelease flag before publishing. A tag with a prerelease suffix must be marked as a prerelease and leaves the latest stable release in place.
+
+Keep `3.x/install.sh` available at the URL below when changing the default branch. The stable and beta commands use `jq` to select the highest published 3.x SemVer in their channel. After publishing, rerun the appropriate command to verify the upgrade and check the printed version:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash -s -- --beta
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash -s -- --version 3.0.0-beta.1
+```
+
+While only 2.x is stable, the first command should stop and suggest `--beta`. The `--version` command and [installers attached to a release](https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh) stay pinned and skip the GitHub API lookup.
 
 To build and test a bundle locally after `mvn package`, put JDK 21’s `jpackage` on `PATH` and run:
 

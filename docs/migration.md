@@ -11,7 +11,7 @@ cbomkit scan dir ./rootfs -o dir.json
 cbomkit scan image docker.io/library/nginx:alpine -o image.json
 ```
 
-See [installation and CLI options](https://github.com/cbomkit/cbomkit/tree/3.0.0-beta.1#installation). When reporting a [migration problem](https://github.com/cbomkit/cbomkit/issues/new), include the version, command, platform and expected result. Use a small synthetic example instead of uploading credentials or private material.
+See [installation and CLI options](https://github.com/cbomkit/cbomkit/tree/3.x#installation). When reporting a [migration problem](https://github.com/cbomkit/cbomkit/issues/new), include the version, command, platform and expected result. Use a small synthetic example instead of uploading credentials or private material.
 
 ## From CBOMkit 2.x
 

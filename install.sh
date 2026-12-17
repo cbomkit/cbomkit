@@ -4,17 +4,68 @@
 
 set -euo pipefail
 
-# The release workflow sets this to the tag attached to this installer.
+# Only the installer attached to a release has a fixed version.
 version=
+
+# CLI tags are 3.x SemVer. Numeric identifiers cannot have leading zeroes.
+number='(0|[1-9][0-9]*)'
+identifier="($number|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+tag_pattern="^3\.$number\.$number(-$identifier(\.$identifier)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$"
 
 fail() {
     echo "cbomkit: $*" >&2
     exit 1
 }
 
+resolve_version() {
+    local beta=$1 page=1 file count
+    command -v jq >/dev/null || fail "Install jq to find the latest CLI release, or use --version <tag>."
+
+    # GitHub orders releases by date, not version. Check every page before
+    # choosing a tag, even when the first page contains a matching release.
+    while :; do
+        file="$work/releases-$page.json"
+        curl -fsSL --retry 3 "https://api.github.com/repos/cbomkit/cbomkit/releases?per_page=100&page=$page" \
+            -o "$file" || fail "Could not fetch CBOMkit releases."
+        count=$(jq -ej 'arrays | length' "$file") || fail "Invalid release list from GitHub."
+        [[ "$count" == 100 ]] || break
+        page=$((page + 1))
+    done
+
+    # Compare identifiers within one channel. Numbers precede strings and
+    # compare by digit count then text, without rounding large integers.
+    version=$(jq -sj --arg tag "$tag_pattern" --argjson beta "$beta" '
+        def precedence:
+            split("+")[0] | sub("-"; ".") | split(".") |
+            map(if test("^[0-9]+$") then [0, length, .] else [1, .] end);
+        [ .[][] | select(.draft == false and .prerelease == $beta)
+          | .tag_name | strings | select(test($tag))
+          | select((split("+")[0] | contains("-")) == $beta)
+        ] | max_by(precedence) // empty
+    ' "$work"/releases-*.json) || fail "Could not select a CBOMkit release."
+
+    if [[ -z "$version" ]]; then
+        if [[ "$beta" == true ]]; then
+            fail "No CBOMkit CLI prerelease has been published."
+        fi
+        fail "No stable CLI release is available. CBOMkit 2.x is the web app. Use 'bash -s -- --beta' to install the latest CLI prerelease."
+    fi
+}
+
 download() {
-    [[ "$version" =~ ^3\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
-        fail "Use install.sh from a CBOMkit 3.x release or supply a local bundle directory."
+    if [[ -n "$version" ]]; then
+        [[ $# -eq 0 ]] || fail "This installer is pinned to CBOMkit $version."
+    elif [[ $# -eq 0 ]]; then
+        resolve_version false
+    elif [[ $# -eq 1 && "$1" == --beta ]]; then
+        resolve_version true
+    elif [[ $# -eq 2 && "$1" == --version ]]; then
+        version=$2
+    else
+        fail "Usage: bash install.sh [--beta | --version <tag> | bundle-directory]"
+    fi
+    [[ "$version" =~ $tag_pattern ]] || fail "Invalid CBOMkit CLI version: $version"
+
     local url="https://github.com/cbomkit/cbomkit/releases/download/$version"
     echo "Downloading $archive for CBOMkit $version..."
     curl -fsSL --retry 3 "$url/$archive.sha256" -o "$work/$archive.sha256"
@@ -111,12 +162,10 @@ EOF
     fi
 
     # The release workflow also installs the local archive before publishing it.
-    if [[ $# -eq 1 ]]; then
+    if [[ $# -eq 1 && "$1" != -* && -d "$1" ]]; then
         cp "$1/$archive" "$1/$archive.sha256" "$work/"
-    elif [[ $# -eq 0 ]]; then
-        download
     else
-        fail "Usage: bash install.sh [bundle-directory]"
+        download "$@"
     fi
 
     read -r expected _ < "$work/$archive.sha256"

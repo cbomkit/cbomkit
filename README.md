@@ -18,15 +18,25 @@ CBOMkit scans source code, directories, and container images for cryptographic a
 
 ## Installation
 
-Paste this line into Bash or Zsh on **Linux or macOS** (x64 or arm64), or Git Bash on **Windows** (x64):
+Use Bash or Zsh on **Linux or macOS** (x64 or arm64), or Git Bash on **Windows** (x64). The stable and beta channels require [jq](https://jqlang.org/download/) to look up releases.
+
+To install the latest CLI prerelease, run this command. Rerun it to upgrade:
 
 ```bash
-curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash -s -- --beta
 ```
 
-The installer verifies the bundle’s SHA-256 checksum and installs `cbomkit` in `~/.local/bin`. Java 21 is included. If the installer adds that directory to your Bash or Zsh profile, open a new terminal.
+With no flags, the installer selects the latest stable CLI. While 2.x is the only stable release, it leaves your installation intact and prompts you to use `--beta`.
 
-Run `cbomkit scan --help` to check the installation. To upgrade, use the installer from the new release.
+```bash
+# Latest stable CLI
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash
+
+# Exact release for CI (no jq required)
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash -s -- --version 3.0.0-beta.1
+```
+
+The installer checks the bundle’s SHA-256 checksum and tests the launcher before replacing an existing installation. Java 21 is included. The command is installed in `~/.local/bin`. If the installer adds that directory to your Bash or Zsh profile, open a new terminal. Run `cbomkit scan --help` to check the installation.
 
 ## Usage
 
