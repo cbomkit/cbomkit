@@ -21,11 +21,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.pqca.PackagedCliIT.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -98,5 +101,42 @@ class BomEnrichmentIT {
         assertEquals(2, invoke(temp, Map.of(), "scan", "code", ".", "--bom", "input.json", "-o", "out.json"));
         assertEquals(valid, Files.readString(input));
         assertEquals("previous", Files.readString(output));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ref", "dependsOn", "provides"})
+    void danglingLocalEdgesDoNotReplaceTheReport(String field) throws Exception {
+        Path output = Files.writeString(temp.resolve("out.json"), "previous");
+        Path input = temp.resolve("input.json");
+        var bom = (ObjectNode) JSON.readTree(INPUT.formatted("1.7"));
+        ObjectNode edge = bom.putArray("dependencies").addObject();
+        edge.put("ref", "app");
+        if (field.equals("ref")) {
+            edge.put(field, "missing");
+        } else {
+            edge.putArray(field).add("missing");
+        }
+        Files.writeString(input, bom.toString());
+        assertNotEquals(0, invoke(temp, Map.of(), "scan", "dir", ".", "--bom", "input.json",
+                "-o", "out.json"));
+        assertEquals("previous", Files.readString(output));
+        assertEquals(bom, JSON.readTree(input.toFile()));
+    }
+
+    @Test
+    void nestedComponentsServicesAndExternalLinksStayIntact() throws Exception {
+        String original = """
+                {"bomFormat":"CycloneDX","specVersion":"1.7","version":1,
+                 "metadata":{"component":{"type":"application","name":"app","bom-ref":"app",
+                   "components":[{"type":"library","name":"nested","bom-ref":"nested"}]}},
+                 "services":[{"bom-ref":"api","name":"api"}],
+                 "dependencies":[{"ref":"app","dependsOn":["nested","api"]},
+                    {"ref":"nested","provides":["urn:cdx:12345678-1234-4234-8234-123456789abc/1#remote"]}]}
+                """;
+        Files.writeString(temp.resolve("input.json"), original);
+        assertEquals(0, invoke(temp, Map.of(), "scan", "dir", ".", "--bom", "input.json",
+                "-o", "out.json"), () -> log(temp));
+        assertEquals(JSON.readTree(original).get("dependencies"),
+                JSON.readTree(temp.resolve("out.json").toFile()).get("dependencies"));
     }
 }
