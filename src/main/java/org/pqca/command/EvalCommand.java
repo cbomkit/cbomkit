@@ -19,7 +19,7 @@ package org.pqca.command;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import org.pqca.eval.Policy;
+import org.pqca.eval.PolicyLoader;
 
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -49,12 +49,12 @@ public final class EvalCommand implements Callable<Integer> {
             names = "--policy",
             required = true,
             paramLabel = "FILE",
-            description = "Read CEL rules from a local YAML policy file.")
+            description = "Read a local CEL-Java YAML policy.")
     private Path policy;
 
     @Override
     public Integer call() throws IOException {
-        var result = Policy.read(policy).evaluate(report);
+        var result = PolicyLoader.load(policy).evaluate(report);
         // Publish only a complete evaluation, even if a later rule fails.
         var out = spec.commandLine().getOut();
         out.println(new ObjectMapper().writeValueAsString(result));

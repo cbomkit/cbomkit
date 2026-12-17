@@ -3,91 +3,93 @@
 #
 # Asymmetric readiness for the Sonar Cryptography 2.0.0 CycloneDX model.
 # A family classification is not approval of a particular implementation.
-name: quantum_safe
-version: "3.0.0"
-variables:
-  crypto: component.?cryptoProperties.orValue({})
-  asset: crypto.?assetType.orValue('')
-  material: crypto.?relatedCryptoMaterialProperties.orValue({})
-  isKey: >-
-    asset == 'related-crypto-material'
-    && material.?type.orValue('') in ['public-key', 'private-key']
-  # Keep the key's own evidence. securedBy is its protection, not its algorithm.
-  linked: >-
-    isKey && has(material.algorithmRef) && material.algorithmRef in byRef
-      ? byRef[material.algorithmRef] : {}
-  algorithm: >-
-    asset == 'algorithm' ? component :
-    linked.?cryptoProperties.assetType.orValue('') == 'algorithm' ? linked : {}
-  props: algorithm.?cryptoProperties.algorithmProperties.orValue({})
-  primitive: props.?primitive.orValue('')
-  family: props.?algorithmFamily.orValue('')
-  parameter: props.?parameterSetIdentifier.orValue('')
-  algName: algorithm.?name.orValue('')
-  subject: >-
-    asset == 'algorithm' || isKey || (component.type == 'cryptographic-asset' && asset == '')
-  # 1.7 registry families cover the pre-hash variants as well. In 1.6 use the
-  # mapper's complete names, including the FIPS 203, 204 and 205 parameter sets.
-  postQuantum: >-
-    (family == 'ML-KEM' && parameter in ['', '512', '768', '1024'])
-    || family in ['ML-DSA', 'SLH-DSA', 'LMS', 'XMSS']
-    || (family == '' && algName.matches('^ML-KEM(-512|-768|-1024)?$'))
-    || algName.matches('^(Hash)?ML-DSA(-44|-65|-87)?(-SHA-512)?$')
-    || algName.matches('^(Hash)?SLH-DSA(-(SHA2|SHAKE)-(128|192|256)[sf])?(-SHA-256|-SHA-512|-SHAKE128|-SHAKE256)?$')
-    || algName in ['LMS', 'HSS', 'XMSS', 'XMSSMT', 'BIKE', 'Classic McEliece',
-                   'FrodoKEM', 'HQC.KEM', 'HQC.PKE', 'Falcon', 'Falcon-512', 'Falcon-1024',
-                   'MAYO', 'NTRU', 'SPHINCS', 'SPHINCS-256', 'Dilithium', 'Dilithium2',
-                   'Dilithium3', 'Dilithium5', 'Kyber', 'Kyber-512', 'Kyber-768', 'Kyber-1024']
-  # Bare RSA and EC keys have no scheme-specific family, even in 1.7.
-  classical: >-
-    family in ['RSAES-OAEP', 'RSAES-PKCS1', 'RSASSA-PKCS1', 'RSASSA-PSS',
-               'FFDH', 'DSA', 'ECDH', 'ECDSA', 'EdDSA', 'ECIES', 'ElGamal', 'MQV', 'SM2']
-    || algName in ['x25519', 'x448', 'XDH', 'Ed25519', 'Ed448', 'EdDSA', 'ElGamal', 'SM2']
-    || algName.matches('^(RSA|FFDH|DSA|EC|ECDH|ECDSA)(-|$)')
-  outsideScope: >-
-    !isKey && primitive in ['hash', 'xof', 'mac', 'kdf', 'block-cipher',
-                            'stream-cipher', 'ae', 'drbg', 'key-wrap']
-  # A list of separate classical and PQ algorithms does not establish a hybrid.
-  hybrid: >-
-    algName == 'X-Wing' || (asset == 'protocol' &&
-      crypto.?protocolProperties.cipherSuites.orValue([]).exists(s,
-        s.?tlsGroups.orValue([]).exists(g,
-          g in ['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024'])))
-  # Do not let a reported level override a known classical primitive or turn
-  # a symmetric algorithm into an asymmetric one.
-  classification: >-
-    hybrid ? 'hybrid' :
-    !subject ? '' :
-    classical ? 'classical' :
-    postQuantum ? 'post-quantum' :
-    outsideScope ? 'na' :
-    props.?nistQuantumSecurityLevel.orValue(0) >= 1 ? 'rated' : 'unknown'
-rules:
-  - id: classical
-    when: classification == 'classical'
-    result: quantum-vulnerable
-    message: The algorithm or linked key uses classical public-key cryptography.
-  - id: post-quantum
-    when: classification == 'post-quantum'
-    result: quantum-safe
-    severity: info
-    message: The algorithm or linked key belongs to a recognized post-quantum family.
-  - id: nist-level
-    when: classification == 'rated'
-    result: quantum-safe
-    severity: info
-    message: The CBOM reports a positive NIST quantum security level.
-  - id: not-asymmetric
-    when: classification == 'na'
-    result: na
-    severity: info
-    message: This primitive is outside the asymmetric migration check.
-  - id: insufficient-information
-    when: classification == 'unknown'
-    result: unknown
-    message: Insufficient information to classify the algorithm or resolve the key.
-  - id: hybrid
-    when: classification == 'hybrid'
-    result: hybrid
-    severity: info
-    message: A hybrid combines a classical key exchange with ML-KEM.
+name: quantum_safe@3.0.0
+rule:
+  variables:
+    - name: crypto
+      expression: component.?cryptoProperties.orValue({})
+    - name: asset
+      expression: variables.crypto.?assetType.orValue('')
+    - name: material
+      expression: variables.crypto.?relatedCryptoMaterialProperties.orValue({})
+    - name: isKey
+      expression: >-
+        variables.asset == 'related-crypto-material'
+        && variables.material.?type.orValue('') in ['public-key', 'private-key']
+    # Keep the key's own evidence. securedBy is its protection, not its algorithm.
+    - name: linked
+      expression: >-
+        variables.isKey && has(variables.material.algorithmRef)
+        && variables.material.algorithmRef in byRef
+          ? byRef[variables.material.algorithmRef] : {}
+    - name: algorithm
+      expression: >-
+        variables.asset == 'algorithm' ? component :
+        variables.linked.?cryptoProperties.assetType.orValue('') == 'algorithm'
+          ? variables.linked : {}
+    - name: props
+      expression: variables.algorithm.?cryptoProperties.algorithmProperties.orValue({})
+    - name: family
+      expression: variables.props.?algorithmFamily.orValue('')
+    - name: algName
+      expression: variables.algorithm.?name.orValue('')
+    # A list of separate classical and PQ algorithms does not establish a hybrid.
+    - name: hybrid
+      expression: >-
+        variables.algName == 'X-Wing' || (variables.asset == 'protocol' &&
+          variables.crypto.?protocolProperties.cipherSuites.orValue([]).exists(s,
+            s.?tlsGroups.orValue([]).exists(g,
+              g in ['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024'])))
+    # Bare RSA and EC keys have no scheme-specific family, even in 1.7.
+    - name: classical
+      expression: >-
+        variables.family in ['RSAES-OAEP', 'RSAES-PKCS1', 'RSASSA-PKCS1', 'RSASSA-PSS',
+                             'FFDH', 'DSA', 'ECDH', 'ECDSA', 'EdDSA', 'ECIES', 'ElGamal', 'MQV', 'SM2']
+        || variables.algName in ['x25519', 'x448', 'XDH', 'Ed25519', 'Ed448', 'EdDSA', 'ElGamal', 'SM2']
+        || variables.algName.matches('^(RSA|FFDH|DSA|EC|ECDH|ECDSA)(-|$)')
+    # 1.7 registry families cover the pre-hash variants as well. In 1.6 use the
+    # mapper's complete names, including the FIPS 203, 204 and 205 parameter sets.
+    - name: postQuantum
+      expression: >-
+        (variables.family == 'ML-KEM'
+          && variables.props.?parameterSetIdentifier.orValue('') in ['', '512', '768', '1024'])
+        || variables.family in ['ML-DSA', 'SLH-DSA', 'LMS', 'XMSS']
+        || (variables.family == '' && variables.algName.matches('^ML-KEM(-512|-768|-1024)?$'))
+        || variables.algName.matches('^(Hash)?ML-DSA(-44|-65|-87)?(-SHA-512)?$')
+        || variables.algName.matches('^(Hash)?SLH-DSA(-(SHA2|SHAKE)-(128|192|256)[sf])?(-SHA-256|-SHA-512|-SHAKE128|-SHAKE256)?$')
+        || variables.algName in ['LMS', 'HSS', 'XMSS', 'XMSSMT', 'BIKE', 'Classic McEliece',
+          'FrodoKEM', 'HQC.KEM', 'HQC.PKE', 'Falcon', 'Falcon-512', 'Falcon-1024',
+          'MAYO', 'NTRU', 'SPHINCS', 'SPHINCS-256', 'Dilithium', 'Dilithium2',
+          'Dilithium3', 'Dilithium5', 'Kyber', 'Kyber-512', 'Kyber-768', 'Kyber-1024']
+  match:
+    - condition: variables.hybrid
+      output: >-
+        {'rule': 'hybrid', 'result': 'hybrid', 'severity': 'info',
+         'message': 'A hybrid combines a classical key exchange with ML-KEM.'}
+    - condition: >-
+        variables.asset == 'algorithm' || variables.isKey
+        || (component.type == 'cryptographic-asset' && variables.asset == '')
+      rule:
+        # A reported level must not override a known classical or symmetric primitive.
+        match:
+          - condition: variables.classical
+            output: >-
+              {'rule': 'classical', 'result': 'quantum-vulnerable',
+               'message': 'The algorithm or linked key uses classical public-key cryptography.'}
+          - condition: variables.postQuantum
+            output: >-
+              {'rule': 'post-quantum', 'result': 'quantum-safe', 'severity': 'info',
+               'message': 'The algorithm or linked key belongs to a recognized post-quantum family.'}
+          - condition: >-
+              !variables.isKey && variables.props.?primitive.orValue('') in
+              ['hash', 'xof', 'mac', 'kdf', 'block-cipher', 'stream-cipher', 'ae', 'drbg', 'key-wrap']
+            output: >-
+              {'rule': 'not-asymmetric', 'result': 'na', 'severity': 'info',
+               'message': 'This primitive is outside the asymmetric migration check.'}
+          - condition: variables.props.?nistQuantumSecurityLevel.orValue(0) >= 1
+            output: >-
+              {'rule': 'nist-level', 'result': 'quantum-safe', 'severity': 'info',
+               'message': 'The CBOM reports a positive NIST quantum security level.'}
+          - output: >-
+              {'rule': 'insufficient-information', 'result': 'unknown',
+               'message': 'Insufficient information to classify the algorithm or resolve the key.'}

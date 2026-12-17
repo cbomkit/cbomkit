@@ -44,10 +44,12 @@ class EvalIT {
         var result = evaluate(EXAMPLE, MD5, 3);
         assertFalse(result.required("passed").asBoolean());
         assertEquals("no-md5", result.required("policy").asText());
+        assertEquals("1", result.required("version").asText());
         assertEquals(1, result.required("findings").size());
         JsonNode finding = result.at("/findings/0");
         assertEquals("digest", finding.required("bom-ref").asText());
         assertEquals("md5", finding.required("rule").asText());
+        assertEquals("violation", finding.required("severity").asText());
         assertTrue(finding.required("message").asText().contains("MD5"));
         assertEquals("src/Hash.java", finding.at("/occurrences/0/location").asText());
         assertEquals(7, finding.at("/occurrences/0/line").asInt());
@@ -122,15 +124,19 @@ class EvalIT {
                         temp.resolve("broken.yaml"),
                         """
                         name: broken
-                        version: "1"
-                        rules:
-                          - {id: first, when: true, message: first}
-                          - {id: second, when: component.missing, message: second}
+                        rule:
+                          match:
+                            - condition: component.name == 'MD5'
+                              output: "{'rule': 'first', 'message': 'Recorded'}"
+                            - condition: component.missing == 'unexpected'
+                              output: "{'rule': 'second', 'message': 'Unreachable'}"
                         """);
         assertEquals(
                 1,
                 invoke(temp, Map.of(), "eval", EXAMPLE.toString(), "--policy", policy.toString()));
-        assertTrue(log(temp).contains("second") && log(temp).contains("digest"), () -> log(temp));
+        assertTrue(
+                log(temp).contains("missing") && log(temp).contains("public-key@key"),
+                () -> log(temp));
         assertFalse(log(temp).contains("\"findings\""));
         assertFalse(log(temp).contains("Exception"));
     }

@@ -7,31 +7,48 @@ Run `cbomkit eval report.json --policy policy.yaml` for each policy revision. Ke
 
 ## Writing a rule
 
-The CLI embeds [CEL-Java](https://github.com/cel-expr/cel-java) in the Java 21 runtime. Java validates the report, indexes component references and attaches evidence. Policy authors write boolean conditions and messages. This keeps policy decisions out of discovery and lets several rules report the same component independently.
+The CLI uses [CEL-Java 0.16.0's YAML policy parser and compiler](https://github.com/cel-expr/cel-java/tree/v0.16.0/policy/src/main/java/dev/cel/policy). CEL-Java compiles the entire policy into one program. CBOMkit runs that program for each component and adds the component’s identity and evidence to the returned findings.
 
 Save this example as `policy.yaml` and run it against [the sample inventory](../examples/assessment.cdx.json). It reports the public key at `keys/public.der` by following its dependency on `RSA-2048`. The warning leaves the exit code at 0.
 
 ```yaml
-name: review-keys
-version: "1"
-variables:
-  key: component.?cryptoProperties.relatedCryptoMaterialProperties.orValue({})
-rules:
-  - id: review-rsa
-    severity: warning
-    when: >-
-      key.?type.orValue('') == 'public-key'
-      && has(key.size) && key.size < 3072
-      && dependsOn.exists(ref, ref in byRef && byRef[ref].name == 'RSA-2048')
-    message: Review this RSA public key before deployment.
+name: review-keys@1
+rule:
+  variables:
+    - name: key
+      expression: component.?cryptoProperties.relatedCryptoMaterialProperties.orValue({})
+  aggregate:
+    - condition: >-
+        variables.key.?type.orValue('') == 'public-key'
+        && has(variables.key.size) && variables.key.size < 3072
+        && dependsOn.exists(ref, ref in byRef && byRef[ref].name == 'RSA-2048')
+      output: >-
+        {'rule': 'review-rsa', 'severity': 'warning',
+         'message': 'Review the RSA key ' + component.name + ' before deployment.'}
 ```
 
-The policy requires a `name`, `version` and nonempty `rules` list. Give each rule a unique `id`, a CEL `when` condition and a literal `message`. A true condition emits one finding. Optional fields:
+```sh
+cbomkit eval examples/assessment.cdx.json --policy policy.yaml
+```
 
+Give the policy a `name`. CEL-Java has no separate version field. CBOMkit reads an optional `@version` suffix from the name, so `review-keys@1` appears in the report as `"policy": "review-keys", "version": "1"`.
+
+Choose one nonempty list under `rule`:
+
+- `aggregate` collects all matching outputs in order. Use it for independent checks, as in [no-md5](../policies/no-md5.yaml).
+- `match` returns the first matching output. Use it for mutually exclusive classifications. A branch can contain a nested `rule` in place of `output`, as in [quantum_safe](../policies/quantum_safe.yaml).
+
+`condition` is a boolean CEL expression. Omitting it makes the branch unconditional, useful as a final fallback. If nothing matches, the component contributes no findings.
+
+`output` is a CEL expression that returns a map. Use the YAML `>-` block scalar as above to keep the expression as text. CBOMkit expects these string fields:
+
+- `rule` and `message` (required): a stable rule identifier and an explanation. The message can use values from the report.
 - `severity`: `violation` (default), `warning` or `info`. Only violations fail the check.
 - `result`: a label such as `unknown` for consumers that distinguish multiple outcomes at the same severity.
 
-Optional `variables` are CEL expressions evaluated once per component in declaration order. Each can refer to earlier variables and the following inputs:
+## Policy inputs
+
+Define reusable expressions in `rule.variables` and reference them as `variables.<name>`. Expressions can refer to earlier variables and the inputs below. CEL-Java can optimize away unused expressions, so put required checks in conditions.
 
 | Input | Value |
 | --- | --- |
@@ -40,15 +57,15 @@ Optional `variables` are CEL expressions evaluated once per component in declara
 | `byRef` | Map from `bom-ref` to component. Check `ref in byRef` before following a link that might be unresolved. |
 | `dependsOn` | List of the current component’s direct `dependencies[].dependsOn` references, empty if absent. |
 
-The CLI visits `metadata.component` when present, then the inventory in `components`, including nested `components` in document order. Rules run in policy order for each component. Other sections are available through `bom`. A valid empty inventory yields no findings.
+The CLI visits `metadata.component` when present, then the inventory in `components`, including nested `components` in document order. Other sections are available through `bom`. A valid empty inventory yields no findings.
 
-CEL sees JSON objects as maps, arrays as lists and integers as signed 64-bit values. Use standard CEL macros such as `has` and `exists`, or the optional extension (`.?` and `orValue`) for fields that can be absent. For example, `component.?evidence.occurrences.orValue([]).exists(o, has(o.line) && o.line > 0)` checks for a source line. Each expression is limited to 100,000 comprehension iterations and a regex program size of 10,000.
+CEL sees JSON objects as maps, arrays as lists and integers as signed 64-bit values. Use standard CEL macros such as `has` and `exists`, or the optional extension (`.?` and `orValue`) for fields that can be absent. For example, `component.?evidence.occurrences.orValue([]).exists(o, has(o.line) && o.line > 0)` checks for a source line. The program has a limit of 100,000 comprehension iterations per component and a regex program size limit of 10,000.
 
 ## Reading the result
 
-`eval` writes one JSON result to stdout. It includes the policy name and version, `passed`, and `findings` (empty if no rule matched). A finding contains the rule ID, severity, optional result, message, component name, `bom-ref` and the component’s `evidence.occurrences` as `occurrences`. A binary location may omit `line`. No evidence gives `[]`.
+`eval` writes one JSON result to stdout. It includes the policy name, optional version, `passed`, and `findings` (empty if no rule matched). A finding contains the rule ID, severity, optional result, message, component name, `bom-ref` and the component’s `evidence.occurrences` as `occurrences`. A binary location may omit `line`. No evidence gives `[]`.
 
-Exit `0` means `passed: true`; exit `3` means `passed: false`. Invalid arguments exit `2`. Invalid policy files, malformed or schema-invalid CycloneDX 1.6/1.7 JSON, duplicate component references, matches without a `bom-ref`, and CEL errors exit `1`. The CLI compiles all expressions before visiting components. A failed evaluation writes a diagnostic to stderr without publishing partial findings.
+Exit `0` means `passed: true`; exit `3` means `passed: false`. Invalid arguments exit `2`. Invalid policy files, malformed or schema-invalid CycloneDX 1.6/1.7 JSON, duplicate component references, matches without a `bom-ref`, and CEL errors exit `1`. The CLI compiles the policy before visiting components and checks the fields of each returned finding at runtime. A failed evaluation writes a diagnostic to stderr without publishing partial findings.
 
 ## Moving from the 2.x `quantum_safe` policy
 

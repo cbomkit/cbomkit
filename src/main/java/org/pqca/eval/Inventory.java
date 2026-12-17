@@ -146,11 +146,14 @@ final class Inventory {
 
     @Nonnull
     Map<String, Object> bindings(@Nonnull Component component) {
-        var bindings = new HashMap<String, Object>();
-        bindings.put("bom", bom);
-        bindings.put("component", component.fields);
-        bindings.put("byRef", byRef);
-        bindings.put("dependsOn", dependencies.getOrDefault(component.ref(), List.of()));
-        return bindings;
+        return Map.of(
+                "bom",
+                bom,
+                "component",
+                component.fields,
+                "byRef",
+                byRef,
+                "dependsOn",
+                dependencies.getOrDefault(component.ref(), List.of()));
     }
 }

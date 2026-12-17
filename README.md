@@ -106,17 +106,17 @@ Use a [source build](CONTRIBUTING.md#build-from-source) for `eval`. From the rep
 cbomkit eval examples/assessment.cdx.json --policy policies/no-md5.yaml
 ```
 
-The [policy](policies/no-md5.yaml) is a YAML file with a name, version and rules. Each `when` is a [Common Expression Language](https://cel.dev/) (CEL) condition evaluated for each component. It can read `component`, the full `bom`, the `byRef` component index and the current component’s `dependsOn` references.
+The [policy](policies/no-md5.yaml) uses [CEL-Java's YAML policy format](https://github.com/cel-expr/cel-java/tree/v0.16.0/policy). For each component, `aggregate` collects every matching `output`. Both `condition` and `output` are [Common Expression Language](https://cel.dev/) (CEL) expressions. The policy supplies a rule ID and message; CBOMkit adds the component reference and evidence.
 
 ```yaml
-name: no-md5
-version: "1"
-rules:
-  - id: md5
-    when: >-
-      component.?cryptoProperties.assetType.orValue('') == 'algorithm'
-      && component.name == 'MD5'
-    message: MD5 is not collision resistant.
+name: no-md5@1
+rule:
+  aggregate:
+    - condition: >-
+        component.?cryptoProperties.assetType.orValue('') == 'algorithm'
+        && component.name == 'MD5'
+      output: >-
+        {'rule': 'md5', 'message': 'MD5 is not collision resistant.'}
 ```
 
 The example exits **3** and prints one JSON document to stdout:

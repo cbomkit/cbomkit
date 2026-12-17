@@ -127,11 +127,11 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 ## Maintaining evaluation policies
 
-The CLI embeds CEL-Java so the same distribution can evaluate a local file on every platform. Using the 2.x OPA integration would require a running service; shipping an OPA executable would add a platform-specific dependency. CEL supplies the conditions, and the CLI handles component iteration, references, evidence and exit codes.
+`PolicyLoader` uses CEL-Java’s YAML parser and policy compiler. The compiler composes variables, conditions and outputs into one program. `PolicyEvaluator` runs it for each component. `Finding` validates the returned decision and attaches evidence. `Evaluation` derives the overall pass or fail from those findings.
 
-Keep the [policy inputs](docs/evaluation.md#writing-a-rule) in `Inventory.bindings` and `Policy.INPUTS` in sync. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in the inventory when they become available. Keep decisions such as which algorithms to flag in the policy file.
+Keep the [policy inputs](docs/evaluation.md#policy-inputs) in `Inventory.bindings` and `PolicyLoader.environment` in sync. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in the inventory when they become available. Keep decisions such as which algorithms to flag in the policy file.
 
-When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `PolicyTest` covers saved reports and `EvalIT` runs the packaged CLI against fresh scanner output. Bump the policy version when its decisions change.
+When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `QuantumSafePolicyTest` covers saved reports and `EvalIT` runs the packaged CLI against fresh scanner output. Bump the policy version when its decisions change. When upgrading CEL-Java, verify that the policy still compiles within the composer and optimizer limits in `PolicyLoader`.
 
 ## Adding a scanner
 
