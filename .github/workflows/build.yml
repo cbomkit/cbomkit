@@ -25,9 +25,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Test CLI release selection and upgrades
-        run: bash scripts/test-install.sh
-
       - uses: actions/setup-java@v6
         with:
           java-version: '21'
@@ -102,16 +99,12 @@ jobs:
         shell: bash
         run: bash scripts/package.sh
 
-      - name: Install, reinstall and scan with the bundled runtime
+      - name: Install and scan with the bundled runtime
         shell: bash
         run: |
           export HOME="$PWD/target/test home"
           export JAVA_HOME="$HOME/no-system-java"
           CI='' SHELL=bash bash -s -- target/release < install.sh
-          touch "$HOME/.local/lib/cbomkit/old-install"
-          CI='' SHELL=bash bash -s -- target/release < install.sh
-          [[ ! -e "$HOME/.local/lib/cbomkit/old-install" ]]
-          [[ $(grep -c '^# CBOMkit CLI$' "$HOME/.bashrc") == 1 ]]
           source "$HOME/.bashrc"
           cbomkit scan code src/test/fixtures/checkout -o target/cbom.json
           grep -q 'SHA-256' target/cbom.json

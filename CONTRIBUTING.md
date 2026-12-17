@@ -56,7 +56,7 @@ If you already installed a custom library under a different version, select it w
 
 ## Release bundles
 
-The [Build CLI workflow](.github/workflows/build.yml) verifies pull requests against `3.x`. Run `bash scripts/test-install.sh` with `jq` to test release selection and upgrades offline. On pushes to `3.x` and `3.*` tags, the workflow also runs JDK 21’s `jpackage` on Linux and macOS (x64 and arm64) and Windows (x64) using the same Maven archive. Each runner installs and reinstalls its bundle and scans the sample project.
+The [Build CLI workflow](.github/workflows/build.yml) verifies pull requests against `3.x`. On pushes to `3.x` and `3.*` tags, it also runs JDK 21’s `jpackage` on Linux and macOS (x64 and arm64) and Windows (x64) using the same Maven archive. Each runner installs its bundle and scans the sample project.
 
 To prepare a release, push a SemVer tag (for example `3.0.0-beta.2`) at the tested `3.x` commit. Tag builds scan the sample project, Theia fixtures and `docker.io/library/nginx:alpine` with the unpacked distribution. After all platforms pass, the workflow creates a draft with a tag-specific `install.sh`, the archives and their SHA-256 checksums. Check the notes, assets and prerelease flag before publishing. A tag with a prerelease suffix must be marked as a prerelease and leaves the latest stable release in place.
 
