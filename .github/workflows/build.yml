@@ -104,8 +104,8 @@ jobs:
         run: |
           export HOME="$PWD/target/test home"
           export JAVA_HOME="$HOME/no-system-java"
-          bash install.sh target/release
-          export PATH="$HOME/.local/bin:$PATH"
+          CI='' SHELL=bash bash -s -- target/release < install.sh
+          source "$HOME/.bashrc"
           cbomkit scan code src/test/fixtures/checkout -o target/cbom.json
           grep -q 'SHA-256' target/cbom.json
           if [[ "$RUNNER_OS" == macOS ]]; then

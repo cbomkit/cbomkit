@@ -20,12 +20,12 @@ CBOMkit scans source code, directories, and container images for cryptographic a
 Paste this line into Bash or Zsh on **Linux or macOS** (x64 or arm64), or Git Bash on **Windows** (x64):
 
 ```bash
-(set -o pipefail; curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh | bash) && { [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || export PATH="$HOME/.local/bin:$PATH"; }
+curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh | bash
 ```
 
-The installer selects your platform’s bundle, verifies its SHA-256 checksum and installs `cbomkit` in `~/.local/bin`. Java 21 is included. The command adds that directory to your current shell’s `PATH` only if needed. Run `cbomkit scan --help` to check the installation.
+The installer verifies the bundle’s SHA-256 checksum and installs `cbomkit` in `~/.local/bin`. Java 21 is included. If the installer adds that directory to your Bash or Zsh profile, open a new terminal.
 
-If the installer prints a `PATH` reminder, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile for future terminals. To upgrade, use the installer from the new release.
+Run `cbomkit scan --help` to check the installation. To upgrade, use the installer from the new release.
 
 ## Usage
 

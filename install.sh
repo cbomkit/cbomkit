@@ -28,6 +28,47 @@ cleanup() {
     rm -rf "$work"
 }
 
+add_to_profile() {
+    local profile=$1
+    if [[ -e "$profile" || -L "$profile" ]]; then
+        [[ -f "$profile" && -r "$profile" ]] || return 1
+        if grep -Fxq '# CBOMkit CLI' "$profile"; then
+            return 0
+        fi
+        [[ -w "$profile" ]] || return 1
+    fi
+
+    # A login profile may also source .bashrc. Add the directory only once.
+    cat >> "$profile" <<'EOF' || return 1
+
+# CBOMkit CLI
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+EOF
+    echo "Updated PATH in $profile"
+}
+
+configure_path() {
+    local profile
+    case "${SHELL:-bash}" in
+        zsh|*/zsh) add_to_profile "${ZDOTDIR:-$HOME}/.zshrc" ;;
+        bash|*/bash|*/bash.exe)
+            add_to_profile "$HOME/.bashrc" || return 1
+            # Bash reads only the first existing login profile. Don't mask it.
+            for profile in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+                if [[ -e "$profile" || -L "$profile" ]]; then
+                    add_to_profile "$profile"
+                    return
+                fi
+            done
+            add_to_profile "$HOME/.bash_profile"
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 main() {
     case "$(uname -m)" in
         x86_64|amd64) arch=x64 ;;
@@ -98,8 +139,12 @@ EOF
     mv -f "$work/command" "$command_path"
 
     echo "Installed cbomkit at $command_path"
-    if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
-        echo 'Add this line to your shell profile and run it in your current shell:'
+    if [[ ":$PATH:" != *":$HOME/.local/bin:"* && -z "${CI:-}" ]]; then
+        if configure_path; then
+            echo 'Open a new terminal to use cbomkit, or run this in the current one:'
+        else
+            echo 'Add this line to your shell profile and run it in your current shell:'
+        fi
         echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
     fi
 }
