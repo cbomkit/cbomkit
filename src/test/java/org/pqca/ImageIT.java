@@ -108,7 +108,8 @@ class ImageIT {
         Files.createDirectories(root.resolve("etc/pki"));
         Files.write(root.resolve("etc/pki/chain.p7b"), der);
         Files.write(root.resolve("etc/pki/chain-pem.p7b"), pem);
-        JsonNode directory = scan(temp, "dir", root.toString(), "bundles-directory.json");
+        JsonNode directory = scan(temp, "dir", root.toString(), "bundles-directory.json",
+                "--trust-store", "etc/pki/chain.p7b");
 
         Path path = temp.resolve("bundles-layout");
         byte[] layer =
@@ -117,7 +118,8 @@ class ImageIT {
                                 new Member("etc/pki/chain.p7b", der),
                                 new Member("etc/pki/chain-pem.p7b", pem)));
         JsonNode image =
-                scan(temp, "image", singleLayerImage(path, layer).toString(), "bundles-image.json");
+                scan(temp, "image", singleLayerImage(path, layer).toString(), "bundles-image.json",
+                        "--trust-store", "/etc/pki/chain.p7b");
         assertEquals(graph(directory), graph(image));
 
         // Each certificate is one component with an occurrence in each bundle.
@@ -129,6 +131,8 @@ class ImageIT {
         }
         assertEquals(2, certificates.size());
         for (JsonNode certificate : certificates) {
+            assertEquals(JSON.readTree("[{\"name\":\"cbomkit:trustAnchor\",\"value\":\"true\"}]"),
+                    certificate.get("properties"));
             assertEquals(
                     JSON.readTree(
                             "[{\"location\":\"etc/pki/chain-pem.p7b\",\"line\":1,\"offset\":0},"

@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -41,6 +42,7 @@ import java.util.Set;
  * @param confidence the lowest confidence of the credentials to report, from {@code --confidence}
  * @param languages source languages selected with {@code --language}; defaults to all bundled languages
  * @param ccadb a local CCADB snapshot supplied with {@code --ccadb}, or {@code null} for the bundled one
+ * @param trustStores additional slash-separated trust locations relative to the scanned root
  */
 public record ScanRequest(
         @Nonnull String target,
@@ -50,7 +52,8 @@ public record ScanRequest(
         @Nullable LifecycleChoice.Phase phase,
         @Nonnull Confidence confidence,
         @Nonnull Set<Language> languages,
-        @Nullable Path ccadb) {
+        @Nullable Path ccadb,
+        @Nonnull List<String> trustStores) {
     @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
 
     /** How likely a credential found in a file is to be real, as Betterleaks rates it. */
@@ -68,6 +71,7 @@ public record ScanRequest(
         Objects.requireNonNull(ignore, "ignore");
         Objects.requireNonNull(specVersion, "specVersion");
         Objects.requireNonNull(confidence, "confidence");
+        trustStores = List.copyOf(trustStores);
         if (!Language.bundled().containsAll(languages)) {
             throw new IllegalArgumentException("Selected language is not bundled with this CLI");
         }
@@ -86,7 +90,7 @@ public record ScanRequest(
             @Nullable LifecycleChoice.Phase phase,
             @Nonnull Confidence confidence,
             @Nonnull Set<Language> languages) {
-        this(target, output, ignore, specVersion, phase, confidence, languages, null);
+        this(target, output, ignore, specVersion, phase, confidence, languages, null, List.of());
     }
 
     public ScanRequest(

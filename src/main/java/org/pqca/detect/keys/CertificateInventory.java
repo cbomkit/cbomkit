@@ -26,7 +26,6 @@ import com.ibm.mapper.model.PublicKey;
 
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.pqca.files.ScanFile;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -39,14 +38,6 @@ import javax.security.auth.x500.X500Principal;
 
 /** Keep one signed object per whole-certificate digest, plus every occurrence for the writer. */
 public final class CertificateInventory {
-    @Nonnull
-    private static final List<String> TRUST_DIRECTORIES =
-            List.of(
-                    "etc/ssl/certs/",
-                    "etc/pki/ca-trust/extracted/",
-                    "etc/ca-certificates/",
-                    "usr/share/ca-certificates/");
-
     @Nonnull private final Map<String, Observed> certificates = new LinkedHashMap<>();
 
     private record Observed(
@@ -66,27 +57,11 @@ public final class CertificateInventory {
         }
     }
 
-    public void add(
-            @Nonnull Certificate node, @Nonnull X509CertificateHolder holder, @Nonnull ScanFile file) {
-        // Store entries have their own trust designation, independent of the store's path.
-        if (node.getDetectionContext().keywords().isEmpty() && isTrustBundle(file)) {
-            node.addProperty("cbomkit:trustAnchor", "true");
-        }
+    public void add(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
         String identity = node.getIdentity().orElseThrow();
         Observed observed =
                 certificates.computeIfAbsent(identity, ignored -> new Observed(holder, new ArrayList<>()));
         observed.occurrences().add(node);
-    }
-
-    private static boolean isTrustBundle(@Nonnull ScanFile file) {
-        // Paths are relative to the image or directory. A directory scan can also start inside
-        // the host's trust directory, in which case only the physical path has the prefix.
-        for (String directory : TRUST_DIRECTORIES) {
-            if (file.path().startsWith(directory) || file.contents().startsWith("/" + directory)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     public boolean isEmpty() {
@@ -94,12 +69,16 @@ public final class CertificateInventory {
     }
 
     @Nonnull
-    public List<INode> resolve(@Nonnull CcadbSnapshot snapshot) throws IOException {
+    public List<INode> resolve(@Nonnull CcadbSnapshot snapshot, @Nonnull TrustStoreLocations trustStores)
+            throws IOException {
         Map<X500Principal, List<Observed>> subjects = new HashMap<>();
         for (Observed entry : certificates.values()) {
             var subject = new X500Principal(entry.holder().getSubject().getEncoded());
             subjects.computeIfAbsent(subject, ignored -> new ArrayList<>()).add(entry);
             snapshot.markMembership(entry.first());
+            if (entry.occurrences().stream().anyMatch(trustStores::contains)) {
+                entry.first().addProperty("cbomkit:trustAnchor", "true");
+            }
         }
 
         List<INode> nodes = new ArrayList<>();

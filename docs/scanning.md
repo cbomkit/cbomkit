@@ -89,7 +89,7 @@ The following certificate `properties` describe separate observations. Program n
 
 | Property | Meaning |
 | --- | --- |
-| `cbomkit:trustAnchor` | `true` if at least one occurrence is a trusted store entry (including JDK `cacerts`) or comes from an OS bundle under `/etc/ssl/certs`, `/etc/pki/ca-trust/extracted`, `/etc/ca-certificates`, or `/usr/share/ca-certificates`. A private-key chain or a self-signature alone does not confer this role. |
+| `cbomkit:trustAnchor` | `true` if at least one occurrence is a trusted key store entry or comes from a [recognized or explicitly designated trust location](#trust-store-locations). A self-signature alone does not confer this role. |
 | `cbomkit:rootPrograms` | The exact certificate’s whole-DER SHA-256 matches a root marked `Included` by the named program in the [Common CA Database (CCADB)](https://www.ccadb.org/resources). |
 | `cbomkit:intermediatePrograms` | The exact certificate matches an intermediate marked `Trusted` by the program and `Not Revoked` in CCADB. |
 | `cbomkit:publicIssuerSha256`, `cbomkit:publicIssuerPrograms`, `cbomkit:publicIssuerKeyAlgorithm` | When no scanned issuer verifies, these record the matching public issuer certificate fingerprints, programs, and signing-key algorithm from CCADB. For example, `EC-secp256r1` describes the issuer’s key, not the leaf’s. |
@@ -97,6 +97,29 @@ The following certificate `properties` describe separate observations. Program n
 The offline lookup requires the child’s authority key identifier, a matching issuer name, and a valid signature. It adds no certificate occurrences for data found only in CCADB. A disclosed CA key can supply signing parameters even when no program lists the CA as trusted.
 
 These are inventory facts. The scanner does not validate a certification path, check CA authorization, validity dates, revocation or program-specific constraints, or decide whether a client would accept the certificate. An absent property leaves that fact unknown.
+
+### Trust store locations
+
+The scanner recognizes trusted [key store entries](#key-stores), including JDK `cacerts`, by content at any path. For certificate files, it recognizes specific bundle filenames and directories dedicated to anchors. For example, `/etc/ssl/certs/ca-certificates.crt` is a bundle, but `/etc/ssl/certs/server.crt` is an ordinary certificate.
+
+| System | Examples of recognized locations |
+| --- | --- |
+| Debian and Ubuntu | `/etc/ssl/certs/ca-certificates.crt`, local PEM `.crt` files below `/usr/local/share/ca-certificates/`, and packaged PEM `.crt` files under `/usr/share/ca-certificates/` selected by the scanned `/etc/ca-certificates.conf`. Commented, disabled (`!`), and unlisted entries do not qualify. |
+| RHEL and Fedora | `/etc/pki/tls/certs/ca-bundle.crt`, `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`, `/etc/pki/ca-trust/source/anchors/`, `/usr/share/pki/ca-trust-source/anchors/` |
+| Arch Linux | `/etc/ca-certificates/extracted/tls-ca-bundle.pem`, `/etc/ca-certificates/trust-source/anchors/`, `/usr/share/ca-certificates/trust-source/anchors/` |
+| SUSE | `/etc/ssl/ca-bundle.pem`, `/etc/pki/trust/anchors/`, `/usr/share/pki/trust/anchors/` |
+| Alpine and Android | `/etc/ssl/cert.pem` (Alpine), `/system/etc/security/cacerts/` (Android) |
+
+The [built-in locations](../src/main/java/org/pqca/detect/keys/TrustStoreLocations.java) exclude blocklist directories and mixed trust/distrust bundles such as `ca-bundle.trust.crt`. A certificate found there can still be an anchor through another occurrence.
+
+Use `--trust-store` for an application-specific certificate file or a directory of anchors:
+
+```sh
+cbomkit scan dir ./rootfs --trust-store opt/app/roots.pem --trust-store opt/team/anchors/ -o dir.json
+cbomkit scan image ./oci-layout --trust-store /opt/app/roots.pem -o image.json
+```
+
+Paths are literal, slash-separated, and relative to the scanned directory or image root, even with a leading `/`. A directory includes all descendants. The option only classifies files already in the scan, so ignore rules still apply. It does not promote private-key chains or standalone PKCS#12 bags to trusted entries.
 
 ### Refreshing the CCADB snapshot
 

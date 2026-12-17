@@ -32,6 +32,7 @@ import land.oras.Registry;
 import land.oras.exception.OrasException;
 
 import org.pqca.detect.FileAnalyzer;
+import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.image.ImageReference.Layout;
@@ -198,7 +199,8 @@ public final class ImageScanner implements ScannerPlugin {
                     LifecycleChoice.Phase.POST_BUILD,
                     request.specVersion(),
                     request.confidence(),
-                    request.ccadb());
+                    request.ccadb(),
+                    new TrustStoreLocations(request.trustStores(), null));
         }
     }
 }

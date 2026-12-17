@@ -33,6 +33,7 @@ import org.pqca.detect.credentials.CredentialDetector;
 import org.pqca.detect.keys.CcadbSnapshot;
 import org.pqca.detect.keys.CertificateInventory;
 import org.pqca.detect.keys.KeyMaterialDetector;
+import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.FileContent;
 import org.pqca.files.FileTree;
 import org.pqca.output.CbomWriter;
@@ -64,13 +65,14 @@ public final class FileAnalyzer {
             @Nonnull Version specVersion,
             @Nonnull Confidence confidence)
             throws IOException {
-        return analyze(tree, phase, specVersion, confidence, null);
+        return analyze(tree, phase, specVersion, confidence, null, new TrustStoreLocations(List.of(), null));
     }
 
     /**
      * @param phase the lifecycle phase of the scanned files, or {@code null} if it is not known
      * @param confidence the lowest confidence of the credentials to report
      * @param ccadb a local snapshot, or {@code null} to use the bundled one
+     * @param trustStores the trust locations and CA selections for this scan
      */
     @Nonnull
     public static Bom analyze(
@@ -78,7 +80,8 @@ public final class FileAnalyzer {
             @Nullable LifecycleChoice.Phase phase,
             @Nonnull Version specVersion,
             @Nonnull Confidence confidence,
-            @Nullable Path ccadb)
+            @Nullable Path ccadb,
+            @Nonnull TrustStoreLocations trustStores)
             throws IOException {
         // Keys claim their blocks first, so credentials and settings never repeat them.
         List<Detector> detectors =
@@ -98,8 +101,8 @@ public final class FileAnalyzer {
                 file -> {
                     Optional<FileContent> content = FileContent.read(file);
                     if (content.isPresent()) {
-                        Findings findings =
-                                new Findings((node, holder) -> certificates.add(node, holder, file));
+                        trustStores.readConfiguration(content.get());
+                        Findings findings = new Findings(certificates::add);
                         for (Detector detector : detectors) {
                             detector.detect(content.get(), findings);
                         }
@@ -110,7 +113,7 @@ public final class FileAnalyzer {
         @Nullable CcadbSnapshot snapshot = null;
         if (!certificates.isEmpty() || ccadb != null) {
             snapshot = CcadbSnapshot.load(ccadb);
-            output.add(certificates.resolve(snapshot));
+            output.add(certificates.resolve(snapshot, trustStores));
         }
         Bom bom = output.getBom();
         if (snapshot != null) {

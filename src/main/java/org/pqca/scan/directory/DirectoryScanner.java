@@ -21,6 +21,7 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
 import org.pqca.detect.FileAnalyzer;
+import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.DirectoryTree;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
@@ -80,7 +81,8 @@ public final class DirectoryScanner implements ScannerPlugin {
                 request.phase(),
                 request.specVersion(),
                 request.confidence(),
-                request.ccadb());
+                request.ccadb(),
+                new TrustStoreLocations(request.trustStores(), root));
     }
 
     @Nonnull

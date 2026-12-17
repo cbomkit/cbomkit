@@ -51,6 +51,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -124,26 +125,75 @@ class CertificateIssuersIT {
     }
 
     @Test
-    void trustDirectoriesAreRootedAndMergeWithOrdinaryCopies() throws Exception {
+    void trustSourcesAreRootedAndMergeWithOrdinaryCopies() throws Exception {
         Path files = Files.createDirectory(temp.resolve("os"));
-        for (String path : List.of("etc/ssl/certs", "etc/pki/ca-trust/extracted/pem",
-                "etc/ca-certificates", "usr/share/ca-certificates/mozilla",
-                "other/etc/ssl/certs", "etc/ssl/certs-copy")) {
-            var cert = Pkcs7Bundles.certificate(path.replace('/', '-'));
-            Files.write(Files.createDirectories(files.resolve(path)).resolve("bundle.crt"), cert.getEncoded());
-            Files.writeString(files.resolve(path.replace('/', '-') + ".pem"), pem(cert));
-        }
-        var report = scan(temp, "dir", files.toString(), "os.json");
-        assertEquals(6, report.findValues("certificateProperties").size());
-        for (var node : report.path("components")) {
-            var subject = node.at("/cryptoProperties/certificateProperties/subjectName");
-            if (subject.isMissingNode()) {
-                continue;
+        var anchors = List.of(
+                "etc/ssl/certs/ca-certificates.crt",
+                "etc/ssl/cert.pem",
+                "etc/ssl/ca-bundle.pem",
+                "etc/pki/tls/certs/ca-bundle.crt",
+                "etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+                "etc/pki/ca-trust/source/anchors/local.pem",
+                "usr/share/pki/ca-trust-source/anchors/local.pem",
+                "etc/pki/trust/anchors/local.pem",
+                "usr/share/pki/trust/anchors/local.pem",
+                "etc/ca-certificates/trust-source/anchors/local.pem",
+                "usr/share/ca-certificates/trust-source/anchors/local.pem",
+                "etc/ca-certificates/extracted/tls-ca-bundle.pem",
+                "usr/share/ca-certificates/mozilla/selected.crt",
+                "usr/local/share/ca-certificates/team/local.crt",
+                "system/etc/security/cacerts/abcdef01.0",
+                "opt/app/root.pem",
+                "custom/roots/team/root.pem");
+        var others = List.of(
+                "etc/ssl/certs/server.crt",
+                "etc/ssl/certs/ca-certificates.crt.bak",
+                "other/etc/ssl/certs/ca-certificates.crt",
+                "etc/ca-certificates/trust-source/blocklist/rejected.pem",
+                "usr/share/ca-certificates/trust-source/blocklist/rejected.crt",
+                "etc/ca-certificates/trust-source/neutral.pem",
+                "etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt",
+                "etc/pki/ca-trust/source/anchors-old/local.pem",
+                "usr/share/ca-certificates/mozilla/disabled.crt",
+                "usr/share/ca-certificates/mozilla/commented.crt",
+                "usr/share/ca-certificates/mozilla/unlisted.crt",
+                "usr/local/share/ca-certificates/local.pem",
+                "opt/app/root.pem.bak",
+                "custom/roots-copy/team/root.pem",
+                "other/custom/roots/root.pem");
+        var certificates = new LinkedHashMap<String, X509CertificateHolder>();
+        for (var group : List.of(anchors, others)) {
+            for (String path : group) {
+                var cert = Pkcs7Bundles.certificate("source-" + certificates.size());
+                certificates.put(path, cert);
+                var file = files.resolve(path);
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, pem(cert));
+                Files.write(files.resolve("copy-" + certificates.size() + ".der"), cert.getEncoded());
             }
-            assertEquals(2, node.at("/evidence/occurrences").size());
-            boolean trusted = !subject.asText().startsWith("CN=other") && !subject.asText().endsWith("copy");
-            assertEquals(trusted ? List.of("true") : List.of(), properties(node, "trustAnchor"));
+        }
+        Files.writeString(files.resolve("etc/ca-certificates.conf"), """
+                mozilla/selected.crt
+                !mozilla/disabled.crt
+                #mozilla/commented.crt
+                """);
+        var report = scan(temp, "dir", files.toString(), "os.json",
+                "--trust-store", "/opt/app/root.pem", "--trust-store", "./custom/roots/");
+        assertEquals(certificates.size(), report.findValues("certificateProperties").size());
+        for (var entry : certificates.entrySet()) {
+            var node = certificate(report, entry.getValue());
+            assertEquals(2, node.at("/evidence/occurrences").size(), entry.getKey());
+            var expected = anchors.contains(entry.getKey()) ? List.of("true") : List.of();
+            assertEquals(expected, properties(node, "trustAnchor"), entry.getKey());
             assertTrue(properties(node, "rootPrograms").isEmpty());
+        }
+
+        var filtered = scan(temp, "dir", files.toString(), "filtered.json",
+                "--ignore", "etc/ca-certificates.conf", "--trust-store", "custom/roots",
+                "--ignore", "custom/roots/");
+        for (String path : List.of("usr/share/ca-certificates/mozilla/selected.crt",
+                "opt/app/root.pem", "custom/roots/team/root.pem")) {
+            assertTrue(properties(certificate(filtered, certificates.get(path)), "trustAnchor").isEmpty(), path);
         }
     }
 

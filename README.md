@@ -83,6 +83,7 @@ Use a registry tag, digest, or local OCI image layout. Include the registry and 
 | `--ignore PATTERN` | All | Exclude matching paths. Repeat for additional patterns. |
 | `--language LANGUAGE` | `code` | Select a bundled language: `java`, `python`, `csharp`, `go`, or `cpp` (C and C++). Repeat to combine languages. |
 | `--confidence LEVEL` | `dir`, `image` | Minimum credential confidence: `low`, `medium` (default), or `high`. |
+| `--trust-store PATH` | `dir`, `image` | Treat a certificate file or directory inside the scan root as a [trust source](docs/scanning.md#trust-store-locations). Repeat for additional paths. |
 | `--ccadb FILE` | `dir`, `image` | Use a [local CA snapshot](docs/scanning.md#refreshing-the-ccadb-snapshot) instead of the bundled one. |
 | `--phase PHASE` | `dir` | Set the [lifecycle phase](docs/scanning.md#lifecycle-phase). Omitted by default. |
 | `-h`, `--help` | All | Show command help, for example `cbomkit scan image --help`. |

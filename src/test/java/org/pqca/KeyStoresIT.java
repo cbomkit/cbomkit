@@ -85,7 +85,8 @@ class KeyStoresIT {
         }
         Files.writeString(root.resolve("ca.pem"), Pkcs7Bundles.pem("CERTIFICATE", ca.getEncoded()));
 
-        JsonNode report = scan(temp, "dir", root.toString(), "stores.json");
+        // A custom trust path cannot promote the private-key chain in the same store.
+        JsonNode report = scan(temp, "dir", root.toString(), "stores.json", "--trust-store", "store-JKS");
         assertFalse(log(temp).contains("skipped encrypted PKCS#12"));
         assertFalse(report.toString().contains("unreadable"));
         String privateBytes = Base64.getEncoder().encodeToString(subject.getPrivate().getEncoded());
