@@ -56,10 +56,10 @@ Run `cbomkit` after checkout and any build steps. Replace `CBOMKIT_LANGUAGES=jav
 ```yaml
 steps:
   - uses: actions/checkout@v7
-  - name: Install CBOMkit 3.0.0-beta.1
+  - name: Install CBOMkit 3.0.0-beta.2
     shell: bash
     run: |
-      curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh -o "$RUNNER_TEMP/cbomkit-install.sh"
+      curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.2/install.sh -o "$RUNNER_TEMP/cbomkit-install.sh"
       bash "$RUNNER_TEMP/cbomkit-install.sh"
       echo "$HOME/.local/bin" >> "$GITHUB_PATH"
   - run: cbomkit scan code . --language java --language python -o cbom.json
