@@ -27,6 +27,7 @@ import org.pqca.detect.Findings;
 import org.pqca.files.FileContent;
 
 import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -94,7 +95,7 @@ public final class KeyMaterialDetector implements Detector {
             }
             nodes.forEach(findings::add);
             return !nodes.isEmpty();
-        } catch (IOException | RuntimeException unreadable) {
+        } catch (IOException | GeneralSecurityException | RuntimeException unreadable) {
             // Scanned files can contain truncated, unsupported or unrelated encodings.
             return false;
         }

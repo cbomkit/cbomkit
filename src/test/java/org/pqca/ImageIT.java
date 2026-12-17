@@ -36,12 +36,16 @@ import land.oras.Registry;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder;
 import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
-import org.pqca.fixture.Pkcs7Bundles;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
+import org.pqca.fixture.OpenSshKeys;
+import org.pqca.fixture.Pkcs7Bundles;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -55,6 +59,8 @@ import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.spec.ECGenParameterSpec;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
@@ -62,6 +68,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPOutputStream;
 
@@ -197,12 +204,128 @@ class ImageIT {
         assertFalse(image.toString().contains("credential@"));
     }
 
+    @Test
+    void wrappedPublicKeysKeepTheirValuesAndLocationsInDirectoryAndImage() throws Exception {
+        var ed = OpenSshKeys.ed25519();
+        var ca = OpenSshKeys.ed25519();
+        var rsa = KeyPairGenerator.getInstance("RSA");
+        rsa.initialize(2048);
+        PublicKey rsaKey = rsa.generateKeyPair().getPublic();
+        var ec = KeyPairGenerator.getInstance("EC");
+        ec.initialize(new ECGenParameterSpec("secp256r1"));
+        PublicKey ecKey = ec.generateKeyPair().getPublic();
+        byte[] request =
+                new JcaPKCS10CertificationRequestBuilder(new X500Name("CN=applicant"), ed.getPublic())
+                        .build(new JcaContentSignerBuilder("Ed25519").build(ed.getPrivate()))
+                        .getEncoded();
+        String mixed = """
+                # public keys
+                ssh-rsa AAAA
+                restrict ssh-ed25519 %s hidden-comment
+                command="echo hidden-command, x",no-pty,from="host1,host2" ssh-rsa %s
+                %s
+                ---- BEGIN SSH2 PUBLIC KEY ----
+                Subject: hidden-subject
+                Comment: "a continued\\
+                hidden-comment"
+                X-Note: private-header
+                %s
+                ---- END SSH2 PUBLIC KEY ----
+                """.formatted(
+                        Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(ed.getPublic())),
+                        Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(rsaKey)),
+                        OpenSshKeys.certificate(ed.getPublic(), ca),
+                        Base64.getMimeEncoder(64, new byte[] {'\n'})
+                                .encodeToString(OpenSshKeys.publicBlob(ecKey)));
+        String pem = Pkcs7Bundles.pem("CERTIFICATE REQUEST", request);
+        String legacy = Pkcs7Bundles.pem("NEW CERTIFICATE REQUEST", request);
+        var files =
+                List.of(
+                        new Member("binary", request),
+                        new Member("mixed", (mixed + pem + legacy).getBytes(StandardCharsets.UTF_8)));
+        Path root = Files.createDirectory(temp.resolve("keys"));
+        for (Member file : files) {
+            Files.write(root.resolve(file.path()), file.contents());
+        }
+        Path layout = singleLayerImage(temp.resolve("layout"), tar(files));
+        JsonNode directory = scan(temp, "dir", root.toString(), "directory.json");
+        JsonNode image = scan(temp, "image", layout.toString(), "image.json");
+        assertEquals(graph(directory), graph(image));
+
+        long first = mixed.lines().count() + 1;
+        var expected =
+                Map.of(
+                        "binary::PKCS#10 request", ed.getPublic(),
+                        "mixed:3:", ed.getPublic(),
+                        "mixed:4:", rsaKey,
+                        "mixed:5:OpenSSH certified key", ed.getPublic(),
+                        "mixed:5:OpenSSH signing CA key", ca.getPublic(),
+                        "mixed:6:", ecKey,
+                        "mixed:" + first + ":PKCS#10 request", ed.getPublic(),
+                        "mixed:" + (first + pem.lines().count()) + ":PKCS#10 request", ed.getPublic());
+        for (JsonNode report : List.of(directory, image)) {
+            assertWrappedKeys(report, expected);
+            String json = report.toString();
+            for (String omitted : List.of("hidden-", "private-header", "private-key-id", "applicant")) {
+                assertFalse(json.contains(omitted));
+            }
+        }
+    }
+
+    private static void assertWrappedKeys(JsonNode report, Map<String, PublicKey> expected) {
+        var remaining = new HashMap<>(expected);
+        var components = byReference(report);
+        var algorithms = new HashMap<String, JsonNode>();
+        for (JsonNode component : components.values()) {
+            if ("algorithm".equals(component.at("/cryptoProperties/assetType").asText())) {
+                assertNull(algorithms.put(component.path("name").asText(), component));
+                continue;
+            }
+            JsonNode material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            assertEquals("public-key", material.path("type").asText());
+            assertEquals("DER", material.path("format").asText());
+            assertEquals(1, component.at("/evidence/occurrences").size());
+            JsonNode hit = component.at("/evidence/occurrences/0");
+            String id =
+                    location(component) + ":" + hit.path("line").asText()
+                            + ":" + hit.path("additionalContext").asText();
+            PublicKey key = remaining.remove(id);
+            assertNotNull(key, id);
+            assertArrayEquals(
+                    key.getEncoded(), Base64.getDecoder().decode(material.path("value").asText()));
+            String ref = material.path("algorithmRef").asText();
+            assertEquals(List.of(ref), dependsOn(report, component));
+            String name = components.get(ref).path("name").asText();
+            switch (key.getAlgorithm()) {
+                case "RSA" -> {
+                    assertEquals("RSA-2048", name);
+                    assertEquals(2048, material.path("size").asInt());
+                }
+                case "EC" -> assertEquals("EC-secp256r1", name);
+                default -> assertEquals("Ed25519", name);
+            }
+        }
+        assertTrue(remaining.isEmpty(), () -> remaining.keySet().toString());
+        // All Ed25519 occurrences share one algorithm and its SHA-512 dependency.
+        assertEquals(Set.of("RSA-2048", "EC-secp256r1", "Ed25519", "SHA-512"), algorithms.keySet());
+        assertEquals(
+                "secp256r1",
+                algorithms.get("EC-secp256r1")
+                        .at("/cryptoProperties/algorithmProperties/curve").asText());
+    }
+
     @Nonnull
     private static JsonNode sortedOccurrences(@Nonnull JsonNode component) {
         var occurrences = new ArrayList<JsonNode>();
         component.at("/evidence/occurrences").forEach(occurrences::add);
         occurrences.sort(Comparator.comparing(o -> o.path("location").asText()));
         return JSON.valueToTree(occurrences);
+    }
+
+    @Nonnull
+    static Path singleFileImage(@Nonnull Path path, @Nonnull String name, @Nonnull byte[] contents)
+            throws Exception {
+        return singleLayerImage(path, tar(List.of(new Member(name, contents))));
     }
 
     @Nonnull

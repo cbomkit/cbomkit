@@ -66,6 +66,7 @@ import java.math.BigInteger;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 
 import javax.security.auth.x500.X500Principal;
@@ -92,7 +93,7 @@ final class MaterialMapper {
         return switch (material) {
             case DecodedCertificate certificate ->
                     certificate(certificate.holder(), certificate.format(), location);
-            case DecodedPublicKey key -> publicKey(key.info(), location);
+            case DecodedPublicKey key -> publicKey(key.info(), withRole(location, key.role()));
             case DecodedPrivateKey key -> privateKey(key.info(), key.format(), location);
             // The envelope hides the key algorithm. Never infer it from the encryption scheme.
             case EncryptedPrivateKey key ->
@@ -107,6 +108,20 @@ final class MaterialMapper {
             case OpenSshPrivateKey key -> openSshPrivateKey(key, location);
             case OpenPgpKey key -> openPgpKey(key, location);
         };
+    }
+
+    /** The mapper writes the first keyword as the occurrence's additionalContext. */
+    @Nonnull
+    private static DetectionLocation withRole(
+            @Nonnull DetectionLocation location, @Nullable String role) {
+        return role == null
+                ? location
+                : new DetectionLocation(
+                        location.filePath(),
+                        location.lineNumber(),
+                        location.offSet(),
+                        List.of(role),
+                        location.library());
     }
 
     @Nonnull
