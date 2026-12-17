@@ -576,6 +576,13 @@ class PackagedCliIT {
         assertEquals("EC-secp256r1", algorithm.path("name").asText());
         assertEquals(
                 "secp256r1", algorithm.at("/cryptoProperties/algorithmProperties/curve").asText());
+        var properties = components.values().stream()
+                .map(c -> c.at("/cryptoProperties/certificateProperties"))
+                .filter(JsonNode::isObject)
+                .findFirst()
+                .orElseThrow();
+        var signature = components.get(properties.get("signatureAlgorithmRef").asText());
+        assertEquals("ECDSA-secp256r1-SHA-256", signature.get("name").asText());
     }
 
     @Test

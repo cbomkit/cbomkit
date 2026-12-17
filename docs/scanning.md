@@ -7,7 +7,7 @@ See [Installation and usage](../README.md#installation) to run your first scan. 
 
 ## Source code
 
-`scan code` groups files under the nearest module recognized by the [Sonar Cryptography indexers](https://github.com/cbomkit/sonar-cryptography/tree/2.0.0/sonar-cryptography-lib). It includes loose files and test sources. Evidence paths are relative to the checkout. When multiple languages use the same algorithm, the report lists all occurrences under one component.
+`scan code` groups files under the nearest module recognized by the [Sonar Cryptography indexers](https://github.com/cbomkit/sonar-cryptography/tree/2.0.1/sonar-cryptography-lib). It includes loose files and test sources. Evidence paths are relative to the checkout. When multiple languages use the same algorithm, the report lists all occurrences under one component.
 
 Java analysis works on unbuilt source. Compiled classes and dependency JARs in the checkout can help the analyzer resolve types.
 
@@ -74,6 +74,10 @@ The scanner applies plain, gzip, or zstd tar layers in manifest order, including
 - **OpenPGP:** The scanner reads ASCII-armored public and private key blocks and binary key rings. Each primary key and subkey has its own component with its algorithm, size, and, for elliptic curves, curve name.
 
 The key size comes from the modulus for RSA and RSA-PSS and from the parameter `p` for DSA. A DSA key that omits its parameters has no reported size. Explicit EC parameters resolve to the same algorithm as a named curve when the curve, generator, and order match. Otherwise the report lists `EC` without a curve.
+
+CycloneDX 1.7 reports the serial number and any stated basic constraints, key usages, extended key usages, subject alternative names, and subject and authority key identifiers. A missing CA flag remains absent. The certificate `fingerprint` hashes the DER `TBSCertificate` without the signature. The component identity hashes the entire certificate. Public key fingerprints hash DER `SubjectPublicKeyInfo`.
+
+RSA and RSA-PSS signatures give the issuer’s modulus length in octets, even if the issuer’s certificate is missing. For example, `RSA-PKCS1-1.5-SHA-256-4096` identifies a 512-byte signature. An ECDSA signature alone does not identify a curve.
 
 ### Key stores
 

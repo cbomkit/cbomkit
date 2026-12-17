@@ -23,17 +23,14 @@ import jakarta.annotation.Nullable;
 import com.ibm.mapper.mapper.openpgp.OpenPgpPublicKeyMapper;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
-import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
-import com.ibm.mapper.model.PublicKeyEncryption;
 import com.ibm.mapper.model.SecuredBy;
-import com.ibm.mapper.model.algorithms.DSA;
-import com.ibm.mapper.model.algorithms.ECDSA;
+import com.ibm.mapper.model.Sha256Fingerprint;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1Encoding;
@@ -48,10 +45,7 @@ import org.bouncycastle.asn1.x509.DSAParameter;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
-import org.bouncycastle.cert.CertException;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.bouncycastle.operator.OperatorCreationException;
-import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder;
 import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPrivateKey;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPublicKey;
@@ -63,9 +57,6 @@ import org.pqca.detect.mapping.AlgorithmIdentifiers;
 
 import java.io.IOException;
 import java.math.BigInteger;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
@@ -130,56 +121,23 @@ final class MaterialMapper {
             @Nonnull String format,
             @Nonnull DetectionLocation location)
             throws IOException {
-        // The fingerprint of the DER encoding identifies a certificate across files and encodings,
-        // so each copy adds an occurrence to one component. The subject key and the issuer's
-        // signature algorithm can belong to different families.
         PublicKey subject = publicKey(holder.getSubjectPublicKeyInfo(), location);
-        @Nullable
-        Algorithm signature =
-                AlgorithmIdentifiers.signatureAlgorithm(holder.getSignatureAlgorithm(), location)
-                        .orElse(null);
-        if (signature instanceof ECDSA && selfSigned(holder)) {
-            subject.hasChildOfType(PublicKeyEncryption.class)
-                    .flatMap(algorithm -> algorithm.hasChildOfType(EllipticCurve.class))
-                    .ifPresent(signature::put);
-        } else if (signature instanceof DSA && selfSigned(holder)) {
-            subject.hasChildOfType(KeyLength.class).ifPresent(signature::put);
-        }
-        return new Certificate(
-                location,
-                fingerprint(holder),
-                name(holder.getSubject()),
-                name(holder.getIssuer()),
-                holder.getNotBefore().toInstant(),
-                holder.getNotAfter().toInstant(),
-                format,
-                subject,
-                signature);
-    }
-
-    /** A matching issuer name alone also occurs during key rollover. */
-    private static boolean selfSigned(@Nonnull X509CertificateHolder holder) {
-        if (!holder.getSubject().equals(holder.getIssuer())) {
-            return false;
-        }
-        try {
-            return holder.isSignatureValid(
-                    new JcaContentVerifierProviderBuilder().build(holder.getSubjectPublicKeyInfo()));
-        } catch (CertException | OperatorCreationException | RuntimeException unverifiable) {
-            // Keep the algorithm, without attributing the subject's parameters to its issuer.
-            return false;
-        }
-    }
-
-    /** The lowercase hexadecimal SHA-256 fingerprint of the certificate's DER encoding. */
-    @Nonnull
-    private static String fingerprint(@Nonnull X509CertificateHolder holder) throws IOException {
-        try {
-            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(sha256.digest(holder.getEncoded()));
-        } catch (NoSuchAlgorithmException unavailable) {
-            throw new IllegalStateException("Every Java platform provides SHA-256", unavailable);
-        }
+        // Group copies by the entire certificate. CycloneDX fingerprints only its signed portion.
+        byte[] tbs = holder.toASN1Structure().getTBSCertificate().getEncoded(ASN1Encoding.DER);
+        return Certificate.builder(location)
+                .identity(Sha256Fingerprint.of(holder.getEncoded()).hex())
+                .fingerprint(Sha256Fingerprint.of(tbs))
+                .subjectName(name(holder.getSubject()))
+                .issuerName(name(holder.getIssuer()))
+                .serialNumber(holder.getSerialNumber())
+                .notValidBefore(holder.getNotBefore().toInstant())
+                .notValidAfter(holder.getNotAfter().toInstant())
+                .certificateFormat(format)
+                .certificateFileExtension(CertificateFields.fileExtension(location))
+                .extensions(CertificateFields.extensions(holder))
+                .subjectPublicKey(subject)
+                .signatureAlgorithm(CertificateSignature.algorithm(holder, subject))
+                .build();
     }
 
     @Nonnull
