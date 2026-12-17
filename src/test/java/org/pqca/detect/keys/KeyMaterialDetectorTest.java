@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
+import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.Oid;
@@ -29,6 +30,7 @@ import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.PublicKeyEncryption;
 
 import org.bouncycastle.asn1.ASN1Integer;
+import org.bouncycastle.asn1.DERBMPString;
 import org.bouncycastle.asn1.DERSequence;
 import org.bouncycastle.asn1.oiw.OIWObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
@@ -44,6 +46,9 @@ import org.bouncycastle.openpgp.api.bc.BcOpenPGPKeyGenerator;
 import org.bouncycastle.openpgp.operator.PGPKeyPairGenerator;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyPair;
+import org.bouncycastle.pkcs.PKCS12PfxPduBuilder;
+import org.bouncycastle.pkcs.PKCS12SafeBag;
+import org.bouncycastle.pkcs.PKCS12SafeBagBuilder;
 import org.bouncycastle.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.pqca.detect.Findings;
@@ -120,6 +125,127 @@ class KeyMaterialDetectorTest {
     }
 
     @Test
+    void jsonEscapesPreserveTheCertificateAndTheOriginalMarkerPosition() throws Exception {
+        String block;
+        do {
+            block = pem("CERTIFICATE", Pkcs7Bundles.certificate("json").getEncoded());
+        } while (!block.contains("/") || !block.contains("+"));
+        String escaped = block.replace("\n", "\\n");
+        String json = """
+                {
+                  "first": "%s",
+                  "second": "%s",
+                  "third": "%s"
+                }
+                """.formatted(escaped, escaped.replace("/", "\\/"), escaped.replace("+", "\\u002B"));
+        Findings findings = detect(FileContent.ofText("keys.json", json));
+        assertEquals(3, findings.nodes().size());
+        assertEquals(1, identities(findings).stream().distinct().count());
+        for (int i = 0; i < 3; i++) {
+            var location = ((Certificate) findings.nodes().get(i)).getDetectionContext();
+            assertEquals(i + 2, location.lineNumber());
+            assertEquals(json.lines().toList().get(i + 1).indexOf("-----BEGIN"), location.offSet());
+        }
+    }
+
+    @Test
+    void kubernetesDecodesOnlyBinaryFieldsAndClaimsOnlyReadableValues() throws Exception {
+        byte[] der = Pkcs7Bundles.certificate("ca").getEncoded();
+        String base64 = Base64.getEncoder().encodeToString(der);
+        String bundle = pem("CERTIFICATE", der) + pem("PUBLIC KEY", EC_PUBLIC_KEY);
+        String yaml = """
+                kind: Secret
+                data:
+                  incomplete: 'not base64!'
+                  plain: YWJj
+                  bundle: %s
+                stringData:
+                  ignored: %s
+                ---
+                kind: ConfigMap
+                data: {ignored: %s}
+                binaryData:
+                  ca: |
+                    %s
+                after: ok
+                ---
+                kind: Other
+                data: {ignored: %s}
+                ---
+                kind: Secret
+                data: [malformed
+                """.formatted(
+                        Base64.getEncoder().encodeToString(bundle.getBytes(StandardCharsets.US_ASCII)),
+                        base64, base64, base64, base64);
+        Findings findings = detect(FileContent.ofText("manifest.yaml", yaml));
+        assertEquals(3, findings.nodes().size());
+        var ca = assertInstanceOf(Certificate.class, findings.nodes().getFirst());
+        var key = assertInstanceOf(PublicKey.class, findings.nodes().get(1));
+        var copy = assertInstanceOf(Certificate.class, findings.nodes().getLast());
+        assertEquals(ca.getIdentity(), copy.getIdentity());
+        assertEquals(5, ca.getDetectionContext().lineNumber());
+        assertEquals(5, key.getDetectionContext().lineNumber());
+        assertEquals(12, copy.getDetectionContext().lineNumber());
+        for (int line = 1; line <= yaml.lines().count(); line++) {
+            assertEquals(line == 5 || line == 12 || line == 13, findings.claimed(line), "line " + line);
+        }
+    }
+
+    @Test
+    void kubernetesKeepsDistinctLocationsForEqualValuesAndResolvesAliasesOnce() {
+        String encoded = Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);
+        String yaml = """
+                kind: Secret
+                data: [invalid]
+                ---
+                apiVersion: v1
+                stringData: {ignored: %1$s}
+                data:
+                  first: &key %1$s
+                  reference: *key
+                  second: !!binary |
+                    %1$s
+                kind: Secret
+                ---
+                kind: Secret
+                data: {broken: !!binary [not, a, scalar]}
+                """.formatted(encoded);
+
+        Findings findings = detect(FileContent.ofText("keys.yaml", yaml));
+        assertEquals(2, findings.nodes().size());
+        var first = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        var second = assertInstanceOf(PublicKey.class, findings.nodes().getLast());
+        assertEquals(7, first.getDetectionContext().lineNumber());
+        assertEquals(9, second.getDetectionContext().lineNumber());
+        for (int line = 1; line <= yaml.lines().count(); line++) {
+            assertEquals(line == 7 || line == 9 || line == 10, findings.claimed(line), "line " + line);
+        }
+    }
+
+    @Test
+    void extensionlessKubeconfigReportsKeysAndCertificatesAtTheirFields() throws Exception {
+        String cert = Base64.getEncoder().encodeToString(Pkcs7Bundles.certificate("ca").getEncoded());
+        String key = Base64.getEncoder().encodeToString(
+                KeyPairGenerator.getInstance("EC").generateKeyPair().getPrivate().getEncoded());
+        String config = """
+                clusters:
+                - cluster:
+                    certificate-authority-data: %s
+                users:
+                - user:
+                    client-certificate-data: %s
+                    client-key-data: %s
+                    token: %s
+                """.formatted(cert, cert, key, key);
+        Findings findings = detect(FileContent.ofText(".kube/config", config));
+        assertEquals(3, findings.nodes().size());
+        assertEquals(3, ((Certificate) findings.nodes().getFirst()).getDetectionContext().lineNumber());
+        assertEquals(6, ((Certificate) findings.nodes().get(1)).getDetectionContext().lineNumber());
+        assertEquals(7, ((PrivateKey) findings.nodes().getLast()).getDetectionContext().lineNumber());
+        assertFalse(findings.claimed(8));
+    }
+
+    @Test
     void incompleteAndInvalidLiteralsDoNotClaimLinesOrHideLaterKeys() {
         String header = "-----BEGIN PUBLIC KEY-----\\n";
         String invalid = header + "AAAA\\n-----END PUBLIC KEY-----";
@@ -129,8 +255,8 @@ class KeyMaterialDetectorTest {
                 String header = "%s";
                 String invalid = "%s";
                 String mismatched = "%s";
-                String[] keys = {"%s", "%s"};
-                """.formatted(header, invalid, mismatched, header, escaped);
+                String[] keys = {"%s", "%s", "%s"};
+                """.formatted(header, invalid, mismatched, header, invalid.replace("AAAA", "\\q"), escaped);
         Findings findings = detect(FileContent.ofText("Keys.java", text));
         assertEquals(1, findings.nodes().size());
         assertFalse(findings.claimed(1));
@@ -399,6 +525,44 @@ class KeyMaterialDetectorTest {
         assertEquals(List.of(), detect(FileContent.ofBytes("sig.bin", digestInfo)).nodes());
         assertFalse(detect(FileContent.ofBytes("sig.bin", digestInfo)).claimed(1));
         assertEquals(List.of(), detect(FileContent.ofBytes("x", new byte[] {0x30, 0x00})).nodes());
+    }
+
+    @Test
+    void truncatedStoreIsReportedAtItsSecretValue() throws Exception {
+        var bag = new PKCS12SafeBagBuilder(Pkcs7Bundles.certificate("ca")).build();
+        byte[] store = new PKCS12PfxPduBuilder().addData(bag).build(null, null).getEncoded();
+        String truncated = Base64.getEncoder().encodeToString(Arrays.copyOf(store, store.length / 2));
+        String yaml = "data:\n  bundle: " + truncated + "\nkind: Secret\n";
+
+        Findings findings = detect(FileContent.ofText("manifest.yaml", yaml));
+        assertEquals(1, findings.nodes().size());
+        var gap = assertInstanceOf(Configuration.class, findings.nodes().getFirst());
+        assertEquals("pkcs12", gap.getFormat());
+        assertEquals(new Configuration.Setting(List.of(), "status", "unreadable", 2),
+                gap.getSettings().getFirst());
+        assertTrue(findings.claimed(2));
+        assertFalse(findings.claimed(3));
+    }
+
+    @Test
+    void certificateOnlyPkcs12BagsDoNotImplyTrust() throws Exception {
+        var ca = Pkcs7Bundles.certificate("standalone");
+        var anonymous = new PKCS12SafeBagBuilder(ca).build();
+        var named =
+                new PKCS12SafeBagBuilder(ca)
+                        .addBagAttribute(PKCS12SafeBag.friendlyNameAttribute, new DERBMPString("issuer"))
+                        .build();
+        // A certificate-only export has neither a Java trust attribute nor a key entry.
+        var pfx = new PKCS12PfxPduBuilder().addData(anonymous).addData(named).build(null, null);
+        Findings findings = detect(FileContent.ofBytes("bundle", pfx.getEncoded()));
+        assertTrue(findings.claimed(1));
+        assertEquals(2, findings.nodes().size());
+        assertEquals(1, identities(findings).stream().distinct().count());
+        assertEquals(
+                List.of("PKCS12 certBag", "PKCS12 certBag: issuer"),
+                findings.nodes().stream()
+                        .map(node -> ((Certificate) node).getDetectionContext().keywords().getFirst())
+                        .toList());
     }
 
     @Test

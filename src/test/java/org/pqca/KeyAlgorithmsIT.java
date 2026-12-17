@@ -578,7 +578,7 @@ class KeyAlgorithmsIT {
             }
         }
         JsonNode dsa = algorithm(components, "DSA-2048", "signature");
-        JsonNode pss = algorithm(components, "RSA-PSS", "signature");
+        JsonNode pss = algorithm(components, "RSA-PSS-3072", "signature");
         assertEquals(X9ObjectIdentifiers.id_dsa.getId(), dsa.at("/cryptoProperties/oid").asText());
         assertEquals(
                 PKCSObjectIdentifiers.id_RSASSA_PSS.getId(), pss.at("/cryptoProperties/oid").asText());
@@ -595,7 +595,7 @@ class KeyAlgorithmsIT {
         assertEquals(keys.get("subject.crt").get("bom-ref"), properties.get("subjectPublicKeyRef"));
         assertEquals(pss.get("bom-ref"), properties.get("signatureAlgorithmRef"));
 
-        // A JCA source scan must identify the issuer's scheme by the same name and primitive.
+        // The JCA call identifies the same scheme, but supplies no issuer key size.
         if (!JAVA_BUNDLED) {
             return;
         }
@@ -611,7 +611,7 @@ class KeyAlgorithmsIT {
                 }
                 """);
         var code = byReference(scanCheckout("code", source, version));
-        algorithm(code, pss.get("name").asText(), "signature");
+        algorithm(code, "RSA-PSS", "signature");
     }
 
     private JsonNode scanCheckout(String scanner, Path root, Version version) throws Exception {

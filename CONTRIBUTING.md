@@ -9,7 +9,7 @@ Target `3.x` for CLI pull requests. For the web app or API, see [CBOMkit 2.x](ht
 
 Install **JDK 21**, **Maven 3.9 or newer**, and **Git**. Run `mvn -version` to check which JDK Maven uses.
 
-Maven downloads [Sonar Cryptography 2.0.0](https://github.com/cbomkit/sonar-cryptography/releases/tag/2.0.0) from [GitHub Packages](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry). Set `GITHUB_ACTOR` to your GitHub username and `GITHUB_TOKEN` to a personal access token (classic) with `read:packages`. Configure the `github` server in `~/.m2/settings.xml`:
+Maven downloads [Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography) from [GitHub Packages](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry). Set `GITHUB_ACTOR` to your GitHub username and `GITHUB_TOKEN` to a personal access token (classic) with `read:packages`. Configure the `github` server in `~/.m2/settings.xml`:
 
 ```xml
 <settings>
@@ -37,11 +37,12 @@ The development launcher uses `JAVA_HOME` when set. Keep it alongside `cbomkit.j
 
 ### Custom language builds
 
-The published library includes Java, Python, and C#. To add Go and C/C++, build the [standalone library](https://github.com/cbomkit/sonar-cryptography/tree/2.0.0/sonar-cryptography-lib) and the CLI with the same local Maven repository. This example uses a separate repository because the custom and published JARs have the same version. Run it from the CLI checkout:
+The published library includes Java, Python, and C#. To add Go and C/C++, build the [standalone library](https://github.com/cbomkit/sonar-cryptography/tree/main/sonar-cryptography-lib) and the CLI with the same local Maven repository. This example reads the library version from [pom.xml](pom.xml) and uses a separate repository because the custom and published JARs have the same version. Run it from the CLI checkout:
 
 ```sh
 work=$(mktemp -d)
-git clone --depth 1 --branch 2.0.0 https://github.com/cbomkit/sonar-cryptography.git "$work/sonar-cryptography"
+version=$(mvn -q help:evaluate -Dexpression=sonar-cryptography.version -DforceStdout)
+git clone --depth 1 --branch "$version" https://github.com/cbomkit/sonar-cryptography.git "$work/sonar-cryptography"
 mvn -Dmaven.repo.local="$work/repository" -f "$work/sonar-cryptography/pom.xml" \
   -Psonar-cryptography-lib,assemble,java,python,csharp,go,cpp \
   -pl sonar-cryptography-lib -am -DskipTests clean install

@@ -20,11 +20,14 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.fasterxml.jackson.core.JsonFactory;
+
 import org.apache.sshd.common.config.keys.loader.KeyPairResourceParser;
 import org.apache.sshd.common.config.keys.loader.ssh2.Ssh2PublicKeyEntryDecoder;
 import org.pqca.detect.keys.EncodedObject.Encoding;
 import org.pqca.files.FileContent;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +37,8 @@ import java.util.regex.Pattern;
 
 /** Locates armored blocks, OpenSSH public-key lines and whole-file binary key material. */
 final class EncodedObjects {
+    @Nonnull private static final JsonFactory JSON = new JsonFactory();
+
     @Nonnull
     private static final Pattern BLOCK_START =
             Pattern.compile(
@@ -72,6 +77,7 @@ final class EncodedObjects {
         StringBuilder block = new StringBuilder();
         @Nullable String label = null;
         int begin = 0;
+        int column = 0;
         List<String> lines = file.lines();
         for (int index = 0; index < lines.size(); index++) {
             int line = index + 1;
@@ -110,10 +116,13 @@ final class EncodedObjects {
             }
 
             // A new header recovers from an unterminated block earlier in the file.
-            Matcher header = BLOCK_START.matcher(text);
+            // A YAML literal block indents the whole PEM, including both boundaries.
+            String content = text.stripLeading();
+            Matcher header = BLOCK_START.matcher(content);
             if (header.matches()) {
                 label = header.group(1);
                 begin = line;
+                column = text.length() - content.length();
                 block.setLength(0);
             } else if (text.contains("-----BEGIN ") && text.contains("\\n")) {
                 addEscapedBlocks(objects, file, line, text);
@@ -123,14 +132,14 @@ final class EncodedObjects {
             if (label == null) {
                 continue;
             }
-            block.append(text).append('\n');
-            if (text.stripTrailing().equals("-----END " + label + "-----")) {
+            block.append(content).append('\n');
+            if (content.stripTrailing().equals("-----END " + label + "-----")) {
                 objects.add(
                         new EncodedObject(
                                 encoding(label),
                                 label,
                                 block.toString().getBytes(StandardCharsets.UTF_8),
-                                file.location(begin),
+                                file.location(begin, column),
                                 line));
                 label = null;
             }
@@ -138,7 +147,7 @@ final class EncodedObjects {
         return objects;
     }
 
-    /** Unescape line breaks only inside a complete block, keeping its source coordinates. */
+    /** Decode escapes only inside a complete block, keeping the original marker coordinates. */
     private static void addEscapedBlocks(
             @Nonnull List<EncodedObject> objects,
             @Nonnull FileContent file,
@@ -156,17 +165,22 @@ final class EncodedObjects {
             if (end < 0 || !text.startsWith("\\n", end - 2) || !text.startsWith(footer, end)) {
                 continue;
             }
-            String block =
-                    text.substring(header.start(), end + footer.length())
-                            .replace("\\r\\n", "\n")
-                            .replace("\\n", "\n");
-            objects.add(
-                    new EncodedObject(
-                            encoding(label),
-                            label,
-                            block.getBytes(StandardCharsets.UTF_8),
-                            file.location(line, header.start()),
-                            line));
+            // JSON writers can escape base64 characters as well as the line breaks.
+            String literal = '"' + text.substring(header.start(), end + footer.length()) + '"';
+            try (var parser = JSON.createParser(literal)) {
+                String block = parser.nextTextValue();
+                if (block != null && parser.nextToken() == null) {
+                    objects.add(
+                            new EncodedObject(
+                                    encoding(label),
+                                    label,
+                                    block.getBytes(StandardCharsets.UTF_8),
+                                    file.location(line, header.start()),
+                                    line));
+                }
+            } catch (IOException malformed) {
+                // Skip this literal without logging its contents or hiding a later block.
+            }
         }
     }
 

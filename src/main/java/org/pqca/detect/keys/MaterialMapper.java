@@ -30,6 +30,7 @@ import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.SecuredBy;
+import com.ibm.mapper.model.Sha256Fingerprint;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1Encoding;
@@ -56,9 +57,6 @@ import org.pqca.detect.mapping.AlgorithmIdentifiers;
 
 import java.io.IOException;
 import java.math.BigInteger;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
@@ -118,36 +116,28 @@ final class MaterialMapper {
     }
 
     @Nonnull
-    private static Certificate certificate(
+    static Certificate certificate(
             @Nonnull X509CertificateHolder holder,
             @Nonnull String format,
             @Nonnull DetectionLocation location)
             throws IOException {
-        // The fingerprint of the DER encoding identifies a certificate across files and encodings,
-        // so each copy adds an occurrence to one component. The subject key and the issuer's
-        // signature algorithm can belong to different families.
-        return new Certificate(
-                location,
-                fingerprint(holder),
-                name(holder.getSubject()),
-                name(holder.getIssuer()),
-                holder.getNotBefore().toInstant(),
-                holder.getNotAfter().toInstant(),
-                format,
-                publicKey(holder.getSubjectPublicKeyInfo(), location),
-                AlgorithmIdentifiers.signatureAlgorithm(holder.getSignatureAlgorithm(), location)
-                        .orElse(null));
-    }
-
-    /** The lowercase hexadecimal SHA-256 fingerprint of the certificate's DER encoding. */
-    @Nonnull
-    private static String fingerprint(@Nonnull X509CertificateHolder holder) throws IOException {
-        try {
-            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(sha256.digest(holder.getEncoded()));
-        } catch (NoSuchAlgorithmException unavailable) {
-            throw new IllegalStateException("Every Java platform provides SHA-256", unavailable);
-        }
+        PublicKey subject = publicKey(holder.getSubjectPublicKeyInfo(), location);
+        // Group copies by the entire certificate. CycloneDX fingerprints only its signed portion.
+        byte[] tbs = holder.toASN1Structure().getTBSCertificate().getEncoded(ASN1Encoding.DER);
+        return Certificate.builder(location)
+                .identity(Sha256Fingerprint.of(holder.getEncoded()).hex())
+                .fingerprint(Sha256Fingerprint.of(tbs))
+                .subjectName(name(holder.getSubject()))
+                .issuerName(name(holder.getIssuer()))
+                .serialNumber(holder.getSerialNumber())
+                .notValidBefore(holder.getNotBefore().toInstant())
+                .notValidAfter(holder.getNotAfter().toInstant())
+                .certificateFormat(format)
+                .certificateFileExtension(CertificateFields.fileExtension(location))
+                .extensions(CertificateFields.extensions(holder))
+                .subjectPublicKey(subject)
+                .signatureAlgorithm(CertificateSignature.algorithm(holder, subject))
+                .build();
     }
 
     @Nonnull
@@ -212,16 +202,24 @@ final class MaterialMapper {
     private static PrivateKey openSshPrivateKey(
             @Nonnull OpenSshPrivateKey key, @Nonnull DetectionLocation location) {
         // The container's cipher protects the key, whose algorithm its public half names.
-        @Nullable SecuredBy securedBy = securedBy(key.protection(), location);
-        SubjectPublicKeyInfo info = key.publicKey();
+        return privateKey(key.publicKey(), "OpenSSH", securedBy(key.protection(), location), location);
+    }
+
+    /** A private key whose public half is available from its container. */
+    @Nonnull
+    static PrivateKey privateKey(
+            @Nullable SubjectPublicKeyInfo info,
+            @Nonnull String format,
+            @Nullable SecuredBy securedBy,
+            @Nonnull DetectionLocation location) {
         if (info == null) {
-            return new PrivateKey(location, "OpenSSH", null, securedBy);
+            return new PrivateKey(location, format, null, securedBy);
         }
         AlgorithmIdentifier id = info.getAlgorithm();
         PrivateKey privateKey =
                 new PrivateKey(
                         location,
-                        "OpenSSH",
+                        format,
                         AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
                         securedBy);
         return withKeyLength(privateKey, id, () -> rsaModulus(info), location);

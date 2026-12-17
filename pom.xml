@@ -18,7 +18,7 @@
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spotless-plugin.version>3.10.0</spotless-plugin.version>
-        <sonar-cryptography.version>2.0.0</sonar-cryptography.version>
+        <sonar-cryptography.version>2.0.1</sonar-cryptography.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <sshd.version>2.21.0</sshd.version>
         <!-- Betterleaks' default rules, run by detect/credentials -->
@@ -140,6 +140,17 @@
             <groupId>com.fasterxml.jackson.dataformat</groupId>
             <artifactId>jackson-dataformat-toml</artifactId>
             <version>2.23.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+            <version>2.5</version>
+        </dependency>
+        <!-- Generated Secret, ConfigMap and kubeconfig types, without the Kubernetes client. -->
+        <dependency>
+            <groupId>io.fabric8</groupId>
+            <artifactId>kubernetes-model-core</artifactId>
+            <version>8.0.0</version>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>

@@ -7,7 +7,7 @@ See [Installation and usage](../README.md#installation) to run your first scan. 
 
 ## Source code
 
-`scan code` groups files under the nearest module recognized by the [Sonar Cryptography indexers](https://github.com/cbomkit/sonar-cryptography/tree/2.0.0/sonar-cryptography-lib). It includes loose files and test sources. Evidence paths are relative to the checkout. When multiple languages use the same algorithm, the report lists all occurrences under one component.
+`scan code` groups files under the nearest module recognized by the [Sonar Cryptography indexers](https://github.com/cbomkit/sonar-cryptography/tree/main/sonar-cryptography-lib). It includes loose files and test sources. Evidence paths are relative to the checkout. When multiple languages use the same algorithm, the report lists all occurrences under one component.
 
 Java analysis works on unbuilt source. Compiled classes and dependency JARs in the checkout can help the analyzer resolve types.
 
@@ -53,7 +53,7 @@ Unknown properties are omitted. A missing remote, detached `HEAD`, or non-Git di
 
 ## Directories and images
 
-`scan dir` and `scan image` run the same detectors. Both report paths relative to the scanned root and skip symbolic links, special devices, and files over 4 MiB. Text findings include the opening line when known. Binary findings record only the path.
+`scan dir` and `scan image` run the same detectors. Both report paths relative to the scanned root and skip symbolic links, special devices, and files over 4 MiB. Text findings include the opening line when known. Binary files have no line numbers.
 
 ### Image selection and authentication
 
@@ -65,14 +65,27 @@ The scanner applies plain, gzip, or zstd tar layers in manifest order, including
 
 ### Certificates and keys
 
-- **X.509:** Each certificate links to its subject key and its issuer’s signature algorithm. Copies of the same certificate share one component named after the SHA-256 fingerprint of its DER encoding, with an occurrence for each copy.
+- **X.509:** Each certificate links to its subject key and its issuer’s signature algorithm. Copies of the same certificate share one component named after the SHA-256 fingerprint of its DER encoding, with an occurrence for each copy. For a self-signed certificate, the scanner verifies the signature before reporting the subject’s EC curve or DSA key size on the signature algorithm.
 - **PKCS#7:** The scanner identifies bundles by structure regardless of filename. It reads binary DER or BER and PEM blocks labeled `PKCS7`, `CMS`, or `CERTIFICATE`. Each certificate in the bundle is reported separately.
 - **PKCS#10:** A signing request contributes the requester’s public key, with `PKCS#10 request` in the occurrence’s `additionalContext`. The scanner recognizes binary DER and PEM blocks labeled `CERTIFICATE REQUEST` or `NEW CERTIFICATE REQUEST` regardless of filename. Only issued certificates produce X.509 certificate components.
 - **SSH public keys:** The scanner reads RFC 4716 (`SSH2 PUBLIC KEY`) blocks and OpenSSH public-key lines, including `authorized_keys` entries with options. Apache MINA SSHD may skip entries with escaped quotes in options or empty SSH2 header values. For an OpenSSH certificate, `additionalContext` distinguishes the `OpenSSH certified key` from the `OpenSSH signing CA key`. The report omits comments, commands, and other SSH options.
-- **PEM, OpenSSH, and binary DER:** Each key links to its algorithm when known. A public key carries its DER `SubjectPublicKeyInfo` as the value. The scanner also recognizes PEM blocks in single-line strings with `\n` or `\r\n` escapes, such as JSON `private_key` values. It records the line and column of the `BEGIN` marker.
+- **PEM, OpenSSH, and binary DER:** Each key links to its algorithm when known. A public key carries its DER `SubjectPublicKeyInfo` as the value. For indented PEM blocks in YAML and single-line strings with escaped line breaks, evidence points to the original `BEGIN` marker. JSON escapes such as `\/` and `\u002B` are decoded inside the block.
+- **Kubernetes:** The scanner decodes one layer of base64 in `Secret.data`, `ConfigMap.binaryData`, and the kubeconfig fields `certificate-authority-data`, `client-certificate-data`, and `client-key-data`. Keys, certificates, and stores found inside a value have the line and column where the value starts.
 - **OpenPGP:** The scanner reads ASCII-armored public and private key blocks and binary key rings. Each primary key and subkey has its own component with its algorithm, size, and, for elliptic curves, curve name.
 
 The key size comes from the modulus for RSA and RSA-PSS and from the parameter `p` for DSA. A DSA key that omits its parameters has no reported size. Explicit EC parameters resolve to the same algorithm as a named curve when the curve, generator, and order match. Otherwise the report lists `EC` without a curve.
+
+CycloneDX 1.7 reports the serial number and any stated basic constraints, key usages, extended key usages, subject alternative names, and subject and authority key identifiers. A missing CA flag remains absent. The certificate `fingerprint` hashes the DER `TBSCertificate` without the signature. The component identity hashes the entire certificate. Public key fingerprints hash DER `SubjectPublicKeyInfo`.
+
+RSA and RSA-PSS signatures give the issuer’s modulus length in octets, even if the issuer’s certificate is missing. For example, `RSA-PKCS1-1.5-SHA-256-4096` identifies a 512-byte signature. An ECDSA signature alone does not identify a curve.
+
+### Key stores
+
+The scanner recognizes JKS, JCEKS, and PKCS#12 by content, including extensionless files such as `cacerts`. Each certificate occurrence includes the store type, entry type, and available alias in `additionalContext`. For example, `JKS trustedCertEntry: root` identifies a trusted entry, while `JKS PrivateKeyEntry: server` identifies a certificate in the server key’s chain. `PKCS12 certBag` identifies a certificate-only export without a trust designation. A private key entry gets its own component without the key bytes.
+
+The scanner reads stores without a password or integrity check. It skips encrypted PKCS#12 contents, warns on standard error with the file path and line when known, and reports the entries it can read. This also applies to contents encrypted with an empty password.
+
+If a store cannot be parsed, look for a `configuration` named `pkcs12`, `jks`, or `jceks` with `status` set to `unreadable` at the store’s path.
 
 ### Encrypted keys
 

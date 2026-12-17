@@ -41,7 +41,8 @@ Sonar Cryptography
 
 com.ibm:sonar-cryptography-lib
   Independently authored library code: Apache-2.0
-  https://github.com/cbomkit/sonar-cryptography/tree/2.0.0
+  https://github.com/cbomkit/sonar-cryptography
+  The source tag matches the version of the bundled library JAR.
 
 The default library includes SonarJava and SonarPython frontends under LGPL-3.0.
 Custom C/C++ builds include the sonar-cxx frontend under LGPL-3.0-or-later.
@@ -187,6 +188,8 @@ files, where provided, for additional attributions.
   dev.cel:v1alpha1
     https://github.com/cel-expr/cel-java/tree/v0.16.0
   info.picocli:picocli
+  io.fabric8:kubernetes-model-common
+  io.fabric8:kubernetes-model-core
   io.github.hakky54:ayza
   io.github.hakky54:desidero
   io.github.hakky54:laleler

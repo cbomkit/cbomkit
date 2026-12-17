@@ -71,7 +71,7 @@ Exit `0` means `passed: true`; exit `3` means `passed: false`. Invalid arguments
 
 The [3.x policy](../policies/quantum_safe.yaml) is a versioned CEL adaptation of the [2.x Rego policy](https://github.com/cbomkit/cbomkit/blob/ff9cf99eb/opa/quantum_safe.rego). Local evaluation needs no OPA process or network connection. Custom Rego policies need translating to CEL. Use `component` in place of `some component in input.components`, and `bom` for the whole input.
 
-The example targets [Sonar Cryptography 2.0.0](https://github.com/cbomkit/sonar-cryptography/tree/2.0.0). It uses the 1.7 `algorithmFamily` registry, parameter sets and canonical names such as `ML-KEM-768`, `x25519` and `RSA-2048`. The names also work with 1.6, where families are absent. It follows public and private keys’ `algorithmRef` rather than classifying them by the cipher protecting the key.
+The policy uses the CycloneDX 1.7 `algorithmFamily` registry, parameter sets and canonical names from [Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography), such as `ML-KEM-768`, `x25519` and `RSA-2048`. The names also work with 1.6, where families are absent. The policy follows public and private keys’ `algorithmRef` rather than classifying them by the cipher protecting the key.
 
 | Result | Interpretation in this policy |
 | --- | --- |

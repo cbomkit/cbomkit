@@ -20,6 +20,7 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.utils.DetectionLocation;
 
 import org.pqca.detect.Detector;
 import org.pqca.detect.Findings;
@@ -29,48 +30,74 @@ import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
-/** Reports keys and certificates in PEM, SSH, OpenPGP and binary DER files. */
+/**
+ * Reports keys and certificates, then claims their source lines so later detectors skip them.
+ * A binary match claims the whole file; an embedded match claims only its enclosing value.
+ */
 public final class KeyMaterialDetector implements Detector {
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
-        // A DER structure or binary OpenPGP key ring has path-only evidence.
-        Optional<EncodedObject> binary = EncodedObjects.wholeFile(file);
-        if (binary.isPresent()) {
-            List<INode> nodes = decode(binary.get());
-            if (!nodes.isEmpty()) {
-                nodes.forEach(findings::add);
-                findings.claimFile();
-                return;
+        if (reportBinary(file, file.location(), findings)) {
+            findings.claimFile();
+            return;
+        }
+
+        for (EncodedObject block : EncodedObjects.inText(file)) {
+            if (decodeAndReport(block, block.location(), findings)) {
+                findings.claim(block.location().lineNumber(), block.lastLine());
             }
         }
 
-        // A decoded block belongs to its key or certificate, not to a later detector.
-        for (EncodedObject object : EncodedObjects.inText(file)) {
-            List<INode> nodes = decode(object);
-            if (!nodes.isEmpty()) {
-                int firstLine =
-                        Objects.requireNonNull(object.location().lineNumber(), "Missing text location");
-                nodes.forEach(findings::add);
-                findings.claim(firstLine, object.lastLine());
+        for (KubernetesData.Value value : KubernetesData.in(file)) {
+            detectEmbeddedValue(value, findings);
+        }
+    }
+
+    /** Every block in a decoded value points back to the same base64 text in the manifest. */
+    private static void detectEmbeddedValue(
+            @Nonnull KubernetesData.Value value, @Nonnull Findings findings) {
+        DetectionLocation source = value.location();
+        if (reportBinary(value.content(), source, findings)) {
+            findings.claim(source.lineNumber(), value.lastLine());
+            return;
+        }
+
+        for (EncodedObject block : EncodedObjects.inText(value.content())) {
+            if (decodeAndReport(block, source, findings)) {
+                findings.claim(source.lineNumber(), value.lastLine());
             }
         }
     }
 
-    @Nonnull
-    private static List<INode> decode(@Nonnull EncodedObject object) {
+    private static boolean reportBinary(
+            @Nonnull FileContent content,
+            @Nonnull DetectionLocation location,
+            @Nonnull Findings findings) {
+        // Check stores first: JKS and JCEKS resemble OpenPGP packets, and PKCS#12 resembles DER.
+        if (content.text().isEmpty() && KeyStores.detect(content.bytes(), location, findings)) {
+            return true;
+        }
+        Optional<EncodedObject> binary = EncodedObjects.wholeFile(content);
+        return binary.isPresent() && decodeAndReport(binary.get(), location, findings);
+    }
+
+    private static boolean decodeAndReport(
+            @Nonnull EncodedObject object,
+            @Nonnull DetectionLocation location,
+            @Nonnull Findings findings) {
         // Report an object only once it decodes and maps completely.
         try {
             List<INode> nodes = new ArrayList<>();
             for (DecodedMaterial material : MaterialDecoder.decode(object)) {
-                nodes.add(MaterialMapper.map(material, object.location()));
+                nodes.add(MaterialMapper.map(material, location));
             }
-            return nodes;
+            nodes.forEach(findings::add);
+            return !nodes.isEmpty();
         } catch (IOException | GeneralSecurityException | RuntimeException unreadable) {
             // Scanned files can contain truncated, unsupported or unrelated encodings.
-            return List.of();
+            return false;
         }
     }
 }
