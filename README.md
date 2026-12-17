@@ -158,7 +158,7 @@ A successful scan replaces the output file. A failed scan preserves the previous
 
 ## Development and contributing
 
-Source builds use [Sonar Cryptography 2.0.1](https://github.com/cbomkit/sonar-cryptography/releases/tag/2.0.1). [Configure Maven for GitHub Packages](CONTRIBUTING.md#build-from-source) before running the build.
+[Configure Maven for GitHub Packages](CONTRIBUTING.md#build-from-source) to download the Sonar Cryptography version specified in [pom.xml](pom.xml).
 
 Run `mvn test` for unit tests or `mvn verify` to include the packaged CLI integration tests. See the [contributor guide](CONTRIBUTING.md) for Spotless, optional tests, and adding a scanner. Report bugs and request features in [GitHub Issues](https://github.com/cbomkit/cbomkit/issues).
 

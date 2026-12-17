@@ -1,7 +1,7 @@
 # Copyright (C) 2026 PQCA
 # SPDX-License-Identifier: Apache-2.0
 #
-# Asymmetric readiness for the Sonar Cryptography 2.0.1 CycloneDX model.
+# Asymmetric readiness for CycloneDX reports from Sonar Cryptography.
 # A family classification is not approval of a particular implementation.
 name: quantum_safe@3.0.0
 rule:
