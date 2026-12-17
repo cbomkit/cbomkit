@@ -18,7 +18,6 @@
 package org.pqca.detect.keys;
 
 import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
 
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.utils.DetectionLocation;
@@ -32,47 +31,60 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** Reports keys and certificates in files, key stores and embedded configuration values. */
+/**
+ * Reports keys and certificates, then claims their source lines so later detectors skip them.
+ * A binary match claims the whole file; an embedded match claims only its enclosing value.
+ */
 public final class KeyMaterialDetector implements Detector {
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
-        if (binary(file, null, findings)) {
+        // A binary header is only a hint. If decoding fails, keep looking for text blocks.
+        Optional<EncodedObject> binary = EncodedObjects.wholeFile(file);
+        if (binary.isPresent() && reportBinary(binary.get(), file.location(), findings)) {
             findings.claimFile();
             return;
         }
-        for (EncodedObject object : EncodedObjects.inText(file)) {
-            if (report(object, object.location(), findings)) {
-                findings.claim(object.location().lineNumber(), object.lastLine());
+
+        for (EncodedObject block : EncodedObjects.inText(file)) {
+            if (decodeAndReport(block, block.location(), findings)) {
+                findings.claim(block.location().lineNumber(), block.lastLine());
             }
         }
 
-        // Unwrap one level only. All objects in a value share its physical source coordinates.
-        for (var value : KubernetesData.in(file)) {
-            boolean found = binary(value.content(), value.location(), findings);
-            if (!found) {
-                for (EncodedObject object : EncodedObjects.inText(value.content())) {
-                    found |= report(object, value.location(), findings);
-                }
-            }
-            if (found) {
-                findings.claim(value.location().lineNumber(), value.lastLine());
+        for (KubernetesData.Value value : KubernetesData.in(file)) {
+            detectEmbeddedValue(value, findings);
+        }
+    }
+
+    /** Every block in a decoded value points back to the same base64 text in the manifest. */
+    private static void detectEmbeddedValue(
+            @Nonnull KubernetesData.Value value, @Nonnull Findings findings) {
+        DetectionLocation source = value.location();
+        Optional<EncodedObject> binary = EncodedObjects.wholeFile(value.content());
+        if (binary.isPresent() && reportBinary(binary.get(), source, findings)) {
+            findings.claim(source.lineNumber(), value.lastLine());
+            return;
+        }
+
+        for (EncodedObject block : EncodedObjects.inText(value.content())) {
+            if (decodeAndReport(block, source, findings)) {
+                findings.claim(source.lineNumber(), value.lastLine());
             }
         }
     }
 
-    private static boolean binary(
-            @Nonnull FileContent file, @Nullable DetectionLocation source, @Nonnull Findings findings) {
-        Optional<EncodedObject> binary = EncodedObjects.wholeFile(file);
-        if (binary.isEmpty()) {
-            return false;
+    private static boolean reportBinary(
+            @Nonnull EncodedObject binary,
+            @Nonnull DetectionLocation location,
+            @Nonnull Findings findings) {
+        // Check stores first: JKS and JCEKS resemble OpenPGP packets, and PKCS#12 resembles DER.
+        if (KeyStores.detect(binary.body(), location, findings)) {
+            return true;
         }
-        EncodedObject object = binary.get();
-        DetectionLocation location = source == null ? object.location() : source;
-        // JKS and JCEKS magic bytes also look like OpenPGP packet headers.
-        return KeyStores.detect(object.body(), location, findings) || report(object, location, findings);
+        return decodeAndReport(binary, location, findings);
     }
 
-    private static boolean report(
+    private static boolean decodeAndReport(
             @Nonnull EncodedObject object,
             @Nonnull DetectionLocation location,
             @Nonnull Findings findings) {
