@@ -25,154 +25,85 @@ import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.utils.DetectionLocation;
 
-import org.bouncycastle.asn1.ASN1String;
-import org.bouncycastle.asn1.pkcs.ContentInfo;
-import org.bouncycastle.asn1.pkcs.EncryptedData;
-import org.bouncycastle.asn1.pkcs.PBES2Parameters;
-import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
-import org.bouncycastle.pkcs.PKCS12PfxPdu;
-import org.bouncycastle.pkcs.PKCS12SafeBag;
-import org.bouncycastle.pkcs.PKCS12SafeBagFactory;
 import org.bouncycastle.pkcs.PKCSException;
-import org.bouncycastle.pkcs.jcajce.JcePKCSPBEInputDecryptorProviderBuilder;
 import org.pqca.detect.Findings;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.KeyStoreSpi;
+import java.security.Provider;
+import java.security.Security;
 import java.security.cert.Certificate;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** Inventory store entries and certificate chains without ever asking for private key bytes. */
 final class KeyStores {
+    @Nonnull private static final Set<String> FORMATS = Set.of("JKS", "JCEKS", "PKCS12");
+
+    @Nonnull
+    private static final List<Provider.Service> PROVIDERS =
+            Arrays.stream(Security.getProviders())
+                    .flatMap(provider -> provider.getServices().stream())
+                    .filter(service -> service.getType().equals("KeyStore"))
+                    .filter(service -> FORMATS.contains(service.getAlgorithm()))
+                    .toList();
+
     private KeyStores() {}
 
     static boolean detect(
             @Nonnull byte[] bytes, @Nonnull DetectionLocation source, @Nonnull Findings findings) {
-        if (bytes.length < 12) {
+        KeyStore store = probe(bytes);
+        if (store == null) {
             return false;
         }
-        String type;
-        ContentInfo[] safes = new ContentInfo[0];
-        switch (ByteBuffer.wrap(bytes).getInt()) {
-            case 0xFEEDFEED -> type = "JKS";
-            case 0xCECECECE -> type = "JCEKS";
-            default -> {
-                if (bytes[0] != 0x30) {
-                    return false;
-                }
-                try {
-                    // A PFX wraps an AuthenticatedSafe, unlike other DER keys and certificates.
-                    safes = new PKCS12PfxPdu(bytes).getContentInfos();
-                    type = "PKCS12";
-                } catch (IOException | RuntimeException otherDer) {
-                    return false;
-                }
-            }
-        }
 
-        @Nullable char[] password = null;
         try {
-            // A null password reads JKS/JCEKS without checking the digest, and passwordless
-            // PKCS#12 directly. It would silently skip encrypted PKCS#12 certificate bags.
-            if (Arrays.stream(safes).anyMatch(KeyStores::encrypted)) {
-                password = new char[0];
-            }
-            KeyStore store = KeyStore.getInstance(type);
-            try {
-                store.load(new ByteArrayInputStream(bytes), password);
-            } catch (IOException locked) {
-                String supplied = System.getenv("CBOMKIT_PKCS12_PASSWORD");
-                if (password == null || supplied == null || supplied.isEmpty()) {
-                    throw locked;
+            if (store.getType().equals("PKCS12")) {
+                for (var bag : Pkcs12Stores.load(store, bytes)) {
+                    String context = "PKCS12 certBag" + (bag.alias() == null ? "" : ": " + bag.alias());
+                    findings.add(
+                            MaterialMapper.certificate(bag.certificate(), "DER", entry(source, context)));
                 }
-                password = supplied.toCharArray();
-                store.load(new ByteArrayInputStream(bytes), password);
+            } else {
+                // JKS and JCEKS expose certificates without checking the integrity password.
+                store.load(new ByteArrayInputStream(bytes), null);
             }
             for (String alias : Collections.list(store.aliases())) {
                 reportEntry(store, alias, source, findings);
-            }
-            if (store.size() == 0) {
-                for (ContentInfo safe : safes) {
-                    reportCertificateBags(safe, password, source, findings);
-                }
             }
         } catch (GeneralSecurityException | IOException | PKCSException | RuntimeException unreadable) {
             // Report the coverage gap, not provider diagnostics or password material.
             findings.add(
                     new Configuration(
-                            type.toLowerCase(Locale.ROOT),
+                            store.getType().toLowerCase(Locale.ROOT),
                             source.filePath(),
                             List.of(new Setting(List.of(), "status", "unreadable", source.lineNumber())),
                             List.of()));
-        } finally {
-            if (password != null) {
-                Arrays.fill(password, '\0');
-            }
         }
         return true;
     }
 
-    private static boolean encrypted(@Nonnull ContentInfo safe) {
-        return PKCSObjectIdentifiers.encryptedData.equals(safe.getContentType());
-    }
-
-    /** OpenSSL's certificate-only exports lack Java's trusted-entry attribute. */
-    private static void reportCertificateBags(
-            @Nonnull ContentInfo safe,
-            @Nullable char[] password,
-            @Nonnull DetectionLocation source,
-            @Nonnull Findings findings)
-            throws PKCSException, IOException {
-        PKCS12SafeBagFactory factory;
-        if (encrypted(safe) && password != null) {
-            // The JDK has already read the safe with this password. BC's PBKDF2 provider
-            // rejects an empty input; one zero byte gives the same zero-padded HMAC key.
-            var cipher = EncryptedData.getInstance(safe.getContent()).getEncryptionAlgorithm();
-            if (password.length == 0
-                    && PKCSObjectIdentifiers.id_PBES2.equals(cipher.getAlgorithm())
-                    && PKCSObjectIdentifiers.id_PBKDF2.equals(
-                            PBES2Parameters.getInstance(cipher.getParameters())
-                                    .getKeyDerivationFunc()
-                                    .getAlgorithm())) {
-                password = new char[1];
-            }
-            var decryptor =
-                    new JcePKCSPBEInputDecryptorProviderBuilder()
-                            .setProvider(new BouncyCastleProvider())
-                            .build(password);
-            factory = new PKCS12SafeBagFactory(safe, decryptor);
-        } else {
-            factory = new PKCS12SafeBagFactory(safe);
-        }
-        for (var bag : factory.getSafeBags()) {
-            if (PKCSObjectIdentifiers.certBag.equals(bag.getType())
-                    && bag.getBagValue() instanceof X509CertificateHolder holder) {
-                findings.add(MaterialMapper.certificate(holder, "DER", entry(source, bagContext(bag))));
-            }
-        }
-    }
-
-    @Nonnull
-    private static String bagContext(@Nonnull PKCS12SafeBag bag) {
-        var attributes = bag.getAttributes();
-        if (attributes != null) {
-            for (var attribute : attributes) {
-                if (PKCS12SafeBag.friendlyNameAttribute.equals(attribute.getAttrType())
-                        && attribute.getAttrValues().size() > 0
-                        && attribute.getAttrValues().getObjectAt(0) instanceof ASN1String name) {
-                    return "PKCS12 certBag: " + name.getString();
+    /** Use the same provider probes as KeyStore.getInstance(File, ...), also for in-memory values. */
+    @Nullable
+    private static KeyStore probe(@Nonnull byte[] bytes) {
+        for (var service : PROVIDERS) {
+            try {
+                var probe = (KeyStoreSpi) service.newInstance(null);
+                if (probe.engineProbe(new ByteArrayInputStream(bytes))) {
+                    return KeyStore.getInstance(service.getAlgorithm(), service.getProvider());
                 }
+            } catch (GeneralSecurityException | IOException unsupported) {
+                // A missing provider or a short input does not rule out the other formats.
             }
         }
-        return "PKCS12 certBag";
+        return null;
     }
 
     @Nonnull

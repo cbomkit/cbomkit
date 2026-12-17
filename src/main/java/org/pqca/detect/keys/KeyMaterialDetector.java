@@ -38,9 +38,7 @@ import java.util.Optional;
 public final class KeyMaterialDetector implements Detector {
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
-        // A binary header is only a hint. If decoding fails, keep looking for text blocks.
-        Optional<EncodedObject> binary = EncodedObjects.wholeFile(file);
-        if (binary.isPresent() && reportBinary(binary.get(), file.location(), findings)) {
+        if (reportBinary(file, file.location(), findings)) {
             findings.claimFile();
             return;
         }
@@ -60,8 +58,7 @@ public final class KeyMaterialDetector implements Detector {
     private static void detectEmbeddedValue(
             @Nonnull KubernetesData.Value value, @Nonnull Findings findings) {
         DetectionLocation source = value.location();
-        Optional<EncodedObject> binary = EncodedObjects.wholeFile(value.content());
-        if (binary.isPresent() && reportBinary(binary.get(), source, findings)) {
+        if (reportBinary(value.content(), source, findings)) {
             findings.claim(source.lineNumber(), value.lastLine());
             return;
         }
@@ -74,14 +71,15 @@ public final class KeyMaterialDetector implements Detector {
     }
 
     private static boolean reportBinary(
-            @Nonnull EncodedObject binary,
+            @Nonnull FileContent content,
             @Nonnull DetectionLocation location,
             @Nonnull Findings findings) {
         // Check stores first: JKS and JCEKS resemble OpenPGP packets, and PKCS#12 resembles DER.
-        if (KeyStores.detect(binary.body(), location, findings)) {
+        if (content.text().isEmpty() && KeyStores.detect(content.bytes(), location, findings)) {
             return true;
         }
-        return decodeAndReport(binary, location, findings);
+        Optional<EncodedObject> binary = EncodedObjects.wholeFile(content);
+        return binary.isPresent() && decodeAndReport(binary.get(), location, findings);
     }
 
     private static boolean decodeAndReport(

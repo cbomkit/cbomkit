@@ -40,6 +40,11 @@ import java.util.Set;
 
 /** Unwrap only the Kubernetes fields that contain base64, retaining the source scalar's location. */
 final class KubernetesData {
+    @Nonnull private static final List<String> CLUSTER_FIELDS = List.of("certificate-authority-data");
+
+    @Nonnull
+    private static final List<String> USER_FIELDS = List.of("client-certificate-data", "client-key-data");
+
     private KubernetesData() {}
 
     record Value(@Nonnull FileContent content, @Nonnull DetectionLocation location, int lastLine) {}
@@ -50,9 +55,8 @@ final class KubernetesData {
         // A kubeconfig often has no extension. Avoid parsing unrelated files as YAML.
         if (!(text.contains("Secret") && text.contains("data"))
                 && !text.contains("binaryData")
-                && !text.contains("certificate-authority-data")
-                && !text.contains("client-certificate-data")
-                && !text.contains("client-key-data")) {
+                && CLUSTER_FIELDS.stream().noneMatch(text::contains)
+                && USER_FIELDS.stream().noneMatch(text::contains)) {
             return List.of();
         }
 
@@ -75,44 +79,49 @@ final class KubernetesData {
 
     @Nonnull
     private static Set<ScalarNode> values(@Nonnull Node document) {
+        // SnakeYAML resolves aliases to the same node. Decode each physical scalar only once.
         Set<ScalarNode> values = new LinkedHashSet<>();
         Node kind = field(document, "kind");
         String type = kind instanceof ScalarNode scalar ? scalar.getValue() : "";
         switch (type) {
-            case "Secret", "ConfigMap" -> {
-                Node data = field(document, type.equals("Secret") ? "data" : "binaryData");
-                if (data instanceof MappingNode mapping) {
-                    for (var entry : mapping.getValue()) {
-                        if (entry.getValueNode() instanceof ScalarNode value) {
-                            values.add(value);
-                        }
-                    }
-                }
-            }
+            case "Secret" -> collectData(field(document, "data"), values);
+            case "ConfigMap" -> collectData(field(document, "binaryData"), values);
+            // kubeconfig's kind is optional.
             case "Config", "" -> {
-                // kubeconfig's kind is optional.
-                if (field(document, "clusters") instanceof SequenceNode clusters) {
-                    for (Node item : clusters.getValue()) {
-                        Node cluster = field(item, "cluster");
-                        if (field(cluster, "certificate-authority-data") instanceof ScalarNode ca) {
-                            values.add(ca);
-                        }
-                    }
-                }
-                if (field(document, "users") instanceof SequenceNode users) {
-                    for (Node item : users.getValue()) {
-                        Node user = field(item, "user");
-                        if (field(user, "client-certificate-data") instanceof ScalarNode cert) {
-                            values.add(cert);
-                        }
-                        if (field(user, "client-key-data") instanceof ScalarNode key) {
-                            values.add(key);
-                        }
-                    }
-                }
+                collectFields(field(document, "clusters"), "cluster", CLUSTER_FIELDS, values);
+                collectFields(field(document, "users"), "user", USER_FIELDS, values);
             }
         }
         return values;
+    }
+
+    private static void collectData(@Nullable Node data, @Nonnull Set<ScalarNode> values) {
+        if (!(data instanceof MappingNode mapping)) {
+            return;
+        }
+        for (var entry : mapping.getValue()) {
+            if (entry.getValueNode() instanceof ScalarNode value) {
+                values.add(value);
+            }
+        }
+    }
+
+    private static void collectFields(
+            @Nullable Node items,
+            @Nonnull String section,
+            @Nonnull List<String> fields,
+            @Nonnull Set<ScalarNode> values) {
+        if (!(items instanceof SequenceNode sequence)) {
+            return;
+        }
+        for (Node item : sequence.getValue()) {
+            Node config = field(item, section);
+            for (String name : fields) {
+                if (field(config, name) instanceof ScalarNode value) {
+                    values.add(value);
+                }
+            }
+        }
     }
 
     @Nullable

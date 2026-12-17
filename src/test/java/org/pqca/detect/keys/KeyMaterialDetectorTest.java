@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
+import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.Oid;
@@ -409,6 +410,23 @@ class KeyMaterialDetectorTest {
         assertEquals(List.of(), detect(FileContent.ofBytes("sig.bin", digestInfo)).nodes());
         assertFalse(detect(FileContent.ofBytes("sig.bin", digestInfo)).claimed(1));
         assertEquals(List.of(), detect(FileContent.ofBytes("x", new byte[] {0x30, 0x00})).nodes());
+    }
+
+    @Test
+    void truncatedStoreIsReportedAtItsSecretValue() throws Exception {
+        var bag = new PKCS12SafeBagBuilder(Pkcs7Bundles.certificate("ca")).build();
+        byte[] store = new PKCS12PfxPduBuilder().addData(bag).build(null, null).getEncoded();
+        String truncated = Base64.getEncoder().encodeToString(Arrays.copyOf(store, store.length / 2));
+        String yaml = "data:\n  bundle: " + truncated + "\nkind: Secret\n";
+
+        Findings findings = detect(FileContent.ofText("manifest.yaml", yaml));
+        assertEquals(1, findings.nodes().size());
+        var gap = assertInstanceOf(Configuration.class, findings.nodes().getFirst());
+        assertEquals("pkcs12", gap.getFormat());
+        assertEquals(new Configuration.Setting(List.of(), "status", "unreadable", 2),
+                gap.getSettings().getFirst());
+        assertTrue(findings.claimed(2));
+        assertFalse(findings.claimed(3));
     }
 
     @Test
