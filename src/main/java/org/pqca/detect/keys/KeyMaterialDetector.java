@@ -18,8 +18,10 @@
 package org.pqca.detect.keys;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.utils.DetectionLocation;
 
 import org.pqca.detect.Detector;
 import org.pqca.detect.Findings;
@@ -28,48 +30,63 @@ import org.pqca.files.FileContent;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
-/** Reports keys and certificates in PEM, OpenSSH, OpenPGP and binary DER files. */
+/** Reports keys and certificates in files, key stores and embedded configuration values. */
 public final class KeyMaterialDetector implements Detector {
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
-        // A DER structure or binary OpenPGP key ring has path-only evidence.
-        Optional<EncodedObject> binary = EncodedObjects.wholeFile(file);
-        if (binary.isPresent()) {
-            List<INode> nodes = decode(binary.get());
-            if (!nodes.isEmpty()) {
-                nodes.forEach(findings::add);
-                findings.claimFile();
-                return;
+        if (binary(file, null, findings)) {
+            findings.claimFile();
+            return;
+        }
+        for (EncodedObject object : EncodedObjects.inText(file)) {
+            if (report(object, object.location(), findings)) {
+                findings.claim(object.location().lineNumber(), object.lastLine());
             }
         }
 
-        // A decoded block belongs to its key or certificate, not to a later detector.
-        for (EncodedObject object : EncodedObjects.inText(file)) {
-            List<INode> nodes = decode(object);
-            if (!nodes.isEmpty()) {
-                int firstLine =
-                        Objects.requireNonNull(object.location().lineNumber(), "Missing text location");
-                nodes.forEach(findings::add);
-                findings.claim(firstLine, object.lastLine());
+        // Unwrap one level only. All objects in a value share its physical source coordinates.
+        for (var value : KubernetesData.in(file)) {
+            boolean found = binary(value.content(), value.location(), findings);
+            if (!found) {
+                for (EncodedObject object : EncodedObjects.inText(value.content())) {
+                    found |= report(object, value.location(), findings);
+                }
+            }
+            if (found) {
+                findings.claim(value.location().lineNumber(), value.lastLine());
             }
         }
     }
 
-    @Nonnull
-    private static List<INode> decode(@Nonnull EncodedObject object) {
+    private static boolean binary(
+            @Nonnull FileContent file, @Nullable DetectionLocation source, @Nonnull Findings findings) {
+        Optional<EncodedObject> binary = EncodedObjects.wholeFile(file);
+        if (binary.isEmpty()) {
+            return false;
+        }
+        EncodedObject object = binary.get();
+        DetectionLocation location = source == null ? object.location() : source;
+        // JKS and JCEKS magic bytes also look like OpenPGP packet headers.
+        return KeyStores.detect(object.body(), location, findings) || report(object, location, findings);
+    }
+
+    private static boolean report(
+            @Nonnull EncodedObject object,
+            @Nonnull DetectionLocation location,
+            @Nonnull Findings findings) {
         // Report an object only once it decodes and maps completely.
         try {
             List<INode> nodes = new ArrayList<>();
             for (DecodedMaterial material : MaterialDecoder.decode(object)) {
-                nodes.add(MaterialMapper.map(material, object.location()));
+                nodes.add(MaterialMapper.map(material, location));
             }
-            return nodes;
+            nodes.forEach(findings::add);
+            return !nodes.isEmpty();
         } catch (IOException | RuntimeException unreadable) {
             // Scanned files can contain truncated, unsupported or unrelated encodings.
-            return List.of();
+            return false;
         }
     }
 }

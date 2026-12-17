@@ -23,13 +23,17 @@ import jakarta.annotation.Nullable;
 import com.ibm.mapper.mapper.openpgp.OpenPgpPublicKeyMapper;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
+import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.model.PublicKeyEncryption;
 import com.ibm.mapper.model.SecuredBy;
+import com.ibm.mapper.model.algorithms.DSA;
+import com.ibm.mapper.model.algorithms.ECDSA;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import org.bouncycastle.asn1.ASN1Encoding;
@@ -44,7 +48,10 @@ import org.bouncycastle.asn1.x509.DSAParameter;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
+import org.bouncycastle.cert.CertException;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.bouncycastle.operator.OperatorCreationException;
+import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder;
 import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPrivateKey;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPublicKey;
@@ -103,7 +110,7 @@ final class MaterialMapper {
     }
 
     @Nonnull
-    private static Certificate certificate(
+    static Certificate certificate(
             @Nonnull X509CertificateHolder holder,
             @Nonnull String format,
             @Nonnull DetectionLocation location)
@@ -111,6 +118,18 @@ final class MaterialMapper {
         // The fingerprint of the DER encoding identifies a certificate across files and encodings,
         // so each copy adds an occurrence to one component. The subject key and the issuer's
         // signature algorithm can belong to different families.
+        PublicKey subject = publicKey(holder.getSubjectPublicKeyInfo(), location);
+        @Nullable
+        Algorithm signature =
+                AlgorithmIdentifiers.signatureAlgorithm(holder.getSignatureAlgorithm(), location)
+                        .orElse(null);
+        if (signature instanceof ECDSA && selfSigned(holder)) {
+            subject.hasChildOfType(PublicKeyEncryption.class)
+                    .flatMap(algorithm -> algorithm.hasChildOfType(EllipticCurve.class))
+                    .ifPresent(signature::put);
+        } else if (signature instanceof DSA && selfSigned(holder)) {
+            subject.hasChildOfType(KeyLength.class).ifPresent(signature::put);
+        }
         return new Certificate(
                 location,
                 fingerprint(holder),
@@ -119,9 +138,22 @@ final class MaterialMapper {
                 holder.getNotBefore().toInstant(),
                 holder.getNotAfter().toInstant(),
                 format,
-                publicKey(holder.getSubjectPublicKeyInfo(), location),
-                AlgorithmIdentifiers.signatureAlgorithm(holder.getSignatureAlgorithm(), location)
-                        .orElse(null));
+                subject,
+                signature);
+    }
+
+    /** A matching issuer name alone also occurs during key rollover. */
+    private static boolean selfSigned(@Nonnull X509CertificateHolder holder) {
+        if (!holder.getSubject().equals(holder.getIssuer())) {
+            return false;
+        }
+        try {
+            return holder.isSignatureValid(
+                    new JcaContentVerifierProviderBuilder().build(holder.getSubjectPublicKeyInfo()));
+        } catch (CertException | OperatorCreationException | RuntimeException unverifiable) {
+            // Keep the algorithm, without attributing the subject's parameters to its issuer.
+            return false;
+        }
     }
 
     /** The lowercase hexadecimal SHA-256 fingerprint of the certificate's DER encoding. */
@@ -197,16 +229,24 @@ final class MaterialMapper {
     private static PrivateKey openSshPrivateKey(
             @Nonnull OpenSshPrivateKey key, @Nonnull DetectionLocation location) {
         // The container's cipher protects the key, whose algorithm its public half names.
-        @Nullable SecuredBy securedBy = securedBy(key.protection(), location);
-        SubjectPublicKeyInfo info = key.publicKey();
+        return privateKey(key.publicKey(), "OpenSSH", securedBy(key.protection(), location), location);
+    }
+
+    /** A private key whose public half is available from its container. */
+    @Nonnull
+    static PrivateKey privateKey(
+            @Nullable SubjectPublicKeyInfo info,
+            @Nonnull String format,
+            @Nullable SecuredBy securedBy,
+            @Nonnull DetectionLocation location) {
         if (info == null) {
-            return new PrivateKey(location, "OpenSSH", null, securedBy);
+            return new PrivateKey(location, format, null, securedBy);
         }
         AlgorithmIdentifier id = info.getAlgorithm();
         PrivateKey privateKey =
                 new PrivateKey(
                         location,
-                        "OpenSSH",
+                        format,
                         AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
                         securedBy);
         return withKeyLength(privateKey, id, () -> rsaModulus(info), location);

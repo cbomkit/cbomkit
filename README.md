@@ -57,7 +57,7 @@ cbomkit scan dir ./rootfs --phase post-build -o directory.cbom.json
 cbomkit scan dir . --confidence high --spec-version 1.6 -o files.cbom.json
 ```
 
-Use `dir` to find cryptographic material stored in files, even in a source checkout. The confidence threshold applies only to credential findings.
+Use `dir` to find cryptographic material stored in files, including [key stores](docs/scanning.md#key-stores) and [Kubernetes manifests](docs/scanning.md#certificates-and-keys), even in a source checkout. The confidence threshold applies only to credential findings.
 
 ### Scan a container image
 

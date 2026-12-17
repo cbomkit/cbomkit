@@ -53,7 +53,7 @@ Unknown properties are omitted. A missing remote, detached `HEAD`, or non-Git di
 
 ## Directories and images
 
-`scan dir` and `scan image` run the same detectors. Both report paths relative to the scanned root and skip symbolic links, special devices, and files over 4 MiB. Text findings include the opening line when known. Binary findings record only the path.
+`scan dir` and `scan image` run the same detectors. Both report paths relative to the scanned root and skip symbolic links, special devices, and files over 4 MiB. Text findings include the opening line when known. Binary files have no line numbers.
 
 ### Image selection and authentication
 
@@ -65,12 +65,19 @@ The scanner applies plain, gzip, or zstd tar layers in manifest order, including
 
 ### Certificates and keys
 
-- **X.509:** Each certificate links to its subject key and its issuer’s signature algorithm. Copies of the same certificate share one component named after the SHA-256 fingerprint of its DER encoding, with an occurrence for each copy.
+- **X.509:** Each certificate links to its subject key and its issuer’s signature algorithm. Copies of the same certificate share one component named after the SHA-256 fingerprint of its DER encoding, with an occurrence for each copy. For a self-signed certificate, the scanner verifies the signature before reporting the subject’s EC curve or DSA key size on the signature algorithm.
 - **PKCS#7:** The scanner identifies bundles by structure regardless of filename. It reads binary DER or BER and PEM blocks labeled `PKCS7`, `CMS`, or `CERTIFICATE`. Each certificate in the bundle is reported separately.
-- **PEM, OpenSSH, and binary DER:** Each key links to its algorithm when known. A public key carries its DER `SubjectPublicKeyInfo` as the value. The scanner also recognizes PEM blocks in single-line strings with `\n` or `\r\n` escapes, such as JSON `private_key` values. It records the line and column of the `BEGIN` marker.
+- **PEM, OpenSSH, and binary DER:** Each key links to its algorithm when known. A public key carries its DER `SubjectPublicKeyInfo` as the value. For indented PEM blocks in YAML and single-line strings with escaped line breaks, evidence points to the original `BEGIN` marker. JSON escapes such as `\/` and `\u002B` are decoded inside the block.
+- **Kubernetes:** The scanner decodes one layer of base64 in `Secret.data`, `ConfigMap.binaryData`, and the kubeconfig fields `certificate-authority-data`, `client-certificate-data`, and `client-key-data`. Keys, certificates, and stores found inside a value have the line and column where the value starts.
 - **OpenPGP:** The scanner reads ASCII-armored public and private key blocks and binary key rings. Each primary key and subkey has its own component with its algorithm, size, and, for elliptic curves, curve name.
 
 The key size comes from the modulus for RSA and RSA-PSS and from the parameter `p` for DSA. A DSA key that omits its parameters has no reported size. Explicit EC parameters resolve to the same algorithm as a named curve when the curve, generator, and order match. Otherwise the report lists `EC` without a curve.
+
+### Key stores
+
+The scanner recognizes JKS, JCEKS, and PKCS#12 by content, including extensionless files such as `cacerts`. Each certificate occurrence includes the store type, entry type, and available alias in `additionalContext`. For example, `JKS trustedCertEntry: root` identifies a trusted entry, while `JKS PrivateKeyEntry: server` identifies a certificate in the server key’s chain. `PKCS12 certBag` identifies a certificate-only export without a trust designation. A private key entry gets its own component without the key bytes.
+
+JKS and JCEKS expose their certificates without checking the store’s integrity password. The scanner also reads passwordless and empty-password PKCS#12 stores. For encrypted PKCS#12 certificates, supply the store password through the `CBOMKIT_PKCS12_PASSWORD` environment variable. The scanner tries it for each protected store and omits it from reports and logs. If a store cannot be read, look for a `configuration` named `pkcs12`, `jks`, or `jceks` with `status` set to `unreadable` at the store’s path.
 
 ### Encrypted keys
 

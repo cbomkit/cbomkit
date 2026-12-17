@@ -36,6 +36,7 @@ import land.oras.Registry;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.pqca.fixture.Pkcs7Bundles;
@@ -51,8 +52,11 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -127,6 +131,70 @@ class ImageIT {
             assertNotNull(byReference(image).get(properties.path("subjectPublicKeyRef").asText()));
             assertNotNull(byReference(image).get(properties.path("signatureAlgorithmRef").asText()));
         }
+    }
+
+    @Test
+    void passwordlessStoreAndEmbeddedMaterialKeepOriginalLocationsAndRedactKeys() throws Exception {
+        var ca = Pkcs7Bundles.certificate("anchor");
+        var store = KeyStore.getInstance("PKCS12");
+        store.load(null, null);
+        store.setCertificateEntry("root", new JcaX509CertificateConverter().getCertificate(ca));
+        var bytes = new ByteArrayOutputStream();
+        store.store(bytes, null);
+
+        var key = KeyPairGenerator.getInstance("EC").generateKeyPair().getPrivate();
+        String pem = Pkcs7Bundles.pem("PRIVATE KEY", key.getEncoded());
+        String encoded = Base64.getEncoder().encodeToString(pem.getBytes(StandardCharsets.US_ASCII));
+        String yaml =
+                "kind: Secret\ndata:\n  tls.key: " + encoded + "\nstringData:\n  tls.crt: |\n"
+                        + Pkcs7Bundles.pem("CERTIFICATE", ca.getEncoded()).indent(4);
+        String config =
+                "kind: ConfigMap\nbinaryData:\n  store: "
+                        + Base64.getEncoder().encodeToString(bytes.toByteArray());
+        String escaped = pem.replace("\n", "\\n").replace("/", "\\/").replace("+", "\\u002B");
+        String json = "{\"key\":\"" + escaped + "\"}";
+        var files =
+                Map.of(
+                        "cacerts", bytes.toByteArray(),
+                        "config.yaml", config.getBytes(StandardCharsets.UTF_8),
+                        "secret.yaml", yaml.getBytes(StandardCharsets.UTF_8),
+                        "key.json", json.getBytes(StandardCharsets.UTF_8));
+        Path root = Files.createDirectory(temp.resolve("certs"));
+        var members = new ArrayList<Member>();
+        for (var entry : files.entrySet()) {
+            Files.write(root.resolve(entry.getKey()), entry.getValue());
+            members.add(new Member(entry.getKey(), entry.getValue()));
+        }
+        Path layout = singleLayerImage(temp.resolve("layout"), tar(members));
+        JsonNode directory = scan(temp, "dir", root.toString(), "directory.json");
+        JsonNode image = scan(temp, "image", layout.toString(), "image.json");
+        assertEquals(graph(directory), graph(image));
+        var components = byReference(image).values();
+        var certs =
+                components.stream()
+                        .filter(c -> c.at("/cryptoProperties/assetType").asText().equals("certificate"))
+                        .toList();
+        assertEquals(1, certs.size());
+        assertEquals(
+                JSON.readTree("""
+                        [{"location":"cacerts","additionalContext":"PKCS12 trustedCertEntry: root"},
+                         {"location":"config.yaml","line":3,"offset":9,"additionalContext":"PKCS12 trustedCertEntry: root"},
+                         {"location":"secret.yaml","line":6,"offset":4}]
+                        """),
+                sortedOccurrences(certs.getFirst()));
+        var keys =
+                components.stream()
+                        .filter(c -> c.at("/cryptoProperties/relatedCryptoMaterialProperties/type")
+                                .asText().equals("private-key"))
+                        .map(c -> c.at("/evidence/occurrences/0/line").asInt())
+                        .sorted()
+                        .toList();
+        assertEquals(List.of(1, 3), keys);
+        for (String sensitive : List.of(encoded, escaped, pem.lines().skip(1).findFirst().orElseThrow())) {
+            assertFalse(image.toString().contains(sensitive));
+            assertFalse(log(temp).contains(sensitive));
+        }
+        assertFalse(image.toString().contains("credential@"));
     }
 
     @Nonnull
