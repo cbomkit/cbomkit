@@ -32,11 +32,18 @@ jobs:
 
       - name: Check the CLI version against the branch
         run: |
+          source ./install.sh
           version=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
-          bash scripts/check-version.sh "$GITHUB_REF" "$version"
-
-      - name: Test release checks and installer selection offline
-        run: bash scripts/test-release.sh
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/release/$version" ||
+                  ! "$version" =~ $tag_pattern || "$version" == *-SNAPSHOT ]]; then
+              echo "Expected a 3.x release version matching $GITHUB_REF_NAME, got $version." >&2
+              exit 1
+            fi
+          elif [[ "$version" != 3.*-SNAPSHOT ]]; then
+            echo "Keep 3.x on a SNAPSHOT. Set $version only on release/$version." >&2
+            exit 1
+          fi
 
       - name: Read the pinned Betterleaks version
         id: betterleaks

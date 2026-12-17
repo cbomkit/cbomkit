@@ -44,8 +44,81 @@ jobs:
           merge-multiple: true
           path: bundles
 
-      - name: Verify and attach the bundles to the published release
+      - name: Check the published tag, target branch and prerelease flag
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ github.event.release.id }}
-        run: bash scripts/upload-release.sh
+        run: |
+          source ./install.sh
+          tag=$GITHUB_REF_NAME
+          if [[ ! "$tag" =~ $tag_pattern || "$tag" == *-SNAPSHOT ]]; then
+            echo "Invalid CLI release tag: $tag" >&2
+            exit 1
+          fi
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
+          if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "Tag $tag no longer points to the tested commit $GITHUB_SHA." >&2
+            exit 1
+          fi
+
+          # Reruns must see corrections and any assets already uploaded.
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$RUNNER_TEMP/release.json"
+          prerelease=false
+          if [[ "${tag%%+*}" == *-* ]]; then
+            prerelease=true
+          fi
+          if ! jq -e --arg tag "$tag" --argjson prerelease "$prerelease" '
+            .draft == false and .tag_name == $tag and .prerelease == $prerelease
+            and .target_commitish == ("release/" + $tag)
+          ' "$RUNNER_TEMP/release.json" >/dev/null; then
+            echo "Expected a published $tag release from release/$tag with prerelease=$prerelease." >&2
+            exit 1
+          fi
+
+      - name: Verify the five bundles and attach missing release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          sed "s/^version=$/version=$tag/" install.sh > bundles/install.sh
+          grep -Fx "version=$tag" bundles/install.sh
+
+          cd bundles
+          files=()
+          for platform in linux-x64 linux-arm64 macos-x64 macos-arm64 windows-x64; do
+            archive="cbomkit-$platform.tar.gz"
+            read -r expected name < "$archive.sha256"
+            checksum=$(sha256sum "$archive")
+            if [[ "$expected" != "${checksum%% *}" || "${name#\*}" != "$archive" ]]; then
+              echo "Invalid checksum for $archive." >&2
+              exit 1
+            fi
+            files+=("$archive" "$archive.sha256")
+          done
+
+          # Resume interrupted uploads without replacing existing assets.
+          pending=()
+          upload_installer=false
+          for file in "${files[@]}" install.sh; do
+            digest=$(jq -r --arg file "$file" '.assets[] | select(.name == $file) | .digest' "$RUNNER_TEMP/release.json")
+            if [[ -n "$digest" ]]; then
+              checksum=$(sha256sum "$file")
+              if [[ "$digest" != "sha256:${checksum%% *}" ]]; then
+                echo "Refusing to overwrite a different $file on $tag." >&2
+                exit 1
+              fi
+            elif [[ "$file" == install.sh ]]; then
+              upload_installer=true
+            else
+              pending+=("$file")
+            fi
+          done
+
+          # Channel installs skip this release until install.sh is available.
+          if (( ${#pending[@]} )); then
+            gh release upload "$tag" "${pending[@]}" --repo "$GITHUB_REPOSITORY"
+          fi
+          if [[ "$upload_installer" == true ]]; then
+            gh release upload "$tag" install.sh --repo "$GITHUB_REPOSITORY"
+          fi

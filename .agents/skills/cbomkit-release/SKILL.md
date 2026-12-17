@@ -14,7 +14,7 @@ Read [Release bundles](../../../CONTRIBUTING.md#release-bundles) first. Identify
 
 1. Confirm the requested version. Fetch the development branch and tags from `origin`. Use the latest tested commit on that branch unless the maintainer specifies another tested commit. Check for an existing `release/<version>`, tag or GitHub release. If one exists, inspect its state before proceeding. Never move an existing tag or force-push a release branch.
 2. Create `release/<version>` from the selected commit in a clean checkout or separate worktree. Set only the top-level project version in `pom.xml`. Leave the development branch on `-SNAPSHOT` and keep the channel installer unpinned.
-3. With JDK 21, run `bash scripts/check-version.sh "$(git symbolic-ref HEAD)" "$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)"` and `mvn -B clean spotless:check verify`. Review the diff for unrelated changes. Commit the version change with a sign-off. Push only the release branch when authorized.
+3. With JDK 21, check that `mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout` prints the exact version in the branch name. Run `mvn -B clean spotless:check verify` and review the diff for unrelated changes. Commit the version change with a sign-off. Push only the release branch when authorized.
 4. Confirm **Build CLI** succeeded for the branch push at that exact SHA, including all five platforms. If a check fails, report it and stop the handoff until it passes.
 
 ## Hand off to the maintainer
