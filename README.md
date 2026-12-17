@@ -1,14 +1,12 @@
 <!-- Copyright (C) 2026 PQCA -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# CBOMkit 3.x
+# CBOMkit
 
 [![Build CLI](https://github.com/cbomkit/cbomkit/actions/workflows/build.yml/badge.svg?branch=3.x)](https://github.com/cbomkit/cbomkit/actions/workflows/build.yml?query=branch%3A3.x)
 [![Apache License 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE.txt)
 
 CBOMkit scans source code, directories, and container images for cryptographic assets. Each scan writes a [Cryptography Bill of Materials (CBOM)](https://cyclonedx.org/capabilities/cbom/) in CycloneDX JSON.
-
-**[CBOMkit 3.0.0-beta.1](https://github.com/cbomkit/cbomkit/releases/tag/3.0.0-beta.1) is the first CLI prerelease.** See the [migration guide](docs/migration.md) for CBOMkit 2.x, Theia and CBOMkit Action, and [#412](https://github.com/cbomkit/cbomkit/issues/412) to share beta feedback. The [2.x branch](https://github.com/cbomkit/cbomkit/tree/2.x#quick-start) contains the web app, API, database and deployment instructions.
 
 ## Features
 
@@ -19,20 +17,15 @@ CBOMkit scans source code, directories, and container images for cryptographic a
 
 ## Installation
 
-To try the beta, download and run the installer attached to the release:
+Paste this line into Bash or Zsh on **Linux or macOS** (x64 or arm64), or Git Bash on **Windows** (x64):
 
 ```bash
-curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh -o cbomkit-install.sh
-bash cbomkit-install.sh
+(set -o pipefail; curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh | bash) && { [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || export PATH="$HOME/.local/bin:$PATH"; }
 ```
 
-The installer selects the bundle for **Linux or macOS** (x64 and arm64) or **Windows** (x64, Git Bash), verifies its SHA-256 checksum and installs `cbomkit` in `~/.local/bin`. Each bundle includes Java 21. If that directory isn’t on your `PATH`, run this line and add it to your shell profile:
+The installer selects your platform’s bundle, verifies its SHA-256 checksum and installs `cbomkit` in `~/.local/bin`. Java 21 is included. The command adds that directory to your current shell’s `PATH` only if needed. Run `cbomkit scan --help` to check the installation.
 
-```sh
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-Run `cbomkit scan --help` to check the installation. To upgrade, use the installer from the new release.
+If the installer prints a `PATH` reminder, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile for future terminals. To upgrade, use the installer from the new release.
 
 ## Usage
 
