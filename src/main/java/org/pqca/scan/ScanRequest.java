@@ -22,6 +22,8 @@ import jakarta.annotation.Nullable;
 
 import org.cyclonedx.Version;
 import org.cyclonedx.model.LifecycleChoice;
+import org.pqca.detect.jar.JarInventory;
+import org.pqca.files.FileTree;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.scan.code.Language;
 
@@ -39,6 +41,7 @@ import java.util.Set;
  * ignore patterns given with {@code --ignore} and the CycloneDX version to produce.
  *
  * @param inputBom the physical input path to exclude during directory enrichment
+ * @param jars optional observer for the filtered release files
  * @param phase the lifecycle phase supplied with {@code --phase}, or {@code null} if omitted
  * @param confidence the lowest confidence of the credentials to report, from {@code --confidence}
  * @param languages source languages selected with {@code --language}; defaults to all bundled languages
@@ -55,7 +58,8 @@ public record ScanRequest(
         @Nonnull Set<Language> languages,
         @Nullable Path ccadb,
         @Nonnull List<String> trustStores,
-        @Nullable Path inputBom) {
+        @Nullable Path inputBom,
+        @Nullable JarInventory jars) {
     @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
 
     /** How likely a credential found in a file is to be real, as Betterleaks rates it. */
@@ -82,6 +86,25 @@ public record ScanRequest(
                         ? Language.bundled()
                         : Collections.unmodifiableSet(EnumSet.copyOf(languages));
         output = output.toAbsolutePath().normalize();
+    }
+
+    /** Observe the same filtered files as the detectors, before OCI layers are discarded. */
+    public FileTree observeJars(FileTree tree) {
+        if (jars == null) {
+            return tree;
+        }
+        return visitor -> tree.forEach(file -> {
+            jars.inspect(file);
+            visitor.visit(file);
+        });
+    }
+
+    public ScanRequest(
+            @Nonnull String target, @Nonnull Path output, @Nonnull IgnorePatterns ignore,
+            @Nonnull Version specVersion, @Nullable LifecycleChoice.Phase phase,
+            @Nonnull Confidence confidence, @Nonnull Set<Language> languages,
+            @Nullable Path ccadb, @Nonnull List<String> trustStores, @Nullable Path inputBom) {
+        this(target, output, ignore, specVersion, phase, confidence, languages, ccadb, trustStores, inputBom, null);
     }
 
     public ScanRequest(

@@ -22,6 +22,7 @@ import jakarta.annotation.Nullable;
 
 import org.cyclonedx.Version;
 import org.cyclonedx.model.LifecycleChoice.Phase;
+import org.pqca.detect.jar.JarInventory;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.output.CbomWriter;
 import org.pqca.output.InputBom;
@@ -159,6 +160,10 @@ public final class ScanCommand {
                     }
                     specVersion = input.version();
                 }
+                if (bom.identifyJars && input == null) {
+                    throw new ParameterException(spec.commandLine(), "--identify-jars requires --bom");
+                }
+                JarInventory jars = bom.identifyJars ? new JarInventory(input.document()) : null;
                 ScanRequest request =
                         new ScanRequest(
                                 target,
@@ -170,8 +175,13 @@ public final class ScanCommand {
                                 languages.selected,
                                 certificates.ccadb,
                                 certificates.trustStores,
-                                input == null ? null : input.path());
-                CbomWriter.write(plugin.scan(request), request.output(), specVersion, input);
+                                input == null ? null : input.path(),
+                                jars);
+                var report = plugin.scan(request);
+                if (jars != null) {
+                    jars.appendTo(input.document());
+                }
+                CbomWriter.write(report, request.output(), specVersion, input);
                 spec.commandLine().getErr().println("Wrote CBOM to " + request.output());
                 return CommandLine.ExitCode.OK;
             } catch (IgnorePatterns.InvalidPatternException invalid) {
@@ -184,6 +194,10 @@ public final class ScanCommand {
         @Option(names = "--bom", paramLabel = "FILE",
                 description = "Enrich a CycloneDX 1.6 or 1.7 JSON BOM, retaining its version. Use a separate output file.")
         @Nullable private Path file;
+
+        @Option(names = "--identify-jars",
+                description = "Match local JARs against --bom using SHA-256, Maven coordinates and paths.")
+        private boolean identifyJars;
     }
 
     private static final class LifecycleOption {

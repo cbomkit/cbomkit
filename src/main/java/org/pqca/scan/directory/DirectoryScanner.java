@@ -81,7 +81,7 @@ public final class DirectoryScanner implements ScannerPlugin {
                         .appliedTo(
                                 reports.withoutFile(IgnorePatterns.FILE_NAME));
         return FileAnalyzer.analyze(
-                new DirectoryTree(root, filter),
+                request.observeJars(new DirectoryTree(root, filter)),
                 request.phase(),
                 request.specVersion(),
                 request.confidence(),

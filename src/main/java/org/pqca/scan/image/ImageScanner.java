@@ -195,7 +195,7 @@ public final class ImageScanner implements ScannerPlugin {
             // phase.
             System.err.println("Scanning files in the final image filesystem...");
             return FileAnalyzer.analyze(
-                    request.ignore().appliedTo(filesystem),
+                    request.observeJars(request.ignore().appliedTo(filesystem)),
                     LifecycleChoice.Phase.POST_BUILD,
                     request.specVersion(),
                     request.confidence(),

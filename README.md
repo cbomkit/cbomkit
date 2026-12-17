@@ -92,11 +92,25 @@ duplicate `bom-ref` values and signed input documents. It does not infer
 which application uses a finding. For repeat scans, start with the original
 SBOM to avoid accumulating findings from earlier runs.
 
+### Identify shipped Java dependencies
+
+```sh
+cbomkit scan dir ./release --bom software.json --identify-jars -o inventory.json
+cbomkit scan image ./oci-layout --bom software.json --identify-jars -o image.inventory.json
+```
+
+Use a runtime SBOM for the same release. This opt-in pilot records each visible
+JAR as a file component with its path, SHA-256 when available and matching
+evidence. The existing software dependency graph stays intact. See
+[JAR identification](docs/scanning.md#jar-identification) for matching rules
+and limits.
+
 ### Scan options
 
 | Option | Commands | Description |
 | --- | --- | --- |
 | `-o`, `--output FILE` | All | **Required.** Write the JSON report to `FILE`. |
+| `--identify-jars` | `dir`, `image` | Match shipped Java archives against the input SBOM. Requires `--bom`. |
 | `--bom FILE` | `dir`, `image` | Enrich an existing CycloneDX JSON BOM. |
 | `--spec-version VERSION` | All | CycloneDX `1.7` (default) or `1.6`. |
 | `--ignore PATTERN` | All | Exclude matching paths. Repeat for additional patterns. |

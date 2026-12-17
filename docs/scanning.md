@@ -156,6 +156,38 @@ For example, an Ed25519 OpenSSH key protected with `aes256-ctr` and 16 rounds re
 
 For OpenPGP, `OpenPGP-S2K-Iterated-Salted-SHA-256-65536-octets` hashes 65,536 octets, while `Argon2id-65536-3-4` uses 65,536 KiB of memory, three passes, and four lanes.
 
+### JAR identification
+
+With `--identify-jars --bom input.json`, the scanner inspects regular `.jar`
+files under the scan root or in the final OCI filesystem. Ignore rules apply.
+It runs no build, loads no target classes and performs no package lookups.
+
+Each file has an occurrence path and a `cbomkit:jar:status` property. For a
+unique match, `cbomkit:jar:componentRef` points to the input component and
+`cbomkit:jar:evidence` records the strongest matching signal:
+
+- `sha256` matches the digest of the whole archive.
+- `maven` matches a single embedded Maven `pom.properties` group, artifact
+  and version to a Maven package URL. Classifiers cannot be verified this way.
+- `path` matches an exact component occurrence relative to the scan root,
+  allowing a leading slash. A path alone does not verify the contents.
+
+Conflicting candidates, digest or coordinate mismatches, missing references
+and unmatched files have no owner link. Inspect the status for the reason.
+The scanner skips archives over 128 MiB, limits inspection to 100,000 entries
+and reads at most 64 KiB of Maven metadata plus one byte to detect overflow.
+Malformed archives and multiple Maven records are reported separately.
+It does not unpack nested JARs or attribute classes in shaded archives.
+
+`cbomkit:jar:relationship` describes the supplied `dependsOn` graph from
+`metadata.component`. A direct edge takes precedence over a transitive path.
+The subject itself is marked `subject`. A missing path yields `unknown`.
+Components with CycloneDX scope `excluded` or explicit `test` or `build`
+values in `maven:scope` or `cbomkit:jar:scope` are reported separately and
+excluded from graph traversal. Otherwise supply a runtime-only graph or
+exclude build and test files with `--ignore`. The scanner does not infer
+scope from filenames, analyze method calls or establish runtime usage.
+
 ### OpenSSL configuration
 
 The report groups TLS and digest settings by section and links them to the protocols, cipher suites, groups, and digests they resolve to. A hybrid group such as `X25519MLKEM768` resolves to both of its algorithms. Expressions such as `CipherString = DEFAULT` remain in the settings without a resolved asset.
