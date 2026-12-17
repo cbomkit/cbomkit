@@ -5,6 +5,9 @@
 
 CBOMkit scans source code for cryptographic assets and records them in CycloneDX Cryptography Bills of Materials (CBOMs). Use the web app to explore assets and their source locations, or use the API to store CBOMs and run quantum-safety checks.
 
+> [!NOTE]
+> Try the standalone CLI **[3.0.0-beta.1](https://github.com/cbomkit/cbomkit/releases/tag/3.0.0-beta.1)** to scan source code, directories and container images without a server. See the [migration guide](https://github.com/cbomkit/cbomkit/blob/3.0.0-beta.1/docs/migration.md) and [share feedback](https://github.com/cbomkit/cbomkit/issues/412). The quick start below is for the stable 2.x web app and API.
+
 ## Quick start
 
 Clone the repository and prepare the environment file for Docker Compose or Podman Compose.
