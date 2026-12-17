@@ -11,7 +11,7 @@ cbomkit scan dir ./rootfs -o dir.json
 cbomkit scan image docker.io/library/nginx:alpine -o image.json
 ```
 
-See [installation and CLI options](https://github.com/cbomkit/cbomkit/tree/3.x#installation). When reporting a [migration problem](https://github.com/cbomkit/cbomkit/issues/new), include the version, command, platform and expected result. Use a small synthetic example instead of uploading credentials or private material.
+See [installation and CLI options](https://github.com/cbomkit/cbomkit/tree/3.0.0-beta.1#installation). When reporting a [migration problem](https://github.com/cbomkit/cbomkit/issues/new), include the version, command, platform and expected result. Use a small synthetic example instead of uploading credentials or private material.
 
 ## From CBOMkit 2.x
 
@@ -54,7 +54,12 @@ Run `cbomkit` after checkout and any build steps. Replace `CBOMKIT_LANGUAGES=jav
 ```yaml
 steps:
   - uses: actions/checkout@v7
-  # Install the CLI or use a runner with cbomkit on PATH.
+  - name: Install CBOMkit 3.0.0-beta.1
+    shell: bash
+    run: |
+      curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh -o "$RUNNER_TEMP/cbomkit-install.sh"
+      bash "$RUNNER_TEMP/cbomkit-install.sh"
+      echo "$HOME/.local/bin" >> "$GITHUB_PATH"
   - run: cbomkit scan code . --language java --language python -o cbom.json
   - uses: actions/upload-artifact@v7
     with:
