@@ -20,11 +20,12 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
-import org.apache.sshd.common.SshException;
+import org.apache.sshd.common.config.keys.AuthorizedKeyEntry;
 import org.apache.sshd.common.config.keys.OpenSshCertificate;
 import org.apache.sshd.common.config.keys.loader.openssh.OpenSSHKeyPairResourceParser;
+import org.apache.sshd.common.config.keys.loader.ssh2.Ssh2PublicKeyEntryDecoder;
+import org.apache.sshd.common.config.keys.u2f.SecurityKeyPublicKey;
 import org.apache.sshd.common.util.buffer.ByteArrayBuffer;
-import org.apache.sshd.common.util.buffer.keys.OpenSSHCertPublicKeyParser;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.crypto.util.OpenSSHPublicKeyUtil;
 import org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory;
@@ -32,12 +33,12 @@ import org.pqca.detect.keys.DecodedMaterial.DecodedPublicKey;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshCipher;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshPrivateKey;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.PublicKey;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 
 /** Reads SSH public keys, OpenSSH certificates and the clear headers of private keys. */
@@ -51,47 +52,34 @@ final class OpenSshDecoder {
     @Nonnull
     static List<DecodedMaterial> publicKeys(@Nonnull EncodedObject object)
             throws IOException, GeneralSecurityException {
-        byte[] blob = Base64.getDecoder().decode(object.body());
-        var buffer = new PublicKeyBuffer(blob);
-        String type = buffer.getString();
-        // RFC 4716 carries the type only inside the blob. An OpenSSH line must agree with it.
-        if (!object.label().isEmpty() && !object.label().equals(type)) {
+        @Nullable PublicKey key;
+        if (object.encoding() == EncodedObject.Encoding.SSH2_PUBLIC) {
+            // MINA 2.21.0 does not support empty RFC 4716 header values (e.g. "Comment:").
+            key =
+                    Ssh2PublicKeyEntryDecoder.INSTANCE.readPublicKey(
+                            null, object.location()::filePath, new ByteArrayInputStream(object.body()));
+        } else {
+            // MINA 2.21.0 does not reliably handle escaped quotes in authorized_keys options.
+            @Nullable AuthorizedKeyEntry entry =
+                    AuthorizedKeyEntry.parseAuthorizedKeyEntry(
+                            new String(object.body(), StandardCharsets.UTF_8));
+            key = entry == null ? null : entry.resolvePublicKey(null, null);
+        }
+        if (key == null) {
             return List.of();
         }
-        var parser = OpenSSHCertPublicKeyParser.INSTANCE;
-        if (!parser.isKeyTypeSupported(type)) {
-            return List.of(new DecodedPublicKey(sshPublicKey(blob)));
+        if (key instanceof OpenSshCertificate certificate) {
+            return List.of(
+                    publicKey(certificate.getCertPubKey(), "OpenSSH certified key"),
+                    publicKey(certificate.getCaPubKey(), "OpenSSH signing CA key"));
         }
-
-        OpenSshCertificate certificate = parser.getRawPublicKey(type, buffer);
-        if (certificate.getRawSignature().length == 0) {
-            return List.of();
-        }
-        return List.of(
-                new DecodedPublicKey(
-                        SubjectPublicKeyInfo.getInstance(certificate.getCertPubKey().getEncoded()),
-                        "OpenSSH certified key"),
-                new DecodedPublicKey(
-                        SubjectPublicKeyInfo.getInstance(certificate.getCaPubKey().getEncoded()),
-                        "OpenSSH signing CA key"));
+        return List.of(publicKey(key, null));
     }
 
-    /** OpenSSH forbids certificate chains. MINA would recursively parse a certificate as a CA. */
-    private static final class PublicKeyBuffer extends ByteArrayBuffer {
-        private boolean readingSigner;
-
-        PublicKeyBuffer(@Nonnull byte[] blob) {
-            super(blob);
-        }
-
-        @Override
-        public PublicKey getPublicKey() throws SshException {
-            if (readingSigner) {
-                throw new SshException("Nested OpenSSH certificate");
-            }
-            readingSigner = true;
-            return super.getPublicKey();
-        }
+    @Nonnull
+    private static DecodedPublicKey publicKey(@Nonnull PublicKey key, @Nullable String role) {
+        PublicKey subject = key instanceof SecurityKeyPublicKey<?> sk ? sk.getDelegatePublicKey() : key;
+        return new DecodedPublicKey(SubjectPublicKeyInfo.getInstance(subject.getEncoded()), role);
     }
 
     @Nonnull

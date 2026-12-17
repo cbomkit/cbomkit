@@ -74,7 +74,7 @@ final class MaterialDecoder {
             case PEM -> pem(object.label(), new String(object.body(), StandardCharsets.UTF_8));
             case DER -> der(object.body());
             case OPENPGP -> OpenPgpDecoder.decode(object.body());
-            case SSH_PUBLIC -> OpenSshDecoder.publicKeys(object);
+            case OPENSSH_PUBLIC, SSH2_PUBLIC -> OpenSshDecoder.publicKeys(object);
         };
     }
 

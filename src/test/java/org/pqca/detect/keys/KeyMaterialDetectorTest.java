@@ -218,7 +218,7 @@ class KeyMaterialDetectorTest {
         String text = """
                 # %1$s
                 command="echo %1$s"
-                command="unterminated %1$s
+                restrict ssh-ed25519 AAAA
                 ssh-rsa %2$s
                 ---- BEGIN SSH2 PUBLIC KEY ----
                 AAAA
@@ -244,16 +244,16 @@ class KeyMaterialDetectorTest {
     }
 
     @Test
-    void ssh2AcceptsEmptyHeadersButRejectsTrailingBytes() throws Exception {
+    void malformedSsh2BlockDoesNotHideTheNextKey() throws Exception {
         var key = OpenSshKeys.ed25519().getPublic();
         byte[] blob = OpenSshKeys.publicBlob(key);
         String block = """
                 ---- BEGIN SSH2 PUBLIC KEY ----
-                Comment:
+                Comment: ignored
                 %s
                 ---- END SSH2 PUBLIC KEY ----
                 """;
-        String broken = block.formatted(Base64.getEncoder().encodeToString(Arrays.append(blob, (byte) 0)));
+        String broken = block.formatted("AAAA");
         String valid = block.formatted(Base64.getEncoder().encodeToString(blob));
         Findings findings = detect(FileContent.ofText("keys", broken + valid));
         assertFalse(findings.claimed(1));

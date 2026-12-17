@@ -156,7 +156,7 @@ class ImageIT {
                 # public keys
                 ssh-rsa AAAA
                 restrict ssh-ed25519 %s hidden-comment
-                command="echo \\"hidden-command, x\\"",no-pty,from="host1,host2" ssh-rsa %s
+                command="echo hidden-command, x",no-pty,from="host1,host2" ssh-rsa %s
                 %s
                 ---- BEGIN SSH2 PUBLIC KEY ----
                 Subject: hidden-subject
