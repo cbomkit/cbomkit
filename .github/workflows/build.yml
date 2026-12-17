@@ -108,6 +108,8 @@ jobs:
           source "$HOME/.bashrc"
           cbomkit scan code src/test/fixtures/checkout -o target/cbom.json
           grep -q 'SHA-256' target/cbom.json
+          cbomkit eval target/cbom.json --policy policies/no-md5.yaml > target/eval.json
+          grep -q '"passed":true' target/eval.json
           if [[ "$RUNNER_OS" == macOS ]]; then
             codesign --verify --deep --strict "$HOME/.local/lib/cbomkit/cbomkit.app"
           fi

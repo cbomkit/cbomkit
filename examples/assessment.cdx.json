@@ -1,0 +1,78 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "digest",
+      "name": "MD5",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "hash", "algorithmFamily": "MD5" }
+      },
+      "evidence": { "occurrences": [{ "location": "src/Hash.java", "line": 7 }] }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "key",
+      "name": "public-key@key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "size": 2048,
+          "algorithmRef": "rsa",
+          "relatedCryptographicAssets": [{ "type": "algorithm", "ref": "rsa" }]
+        }
+      },
+      "evidence": { "occurrences": [{ "location": "keys/public.der" }] }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "rsa",
+      "name": "RSA-2048",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "pke", "parameterSetIdentifier": "2048" }
+      },
+      "evidence": { "occurrences": [{ "location": "keys/public.der" }] }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "kem",
+      "name": "ML-KEM-768",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem", "algorithmFamily": "ML-KEM", "parameterSetIdentifier": "768"
+        }
+      },
+      "evidence": { "occurrences": [{ "location": "src/Tls.java", "line": 21 }] }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "tls",
+      "name": "TLS",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "cipherSuites": [{ "tlsGroups": ["X25519MLKEM768"] }]
+        }
+      },
+      "evidence": { "occurrences": [{ "location": "src/Tls.java", "line": 21 }] }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "unidentified",
+      "name": "Unknown",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "unknown" }
+      },
+      "evidence": { "occurrences": [{ "location": "src/Custom.java", "line": 9 }] }
+    }
+  ],
+  "dependencies": [{ "ref": "key", "dependsOn": ["rsa"] }]
+}

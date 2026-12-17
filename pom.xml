@@ -81,6 +81,16 @@
             <version>4.36.2</version>
         </dependency>
         <dependency>
+            <groupId>dev.cel</groupId>
+            <artifactId>cel</artifactId>
+            <version>0.16.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-yaml</artifactId>
+            <version>2.23.0</version>
+        </dependency>
+        <dependency>
             <groupId>land.oras</groupId>
             <artifactId>oras-java-sdk</artifactId>
             <version>0.10.0</version>
@@ -198,6 +208,7 @@
                             <includes>
                                 <include>.gitattributes</include>
                                 <include>.github/workflows/*.yml</include>
+                                <include>policies/*.yaml</include>
                                 <include>bin/cbomkit</include>
                                 <include>install.sh</include>
                                 <include>scripts/*.sh</include>

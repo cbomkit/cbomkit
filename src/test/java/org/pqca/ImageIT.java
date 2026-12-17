@@ -138,6 +138,12 @@ class ImageIT {
     }
 
     @Nonnull
+    static Path singleFileImage(@Nonnull Path path, @Nonnull String name, @Nonnull byte[] contents)
+            throws Exception {
+        return singleLayerImage(path, tar(List.of(new Member(name, contents))));
+    }
+
+    @Nonnull
     private static Path singleLayerImage(@Nonnull Path path, @Nonnull byte[] tar) throws Exception {
         OCILayout layout = OCILayout.Builder.builder().defaults(path).build();
         LayoutRef ref = LayoutRef.of(layout).withTag("v1");
