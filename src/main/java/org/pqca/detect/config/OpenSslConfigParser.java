@@ -41,6 +41,7 @@ final class OpenSslConfigParser {
             Map.ofEntries(
                     Map.entry("minprotocol", "MinProtocol"),
                     Map.entry("maxprotocol", "MaxProtocol"),
+                    Map.entry("protocol", "Protocol"),
                     Map.entry("cipherstring", "CipherString"),
                     Map.entry("ciphersuites", "Ciphersuites"),
                     Map.entry("groups", "Groups"),
@@ -94,15 +95,18 @@ final class OpenSslConfigParser {
             if (!directive.matches()) {
                 continue;
             }
-            @Nullable String key = DIRECTIVES.get(directive.group(1).toLowerCase(Locale.ROOT));
-            String value = unquote(directive.group(2));
             String directiveName = directive.group(1);
+            // SSL_CONF strips the prefix through the first dot so repeated commands
+            // such as 2.Groups are applied in file order. Section links use literal names.
+            String command = directiveName.substring(directiveName.indexOf('.') + 1);
+            @Nullable String key = DIRECTIVES.get(command.toLowerCase(Locale.ROOT));
+            String value = unquote(directive.group(2));
             if (directiveName.equals("openssl_conf") || directiveName.equals("ssl_conf")
                     || directiveName.equals("system_default")) {
                 links.put(List.of(section == null ? "" : section, directiveName), value);
             }
             if (key != null && value.isEmpty()
-                    && List.of("Groups", "Curves", "MinProtocol", "MaxProtocol",
+                    && List.of("Groups", "Curves", "MinProtocol", "MaxProtocol", "Protocol",
                             "CipherString", "Ciphersuites").contains(key)) {
                 incomplete = true;
             }

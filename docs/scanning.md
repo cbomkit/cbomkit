@@ -177,7 +177,10 @@ receive compatible curves. TLS 1.2 DHE uses separate DH parameters.
 
 The scanner follows `openssl_conf`, `ssl_conf` and `system_default` within one
 file. Without these links it considers `system_default_sect` or, if absent,
-unscoped settings. It preserves group order and resolves aliases and removals.
+unscoped settings. It preserves group order, applies prefixed commands such as `2.Groups` and
+respects `Protocol` exclusions alongside the minimum and maximum versions.
+A cipher list containing `!` or `-` exclusions keeps its raw settings and
+literal suite names without inferring groups for that list.
 It omits the structured list for unresolved includes, `DEFAULT`, unknown required
 groups and conflicting settings for a merged suite. A groups-only file keeps
 its settings and recognized algorithms without inventing suites. CycloneDX

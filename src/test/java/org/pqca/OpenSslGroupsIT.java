@@ -162,4 +162,36 @@ class OpenSslGroupsIT {
         assertEquals(JSON.valueToTree(List.of("secp384r1")),
                 suite(report, "TLS_AES_256_GCM_SHA384").get("tlsGroups"));
     }
+
+    @Test
+    void disabledProtocolGetsNoGroups() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("protocol"));
+        Files.writeString(root.resolve("openssl.cnf"), config("Protocol = -TLSv1.3", "Groups = X25519"));
+        var report = scan(temp, "dir", root.toString(), "protocol.json");
+        assertFalse(suite(report, AES).has("tlsGroups"));
+        assertTrue(suite(report, "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256").has("tlsGroups"));
+    }
+
+    @Test
+    void cipherExclusionPreventsGroupAttribution() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("exclude"));
+        Files.writeString(root.resolve("openssl.cnf"), """
+                [system_default_sect]
+                CipherString=ECDHE-RSA-AES128-GCM-SHA256:!ECDHE-RSA-AES128-GCM-SHA256:AES128-SHA
+                Groups=X25519
+                Ciphersuites=TLS_AES_128_GCM_SHA256
+                """);
+        var report = scan(temp, "dir", root.toString(), "excluded.json");
+        assertFalse(suite(report, "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256").has("tlsGroups"));
+        assertTrue(suite(report, AES).has("tlsGroups"));
+    }
+
+    @Test
+    void prefixedCommandOverridesEarlierGroup() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("prefix"));
+        Files.writeString(root.resolve("openssl.cnf"),
+                config("MinProtocol = TLSv1.2", "Groups = X25519\n2.Groups = P-384"));
+        var report = scan(temp, "dir", root.toString(), "prefix.json");
+        assertEquals(JSON.valueToTree(List.of("secp384r1")), suite(report, AES).get("tlsGroups"));
+    }
 }

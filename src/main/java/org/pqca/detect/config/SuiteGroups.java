@@ -28,11 +28,16 @@ import org.cyclonedx.model.Bom;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** One scan's evidence, keyed by the protocol and suite that the shared mapper merges. */
 final class SuiteGroups {
     record Key(boolean tls13, String name) {}
     record Offer(Setting setting, Key key) {}
+
+    // The shared mapper extracts literal names but cannot expand OpenSSL exclusion
+    // selectors (e.g. !ECDHE). Do not treat those literals as an effective suite list.
+    private static final Pattern EXCLUSION = Pattern.compile("(?:^|[:,\\s])[!-]");
 
     private final Map<Key, List<String>> assignments = new HashMap<>();
 
@@ -60,16 +65,45 @@ final class SuiteGroups {
                 active.put(key, setting);
             }
         }
+        active.values().removeIf(s -> (s.key().equals("CipherString") || s.key().equals("Ciphersuites"))
+                && EXCLUSION.matcher(s.value()).find());
         List<OpenSslGroups.Group> groups = active.containsKey("Groups")
                 ? OpenSslGroups.parse(active.get("Groups").value()) : List.of();
+        boolean tls12 = protocolEnabled(settings, defaults, "TLSv1.2");
+        boolean tls13 = protocolEnabled(settings, defaults, "TLSv1.3");
         for (Offer offer : offers) {
             Key key = offer.key();
-            List<String> names = offer.setting().equals(active.get(offer.setting().key()))
+            boolean enabled = key.tls13() ? tls13 : tls12;
+            Setting setting = offer.setting();
+            List<String> names = enabled && setting.equals(active.get(setting.key()))
                     ? applicable(key, groups, active) : List.of();
             // The same output suite may describe several files or sections. An unknown
             // or conflicting mapping must never inherit the other occurrence's groups.
             assignments.merge(key, names, (a, b) -> a.equals(b) ? a : List.of());
         }
+    }
+
+    // Protocol commands are cumulative, including prefixed commands. A later
+    // +TLSv1.3 can re-enable TLS 1.3 after -ALL, subject to the version bounds.
+    private static boolean protocolEnabled(List<Setting> settings, @Nullable List<String> scope,
+            String version) {
+        boolean enabled = true;
+        for (Setting setting : settings) {
+            if (!setting.scope().equals(scope) || !setting.key().equals("Protocol")) {
+                continue;
+            }
+            for (String token : setting.value().split(",", -1)) {
+                String rule = token.strip();
+                boolean disable = rule.startsWith("-");
+                String name = disable || rule.startsWith("+") ? rule.substring(1) : rule;
+                if (name.equalsIgnoreCase("ALL") || name.equalsIgnoreCase(version)) {
+                    enabled = !disable;
+                } else if (!name.matches("(?i)SSLv[23]|TLSv1(?:[.][123])?")) {
+                    return false;
+                }
+            }
+        }
+        return enabled;
     }
 
     private static List<String> applicable(Key key, List<OpenSslGroups.Group> groups,
