@@ -20,35 +20,43 @@ package org.pqca.detect.keys;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import com.ibm.mapper.utils.DetectionLocation;
+
+import io.fabric8.kubernetes.api.model.Config;
+import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.api.model.Secret;
 
 import org.pqca.files.FileContent;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
-import org.yaml.snakeyaml.nodes.MappingNode;
-import org.yaml.snakeyaml.nodes.Node;
-import org.yaml.snakeyaml.nodes.NodeTuple;
 import org.yaml.snakeyaml.nodes.ScalarNode;
-import org.yaml.snakeyaml.nodes.SequenceNode;
+import org.yaml.snakeyaml.nodes.Tag;
 
-import java.io.StringReader;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.LinkedHashSet;
+import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 /**
- * Decodes base64 fields in Kubernetes manifests and kubeconfig files.
- * For example, a Secret's {@code data.tls.crt} can hold a whole PEM chain. Every certificate
- * in that chain points back to the same base64 value in the manifest.
+ * Reads inline certificates and keys from Fabric8's Kubernetes models. SnakeYAML supplies
+ * the source coordinates for each value, which the models themselves do not retain.
  */
 final class KubernetesData {
-    @Nonnull private static final String CA_DATA = "certificate-authority-data";
-    @Nonnull private static final String CLIENT_CERT_DATA = "client-certificate-data";
-    @Nonnull private static final String CLIENT_KEY_DATA = "client-key-data";
+    @Nonnull
+    private static final JsonMapper MODELS =
+            JsonMapper.builder()
+                    .changeDefaultNullHandling(v -> JsonSetter.Value.construct(Nulls.SKIP, Nulls.SKIP))
+                    .build();
 
     private KubernetesData() {}
 
@@ -57,14 +65,16 @@ final class KubernetesData {
     @Nonnull
     static List<Value> in(@Nonnull FileContent file) {
         String text = file.text().orElse("");
+        // Kubeconfigs often have no extension. Skip unrelated files before loading YAML.
         if (!looksLikeKubernetesData(text)) {
             return List.of();
         }
 
+        var sources = new SourceLocations(loaderOptions(file));
         List<Value> values = new ArrayList<>();
         try {
-            for (Node document : documents(text, file.bytes().length)) {
-                for (ScalarNode field : binaryFields(document)) {
+            for (Object document : new Yaml(sources).loadAll(text)) {
+                for (ScalarNode field : sources.forDocument(binaryFields(document))) {
                     decode(file, field).ifPresent(values::add);
                 }
             }
@@ -74,49 +84,46 @@ final class KubernetesData {
         return values;
     }
 
-    /** A kubeconfig often has no extension. Use content hints to skip unrelated files. */
     private static boolean looksLikeKubernetesData(@Nonnull String text) {
         return (text.contains("Secret") && text.contains("data"))
                 || text.contains("binaryData")
-                || text.contains(CA_DATA)
-                || text.contains(CLIENT_CERT_DATA)
-                || text.contains(CLIENT_KEY_DATA);
+                || (text.contains("-data") && (text.contains("clusters") || text.contains("users")));
     }
 
     @Nonnull
-    private static Set<ScalarNode> binaryFields(@Nonnull Node document) {
-        Node kind = field(document, "kind");
-        String type = kind instanceof ScalarNode scalar ? scalar.getValue() : "";
-        return switch (type) {
-            case "Secret" -> dataValues(field(document, "data"));
-            case "ConfigMap" -> dataValues(field(document, "binaryData"));
-            case "Config", "" -> kubeconfigValues(document); // kubeconfig's kind is optional.
-            default -> Set.of();
-        };
-    }
-
-    /** Every entry in Secret.data and ConfigMap.binaryData is base64, regardless of its name. */
-    @Nonnull
-    private static Set<ScalarNode> dataValues(@Nullable Node data) {
-        Set<ScalarNode> values = new LinkedHashSet<>();
-        for (NodeTuple entry : entries(data)) {
-            addScalar(values, entry.getValueNode());
+    private static Collection<String> binaryFields(@Nullable Object document) {
+        if (!(document instanceof Map<?, ?> resource)) {
+            return List.of();
         }
-        return values;
+        String kind = resource.get("kind") instanceof String name ? name : "";
+        try {
+            return switch (kind) {
+                case "Secret" -> MODELS.convertValue(resource, Secret.class).getData().values();
+                case "ConfigMap" ->
+                        MODELS.convertValue(resource, ConfigMap.class).getBinaryData().values();
+                // A kubeconfig may omit kind and apiVersion.
+                case "Config", "" -> kubeconfigValues(MODELS.convertValue(resource, Config.class));
+                default -> List.of();
+            };
+        } catch (JacksonException | IllegalArgumentException malformed) {
+            // A malformed resource does not invalidate later documents in the same file.
+            return List.of();
+        }
     }
 
-    /** In a kubeconfig only the inline certificate and key fields contain binary material. */
     @Nonnull
-    private static Set<ScalarNode> kubeconfigValues(@Nonnull Node document) {
-        Set<ScalarNode> values = new LinkedHashSet<>();
-        for (Node item : items(document, "clusters")) {
-            Node cluster = field(item, "cluster");
-            addScalar(values, field(cluster, CA_DATA));
+    private static List<String> kubeconfigValues(@Nonnull Config config) {
+        List<String> values = new ArrayList<>();
+        for (var entry : config.getClusters()) {
+            if (entry.getCluster() != null) {
+                values.add(entry.getCluster().getCertificateAuthorityData());
+            }
         }
-        for (Node item : items(document, "users")) {
-            Node user = field(item, "user");
-            addScalar(values, field(user, CLIENT_CERT_DATA));
-            addScalar(values, field(user, CLIENT_KEY_DATA));
+        for (var entry : config.getUsers()) {
+            if (entry.getUser() != null) {
+                values.add(entry.getUser().getClientCertificateData());
+                values.add(entry.getUser().getClientKeyData());
+            }
         }
         return values;
     }
@@ -146,40 +153,46 @@ final class KubernetesData {
         return Optional.of(new Value(content, location, lastLine));
     }
 
-    /** Compose nodes with source marks without instantiating types named by YAML tags. */
     @Nonnull
-    private static Iterable<Node> documents(@Nonnull String text, int byteLength) {
+    private static LoaderOptions loaderOptions(@Nonnull FileContent file) {
         var options = new LoaderOptions();
         options.setMaxAliasesForCollections(0);
-        options.setCodePointLimit(byteLength);
-        return new Yaml(options).composeAll(new StringReader(text));
+        options.setCodePointLimit(file.bytes().length);
+        options.setWarnOnDuplicateKeys(false);
+        options.setWrappedToRootException(true); // Treat invalid YAML tags as parse errors.
+        return options;
     }
 
-    @Nullable
-    private static Node field(@Nullable Node node, @Nonnull String name) {
-        for (NodeTuple entry : entries(node)) {
-            if (entry.getKeyNode() instanceof ScalarNode key && name.equals(key.getValue())) {
-                return entry.getValueNode();
-            }
+    /** In-memory binding retains the original strings. Equal text can occur on different lines. */
+    private static final class SourceLocations extends SafeConstructor {
+        @Nonnull private final Map<String, ScalarNode> locations = new IdentityHashMap<>();
+
+        private SourceLocations(@Nonnull LoaderOptions options) {
+            super(options);
+            // Keep !!binary as text until we know it belongs to a supported field.
+            yamlConstructors.put(Tag.BINARY, yamlConstructors.get(Tag.STR));
         }
-        return null;
-    }
 
-    @Nonnull
-    private static List<NodeTuple> entries(@Nullable Node node) {
-        return node instanceof MappingNode mapping ? mapping.getValue() : List.of();
-    }
+        @Override
+        @Nonnull
+        protected String constructScalar(@Nonnull ScalarNode node) {
+            String value = super.constructScalar(node);
+            locations.put(value, node);
+            return value;
+        }
 
-    @Nonnull
-    private static List<Node> items(@Nonnull Node document, @Nonnull String name) {
-        Node node = field(document, name);
-        return node instanceof SequenceNode sequence ? sequence.getValue() : List.of();
-    }
-
-    private static void addScalar(@Nonnull Set<ScalarNode> values, @Nullable Node node) {
-        // SnakeYAML resolves aliases to the same node. Decode each physical scalar only once.
-        if (node instanceof ScalarNode scalar) {
-            values.add(scalar);
+        @Nonnull
+        private List<ScalarNode> forDocument(@Nonnull Collection<String> fields) {
+            List<ScalarNode> selected = new ArrayList<>();
+            for (String field : fields) {
+                // YAML aliases share a source location. Include each physical value just once.
+                ScalarNode node = locations.remove(field);
+                if (node != null) {
+                    selected.add(node);
+                }
+            }
+            locations.clear();
+            return selected;
         }
     }
 }

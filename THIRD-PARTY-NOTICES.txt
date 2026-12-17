@@ -178,6 +178,8 @@ files, where provided, for additional attributions.
   commons-codec:commons-codec
   commons-io:commons-io
   info.picocli:picocli
+  io.fabric8:kubernetes-model-common
+  io.fabric8:kubernetes-model-core
   io.github.hakky54:ayza
   io.github.hakky54:desidero
   io.github.hakky54:laleler

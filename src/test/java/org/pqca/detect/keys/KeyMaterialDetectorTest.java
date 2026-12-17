@@ -193,6 +193,37 @@ class KeyMaterialDetectorTest {
     }
 
     @Test
+    void kubernetesKeepsDistinctLocationsForEqualValuesAndResolvesAliasesOnce() {
+        String encoded = Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);
+        String yaml = """
+                kind: Secret
+                data: [invalid]
+                ---
+                apiVersion: v1
+                stringData: {ignored: %1$s}
+                data:
+                  first: &key %1$s
+                  reference: *key
+                  second: !!binary |
+                    %1$s
+                kind: Secret
+                ---
+                kind: Secret
+                data: {broken: !!binary [not, a, scalar]}
+                """.formatted(encoded);
+
+        Findings findings = detect(FileContent.ofText("keys.yaml", yaml));
+        assertEquals(2, findings.nodes().size());
+        var first = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        var second = assertInstanceOf(PublicKey.class, findings.nodes().getLast());
+        assertEquals(7, first.getDetectionContext().lineNumber());
+        assertEquals(9, second.getDetectionContext().lineNumber());
+        for (int line = 1; line <= yaml.lines().count(); line++) {
+            assertEquals(line == 7 || line == 9 || line == 10, findings.claimed(line), "line " + line);
+        }
+    }
+
+    @Test
     void extensionlessKubeconfigReportsKeysAndCertificatesAtTheirFields() throws Exception {
         String cert = Base64.getEncoder().encodeToString(Pkcs7Bundles.certificate("ca").getEncoded());
         String key = Base64.getEncoder().encodeToString(
