@@ -38,13 +38,13 @@ import jakarta.annotation.Nonnull;
  * Bob Matcuk, MIT License. Indexes count UTF-16 units rather than UTF-8 bytes, which is equivalent
  * because every special character is ASCII.
  */
-final class Glob {
+public final class Glob {
     private static final char SEPARATOR = '/';
 
     private Glob() {}
 
     /** Whether the pattern is well formed: classes and alternatives close, escapes have a target. */
-    static boolean isValid(@Nonnull String pattern) {
+    public static boolean isValid(@Nonnull String pattern) {
         int depth = 0;
         int length = pattern.length();
         for (int i = 0; i < length; i++) {
@@ -83,7 +83,7 @@ final class Glob {
     }
 
     /** Whether the whole path matches. A malformed pattern matches nothing. */
-    static boolean matches(@Nonnull String pattern, @Nonnull String path) {
+    public static boolean matches(@Nonnull String pattern, @Nonnull String path) {
         return isValid(pattern) && match(pattern, path, -1, -1, -1, -1, 0, 0);
     }
 

@@ -18,37 +18,69 @@
 package org.pqca.eval;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 
 import dev.cel.runtime.CelEvaluationException;
 import dev.cel.runtime.CelRuntime.Program;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** Run the same CEL program for every component and attach evidence to its outputs. */
+/** Evaluate one policy in document order and apply approvals to its findings. */
 public final class PolicyEvaluator {
     @Nonnull private final String name;
-    @Nonnull private final Program program;
+    @Nonnull private final Check check;
+    private final boolean dated;
 
-    PolicyEvaluator(@Nonnull String name, @Nonnull Program program) {
+    @FunctionalInterface
+    interface Check {
+        List<Finding> evaluate(CbomContext context, CbomContext.Component component, LocalDate asOf)
+                throws CelEvaluationException;
+    }
+
+    PolicyEvaluator(String name, Check check, boolean dated) {
         this.name = name;
-        this.program = program;
+        this.check = check;
+        this.dated = dated;
+    }
+
+    static PolicyEvaluator cel(String name, Program program) {
+        return new PolicyEvaluator(
+                name,
+                (context, component, asOf) -> {
+                    var result = program.eval(context.bindings(component, asOf));
+                    return outputs(result).stream()
+                            .map(output -> Finding.from(output, component))
+                            .toList();
+                },
+                false);
     }
 
     @Nonnull
     public Evaluation evaluate(@Nonnull Path report) throws IOException {
+        return evaluate(report, null, null);
+    }
+
+    @Nonnull
+    public Evaluation evaluate(
+            @Nonnull Path report, @Nullable LocalDate date, @Nullable Path exceptions)
+            throws IOException {
+        LocalDate asOf = date == null ? LocalDate.now(ZoneOffset.UTC) : date;
+        var approvals = PolicyExceptions.read(exceptions, asOf);
         CbomContext context = CbomContext.read(report);
         var findings = new ArrayList<Finding>();
         for (var component : context.components()) {
             try {
-                var result = program.eval(context.bindings(component));
-                for (var output : outputs(result)) {
-                    findings.add(Finding.from(output, component));
+                for (var finding : check.evaluate(context, component, asOf)) {
+                    approvals.apply(finding, component, context.crypto).ifPresent(findings::add);
                 }
-            } catch (CelEvaluationException | IllegalArgumentException error) {
+            } catch (CelEvaluationException | IllegalArgumentException | DateTimeException error) {
                 throw new IOException(
                         "Policy "
                                 + name
@@ -61,7 +93,9 @@ public final class PolicyEvaluator {
                         error);
             }
         }
-        return Evaluation.of(name, findings);
+        boolean includeDate = dated || date != null || exceptions != null;
+        return Evaluation.of(
+                name, findings, includeDate ? asOf.toString() : null, approvals.audit());
     }
 
     @Nonnull

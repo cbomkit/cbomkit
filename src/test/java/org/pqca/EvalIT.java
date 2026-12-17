@@ -104,6 +104,110 @@ class EvalIT {
     }
 
     @Test
+    void migrationDeadlinesApplyToEveryFormat() throws Exception {
+        String example = Path.of("examples/migration.cdx.json").toAbsolutePath().toString();
+        String policy = Path.of("policies/migration.yaml").toAbsolutePath().toString();
+        assertEquals(
+                0,
+                invoke(
+                        temp,
+                        Map.of(),
+                        "eval",
+                        example,
+                        "--policy",
+                        policy,
+                        "--as-of",
+                        "2029-12-31",
+                        "--format",
+                        "sarif"),
+                () -> log(temp));
+        var alerts = JSON.readTree(log(temp)).at("/runs/0/results");
+        assertEquals(3, alerts.size());
+        assertEquals("warning", alerts.at("/0/level").asText());
+        assertEquals(12, alerts.at("/1/locations/0/physicalLocation/region/startLine").asInt());
+
+        assertEquals(
+                3,
+                invoke(
+                        temp,
+                        Map.of(),
+                        "eval",
+                        example,
+                        "--policy",
+                        policy,
+                        "--as-of",
+                        "2030-01-01",
+                        "--format",
+                        "markdown"),
+                () -> log(temp));
+        assertTrue(log(temp).contains("### chain-ca-key — violation"));
+        assertTrue(log(temp).contains("certs/service.pem:12"));
+        var exceptions =
+                Files.writeString(
+                        temp.resolve("exceptions.yaml"),
+                        """
+                        exceptions:
+                          - {rule: ca-key, path: 'certs/**', reason: staged, expires: 2031-01-01}
+                          - {rule: chain-ca-key, path: 'certs/**', reason: staged, expires: 2031-01-01}
+                          - {rule: expires-after-effective, path: 'certs/**', reason: staged, expires: 2031-01-01}
+                        """);
+        assertEquals(
+                0,
+                invoke(
+                        temp,
+                        Map.of(),
+                        "eval",
+                        example,
+                        "--policy",
+                        policy,
+                        "--as-of",
+                        "2030-01-02",
+                        "--exceptions",
+                        exceptions.toString()),
+                () -> log(temp));
+        assertEquals(3, JSON.readTree(log(temp)).required("exceptions").size());
+        assertEquals(
+                2,
+                invoke(
+                        temp,
+                        Map.of(),
+                        "eval",
+                        example,
+                        "--policy",
+                        policy,
+                        "--as-of",
+                        "not-a-date"));
+    }
+
+    @Test
+    void directoryAndImageUseTheSameCertificateAndKeyRules() throws Exception {
+        var data = Files.readAllBytes(Path.of("src/test/resources/fixtures/ec-certificate.pem"));
+        var directory = Files.createDirectory(temp.resolve("files"));
+        Files.write(directory.resolve("cert.pem"), data);
+        var image = ImageIT.singleFileImage(temp.resolve("layout"), "cert.pem", data);
+        var policy =
+                Files.writeString(
+                        temp.resolve("policy.yaml"),
+                        """
+                        name: migration
+                        rules:
+                          - {rule: validity, maxDays: 365}
+                          - {rule: key, curve: P-256}
+                        """);
+        for (String command : List.of("dir", "image")) {
+            var target = command.equals("dir") ? directory : image;
+            scan(temp, command, target.toString(), command + ".json");
+            var findings =
+                    evaluate(temp.resolve(command + ".json"), policy, 3).required("findings");
+            assertEquals(List.of("validity", "key"), findings.findValuesAsText("rule"));
+            for (var finding : findings) {
+                assertEquals("cert.pem", finding.at("/occurrences/0/location").asText());
+                assertEquals(1, finding.at("/occurrences/0/line").asInt());
+            }
+        }
+    }
+
+    @Test
     void errorsAreDistinctFromViolationsAndPublishNoPartialResult() throws Exception {
         assertEquals(0, invoke(temp, Map.of(), "eval", "--help"));
         assertTrue(log(temp).contains("--policy"));

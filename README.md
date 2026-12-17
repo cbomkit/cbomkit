@@ -14,7 +14,7 @@ CBOMkit scans source code, directories, and container images for cryptographic a
 - Identify certificates, keys, and OpenSSL settings in local files and container images.
 - Locate credentials such as API tokens and passwords without including their values in the report.
 - Trace relationships between assets, such as a certificate, its public key, and its signature algorithm.
-- Check a saved CBOM against a local [CEL policy](docs/evaluation.md) and use the result in CI.
+- Check a saved CBOM against [certificate and key rules](#certificate-and-key-migration) or a local [CEL policy](docs/evaluation.md) and use the result in CI.
 
 ## Installation
 
@@ -32,7 +32,7 @@ Run `cbomkit scan --help` to check the installation. To upgrade, use the install
 
 ```text
 cbomkit scan <code|dir|image> <target> -o <file> [options]
-cbomkit eval <report.json> --policy <file.yaml>
+cbomkit eval <report.json> --policy <file.yaml> [--as-of DATE] [--exceptions FILE] [--format FORMAT]
 ```
 
 **Try it** from the repository root with the [sample project](src/test/fixtures/checkout):
@@ -144,6 +144,71 @@ cbomkit eval examples/assessment.cdx.json --policy policies/quantum_safe.yaml > 
 ```
 
 Evaluation runs locally, reads the report without changing it and needs no access to the original target. See the [policy reference](docs/evaluation.md) for rule variables, severity, unknown results and migration from Rego.
+
+### Certificate and key migration
+
+Use `rules` to enable built-in checks. Try this complete [example policy](policies/migration.yaml) on a [P-384 root, P-256 intermediate and P-384 leaf](examples/migration.cdx.json):
+
+```yaml
+name: certificate-migration@1
+rules:
+  - {rule: ca-key, curve: P-256, effective: 2030-01-01}
+  - {rule: chain-ca-key, curve: P-256, effective: 2030-01-01}
+  - {rule: signing-key, algorithm: Ed25519, path: "tokens/**/*.pem"}
+  - {rule: key, algorithm: RSA, minBits: 3072}
+  - {rule: client-auth-public}
+  - {rule: validity, maxDays: 398, issuedAfter: 2029-01-01}
+  - {rule: expires-after-effective, source: chain-ca-key}
+```
+
+```sh
+cbomkit eval examples/migration.cdx.json --policy policies/migration.yaml --as-of 2029-12-31
+```
+
+The intermediate triggers `ca-key`. The leaf triggers `chain-ca-key` and `expires-after-effective`. All three are warnings (exit 0). Change `--as-of` to `2030-01-01` to see violations (exit 3). The dates are examples. The CLI takes deadlines from the policy and defaults `--as-of` to today in UTC.
+
+Each rule accepts an optional unique `id` (defaults to the rule name). Set one when repeating a rule. `effective` is optional: a match is a violation immediately when omitted. For the four key checks, set at least one of `algorithm` (name or family), `curve` (e.g. `P-256` or `secp256r1`) and `minBits` (report sizes strictly below this value). All supplied filters must match.
+
+| Rule | What it reports and additional parameters |
+| --- | --- |
+| `ca-key` | CA certificate with a matching subject key. Optional `publicOnly: true` and `issuedAfter: YYYY-MM-DD` (strictly later UTC date). |
+| `chain-ca-key` | Certificate with a matching CA among its issuers, including the root. `publicOnly: true` checks public CAs only. |
+| `signing-key` | Key identified by an issuer link, `keyCertSign`, `codeSigning`, `tokenSigning` or signing context. Optional `path` glob identifies additional signing keys by location. |
+| `key` | Any matching key, including standalone keys. |
+| `client-auth-public` | Certificate with `clientAuth` in extended key usage and a public CA in its chain. |
+| `validity` | Certificate valid longer than `maxDays` × 24 hours. Optional `issuedAfter` as above. |
+| `expires-after-effective` | Certificate reported by `source` (a dated certificate rule ID) that expires after midnight UTC on that deadline. Inherits the source deadline. |
+
+Use CycloneDX **1.7** for CA flags, usages and fingerprints. Chain checks follow issuer links in the saved report and use its public CA metadata, including a verified public issuer recorded when the issuer certificate was absent. An incomplete chain that prevents a decision gives `result: unresolved` with the rule’s current severity. See [evaluation inputs](docs/evaluation.md#policy-inputs).
+
+#### Approved exceptions
+
+Pass `--exceptions exceptions.yaml` with either policy format. Each entry needs a rule ID, a reason, an exclusive expiry date and exactly one of `certificateSha256`, `publicKeySha256` (64 hex digits) or `path` (slash-separated glob). For example:
+
+```yaml
+exceptions:
+  - rule: ca-key
+    certificateSha256: "0000000000000000000000000000000000000000000000000000000000000001"
+    reason: Replacement scheduled for the next maintenance window
+    expires: 2030-02-01
+  - rule: chain-ca-key
+    path: "certs/**/*.pem"
+    reason: Staged rollout
+    expires: 2030-01-15
+```
+
+`certificateSha256` accepts the SHA-256 from `certificateProperties.fingerprint` or the whole-certificate digest in `certificate@id:…`. `publicKeySha256` matches the reported public key fingerprint on the key or a certificate using it. A path approval covers only matching occurrences. Each rule needs its own approval, including derived expiry findings. `bom-ref` changes between scans and cannot be an exception selector.
+
+The result lists approvals as `accepted`, `expired` or `unmatched`. Only accepted entries suppress findings. On the expiry date the finding counts again. JSON includes each entry’s reason, selector, expiry and matching findings.
+
+#### Evaluation formats
+
+`--format json` (default) writes the complete result. `--format sarif` writes SARIF 2.1.0, with one alert per evidence location and its line when known. `--format markdown` groups findings by rule and severity for CI summaries. All formats go to stdout and use the same exit codes.
+
+```sh
+cbomkit eval examples/migration.cdx.json --policy policies/migration.yaml --format sarif > findings.sarif
+cbomkit eval examples/migration.cdx.json --policy policies/migration.yaml --format markdown > summary.md
+```
 
 ### Output and exit codes
 

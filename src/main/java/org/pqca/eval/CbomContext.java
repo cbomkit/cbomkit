@@ -31,6 +31,7 @@ import org.cyclonedx.parsers.JsonParser;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -49,6 +50,7 @@ final class CbomContext {
     @Nonnull private final List<Component> components = new ArrayList<>();
     @Nonnull private final Map<String, Map<String, Object>> byRef = new HashMap<>();
     @Nonnull private final Map<String, List<String>> dependencies = new HashMap<>();
+    @Nonnull final CryptoInventory crypto;
 
     /** A view of the same component that CEL sees through bom, component and byRef. */
     static final class Component {
@@ -72,6 +74,20 @@ final class CbomContext {
         List<Map<String, Object>> occurrences() {
             return objects(objectAt(fields, "evidence"), "occurrences");
         }
+
+        @Nonnull
+        Map<String, Object> crypto(String... path) {
+            return objectAt(objectAt(fields, "cryptoProperties"), path);
+        }
+
+        @Nonnull
+        List<String> properties(String name) {
+            return objects(fields, "properties").stream()
+                    .filter(p -> name.equals(p.get("name")))
+                    .map(p -> (String) p.get("value"))
+                    .filter(value -> value != null && !value.isBlank())
+                    .toList();
+        }
     }
 
     @Nonnull
@@ -90,13 +106,13 @@ final class CbomContext {
             if (!errors.isEmpty()) {
                 throw new IllegalArgumentException(errors.getFirst().getMessage());
             }
-            return new CbomContext(root);
+            return new CbomContext(root, version);
         } catch (IOException | IllegalArgumentException error) {
             throw new IOException("Invalid CBOM " + file + ": " + error.getMessage(), error);
         }
     }
 
-    private CbomContext(@Nonnull JsonNode root) {
+    private CbomContext(@Nonnull JsonNode root, Version version) {
         bom = JSON.convertValue(root, new TypeReference<>() {});
         var subject = objectAt(bom, "metadata", "component");
         if (!subject.isEmpty()) {
@@ -108,13 +124,15 @@ final class CbomContext {
             var targets = dependencies.computeIfAbsent(ref, ignored -> new ArrayList<>());
             edge.path("dependsOn").forEach(target -> targets.add(target.asText()));
         }
+        crypto =
+                new CryptoInventory(components, byRef, dependencies, version == Version.VERSION_17);
     }
 
     // The CycloneDX schema verifies these field shapes before Jackson converts the tree for CEL.
     // Defaults apply only to traversal; omitted fields stay absent in the policy inputs.
     @Nonnull
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> objectAt(
+    static Map<String, Object> objectAt(
             @Nonnull Map<String, Object> parent, @Nonnull String... path) {
         for (String key : path) {
             parent = (Map<String, Object>) parent.getOrDefault(key, Map.of());
@@ -124,7 +142,7 @@ final class CbomContext {
 
     @Nonnull
     @SuppressWarnings("unchecked")
-    private static List<Map<String, Object>> objects(
+    static List<Map<String, Object>> objects(
             @Nonnull Map<String, Object> parent, @Nonnull String key) {
         return (List<Map<String, Object>>) parent.getOrDefault(key, List.of());
     }
@@ -145,7 +163,8 @@ final class CbomContext {
     }
 
     @Nonnull
-    Map<String, Object> bindings(@Nonnull Component component) {
+    Map<String, Object> bindings(@Nonnull Component component, @Nonnull LocalDate asOf) {
+        var chain = crypto.chain(component);
         return Map.of(
                 "bom",
                 bom,
@@ -154,6 +173,12 @@ final class CbomContext {
                 "byRef",
                 byRef,
                 "dependsOn",
-                dependencies.getOrDefault(component.ref(), List.of()));
+                dependencies.getOrDefault(component.ref(), List.of()),
+                "asOf",
+                asOf.toString(),
+                "chain",
+                chain.issuers().stream().map(CryptoInventory.Issuer::fields).toList(),
+                "chainResolved",
+                chain.resolved());
     }
 }

@@ -1,0 +1,97 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "components": [
+    {
+      "type": "cryptographic-asset", "bom-ref": "root", "name": "Root",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=Root", "issuerName": "CN=Root",
+          "notValidBefore": "2021-01-01T00:00:00Z", "notValidAfter": "2041-01-01T00:00:00Z",
+          "subjectPublicKeyRef": "root-key",
+          "certificateExtensions": [
+            {"commonExtensionName": "basicConstraints", "commonExtensionValue": "CA:TRUE"}
+          ]
+        }
+      },
+      "evidence": {"occurrences": [{"location": "certs/root.der"}]}
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "ca", "name": "Intermediate",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=Intermediate", "issuerName": "CN=Root",
+          "notValidBefore": "2026-01-01T00:00:00Z", "notValidAfter": "2036-01-01T00:00:00Z",
+          "subjectPublicKeyRef": "ca-key",
+          "fingerprint": {"alg": "SHA-256", "content": "0000000000000000000000000000000000000000000000000000000000000001"},
+          "certificateExtensions": [
+            {"commonExtensionName": "basicConstraints", "commonExtensionValue": "CA:TRUE, pathlen:0"},
+            {"commonExtensionName": "keyUsage", "commonExtensionValue": "keyCertSign, cRLSign"}
+          ]
+        }
+      },
+      "evidence": {"occurrences": [{"location": "certs/ca.pem", "line": 2}]}
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "leaf", "name": "Service",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=Service", "issuerName": "CN=Intermediate",
+          "notValidBefore": "2029-06-01T00:00:00Z", "notValidAfter": "2030-06-01T00:00:00Z",
+          "subjectPublicKeyRef": "leaf-key",
+          "certificateExtensions": [
+            {"commonExtensionName": "basicConstraints", "commonExtensionValue": "CA:FALSE"},
+            {"commonExtensionName": "extendedKeyUsage", "commonExtensionValue": "serverAuth, clientAuth"}
+          ]
+        }
+      },
+      "evidence": {"occurrences": [{"location": "certs/service.pem", "line": 12}]}
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "root-key", "name": "Root key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {"type": "public-key", "algorithmRef": "p384"}
+      }
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "ca-key", "name": "Intermediate key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key", "algorithmRef": "p256",
+          "fingerprint": {"alg": "SHA-256", "content": "0000000000000000000000000000000000000000000000000000000000000002"}
+        }
+      },
+      "evidence": {"occurrences": [{"location": "certs/ca.pem", "line": 2}]}
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "leaf-key", "name": "Service key",
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {"type": "public-key", "algorithmRef": "p384"}
+      },
+      "evidence": {"occurrences": [{"location": "certs/service.pem", "line": 12}]}
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "p256", "name": "EC-secp256r1",
+      "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "pke", "curve": "secp256r1"}}
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "p384", "name": "EC-secp384r1",
+      "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "pke", "curve": "secp384r1"}}
+    }
+  ],
+  "dependencies": [
+    {"ref": "leaf", "dependsOn": ["leaf-key", "ca"]},
+    {"ref": "ca", "dependsOn": ["ca-key", "root"]},
+    {"ref": "root", "dependsOn": ["root-key"]},
+    {"ref": "ca-key", "dependsOn": ["p256"]},
+    {"ref": "leaf-key", "dependsOn": ["p384"]},
+    {"ref": "root-key", "dependsOn": ["p384"]}
+  ]
+}

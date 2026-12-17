@@ -3,7 +3,9 @@
 
 # Evaluating a saved CBOM
 
-Run `cbomkit eval report.json --policy policy.yaml` for each policy revision. Keep the report, policy and JSON result together to reproduce a decision. A `bom-ref` identifies a component within that report and can change on a rescan.
+Run `cbomkit eval report.json --policy policy.yaml` for each policy revision. Keep the report, policy, evaluation date, exceptions and result together to reproduce a decision. A `bom-ref` identifies a component within that report and can change on a rescan.
+
+Choose [built-in migration rules](../README.md#certificate-and-key-migration) with `rules` or write a CEL policy with `rule`. Both use the same certificate facts, [exceptions](../README.md#approved-exceptions) and [output formats](../README.md#evaluation-formats).
 
 ## Writing a rule
 
@@ -56,6 +58,11 @@ Define reusable expressions in `rule.variables` and reference them as `variables
 | `component` | The current component. Access hyphenated fields with brackets, e.g. `component['bom-ref']`. |
 | `byRef` | Map from `bom-ref` to component. Check `ref in byRef` before following a link that might be unresolved. |
 | `dependsOn` | List of the current component’s direct `dependencies[].dependsOn` references, empty if absent. |
+| `asOf` | Evaluation date as a `YYYY-MM-DD` string, set by `--as-of` or today in UTC. |
+| `chain` | Issuers in order of increasing distance from this certificate, including the root. Each has `name`, `ca`, `caKnown` (false when 1.6 omits CA flags), `public` and, when available, `algorithm`, `curve` and `size` (bits; 0 if unavailable). Empty for other assets. |
+| `chainResolved` | Whether the certificate reaches a self-issued certificate, trust anchor or known public CA. False for other assets. |
+
+For example, `chain.exists(i, i.ca && i.?curve.orValue('') == 'secp256r1')` checks for a P-256 issuer. Check `chainResolved` when a missing issuer could change the decision. Issuer links come from certificate dependencies or `issuer` relationships in `relatedCryptographicAssets`. The evaluator visits each cross-signed issuer once and excludes the starting certificate, even in a cycle. It uses the report’s `cbomkit:rootPrograms` and `cbomkit:intermediatePrograms` for public status. A verified missing issuer can appear through `cbomkit:publicIssuerPrograms` and `cbomkit:publicIssuerKeyAlgorithm` on its child. Evaluation never fetches a certificate or consults the current trust store.
 
 The CLI visits `metadata.component` when present, then the inventory in `components`, including nested `components` in document order. Other sections are available through `bom`. A valid empty inventory yields no findings.
 
@@ -63,7 +70,7 @@ CEL sees JSON objects as maps, arrays as lists and integers as signed 64-bit val
 
 ## Reading the result
 
-`eval` writes one JSON result to stdout. It includes the policy name, optional version, `passed`, and `findings` (empty if no rule matched). A finding contains the rule ID, severity, optional result, message, component name, `bom-ref` and the component’s `evidence.occurrences` as `occurrences`. A binary location may omit `line`. No evidence gives `[]`.
+By default `eval` writes one JSON result to stdout. It includes the policy name, optional version, `passed`, and `findings` (empty if no rule matched). Migration rules, `--as-of` and `--exceptions` also include `asOf`. A finding contains the rule ID, severity, optional result, message, component name, `bom-ref` and the component’s remaining `evidence.occurrences` as `occurrences`. A binary location may omit `line`. No evidence gives `[]`. The optional `exceptions` list records approvals and their matches. SARIF includes the audit under `runs[0].properties`.
 
 Exit `0` means `passed: true`; exit `3` means `passed: false`. Invalid arguments exit `2`. Invalid policy files, malformed or schema-invalid CycloneDX 1.6/1.7 JSON, duplicate component references, matches without a `bom-ref`, and CEL errors exit `1`. The CLI compiles the policy before visiting components and checks the fields of each returned finding at runtime. A failed evaluation writes a diagnostic to stderr without publishing partial findings.
 

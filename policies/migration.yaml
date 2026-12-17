@@ -1,0 +1,22 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+name: certificate-migration@1
+rules:
+  - rule: ca-key
+    curve: P-256
+    effective: 2030-01-01
+  - rule: chain-ca-key
+    curve: P-256
+    effective: 2030-01-01
+  - rule: signing-key
+    algorithm: Ed25519
+    path: "tokens/**/*.pem"
+  - rule: key
+    algorithm: RSA
+    minBits: 3072
+  - rule: client-auth-public
+  - rule: validity
+    maxDays: 398
+    issuedAfter: 2029-01-01
+  - rule: expires-after-effective
+    source: chain-ca-key

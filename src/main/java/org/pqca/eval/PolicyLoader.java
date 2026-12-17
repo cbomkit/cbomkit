@@ -19,9 +19,6 @@ package org.pqca.eval;
 
 import jakarta.annotation.Nonnull;
 
-import com.fasterxml.jackson.core.StreamReadFeature;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-
 import dev.cel.bundle.Cel;
 import dev.cel.bundle.CelFactory;
 import dev.cel.common.CelOptions;
@@ -47,7 +44,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/** Compile a native CEL policy into one reusable program before reading the inventory. */
+/** Load built-in rules or compile a native CEL policy before reading the inventory. */
 public final class PolicyLoader {
     private static final int COMPILE_ITERATIONS = 10_000;
 
@@ -58,7 +55,12 @@ public final class PolicyLoader {
         var parser = CelPolicyParserFactory.newYamlParserBuilder().build();
         try {
             String source = Files.readString(file);
-            rejectDuplicateKeys(source);
+            // CEL-Java silently keeps repeated conditions. Check the original YAML for duplicates
+            // and pass the source unchanged to CEL so diagnostics retain their locations.
+            var document = PolicyYaml.read(source);
+            if (document.has("rules")) {
+                return MigrationRules.load(document);
+            }
             var policy = parser.parse(source, file.toString());
             if (policy.name().value().isBlank() || policy.rule().matches().isEmpty()) {
                 throw new IllegalArgumentException(
@@ -75,7 +77,7 @@ public final class PolicyLoader {
                 throw new IllegalArgumentException(
                         "Expected a CEL output map with rule and message");
             }
-            return new PolicyEvaluator(policy.name().value(), cel.createProgram(ast));
+            return PolicyEvaluator.cel(policy.name().value(), cel.createProgram(ast));
         } catch (IOException
                 | CelPolicyValidationException
                 | CelEvaluationException
@@ -86,17 +88,6 @@ public final class PolicyLoader {
                             ? cause.getMessage()
                             : error.getMessage();
             throw new IOException("Invalid policy " + file + ": " + detail, error);
-        }
-    }
-
-    // CEL-Java 0.16.0 silently keeps the last repeated condition or output. Check only YAML
-    // syntax here and pass the original text to CEL so diagnostics retain source locations.
-    private static void rejectDuplicateKeys(@Nonnull String source) throws IOException {
-        var yaml =
-                YAMLFactory.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
-        try (var tokens = yaml.createParser(source)) {
-            tokens.nextToken();
-            tokens.skipChildren();
         }
     }
 
@@ -117,6 +108,9 @@ public final class PolicyLoader {
                 .addVar("component", object)
                 .addVar("byRef", MapType.create(SimpleType.STRING, object))
                 .addVar("dependsOn", ListType.create(SimpleType.STRING))
+                .addVar("asOf", SimpleType.STRING)
+                .addVar("chain", ListType.create(object))
+                .addVar("chainResolved", SimpleType.BOOL)
                 .build();
     }
 
