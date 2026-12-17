@@ -37,7 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Index the original JSON once. A round trip through Bom can change optional fields and links. */
-final class Inventory {
+final class CbomContext {
     private static final JsonMapper JSON =
             JsonMapper.builder()
                     .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -75,7 +75,7 @@ final class Inventory {
     }
 
     @Nonnull
-    static Inventory read(@Nonnull Path file) throws IOException {
+    static CbomContext read(@Nonnull Path file) throws IOException {
         try {
             JsonNode root = JSON.readTree(file.toFile());
             Version version =
@@ -90,13 +90,13 @@ final class Inventory {
             if (!errors.isEmpty()) {
                 throw new IllegalArgumentException(errors.getFirst().getMessage());
             }
-            return new Inventory(root);
+            return new CbomContext(root);
         } catch (IOException | IllegalArgumentException error) {
             throw new IOException("Invalid CBOM " + file + ": " + error.getMessage(), error);
         }
     }
 
-    private Inventory(@Nonnull JsonNode root) {
+    private CbomContext(@Nonnull JsonNode root) {
         bom = JSON.convertValue(root, new TypeReference<>() {});
         var subject = objectAt(bom, "metadata", "component");
         if (!subject.isEmpty()) {

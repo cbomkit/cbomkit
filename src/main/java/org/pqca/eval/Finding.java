@@ -46,7 +46,7 @@ public record Finding(
     }
 
     @Nonnull
-    static Finding from(@Nonnull Object output, @Nonnull Inventory.Component component) {
+    static Finding from(@Nonnull Object output, @Nonnull CbomContext.Component component) {
         if (!(output instanceof Map<?, ?> fields)) {
             throw new IllegalArgumentException("Expected a CEL output map with rule and message");
         }

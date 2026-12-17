@@ -40,11 +40,11 @@ public final class PolicyEvaluator {
 
     @Nonnull
     public Evaluation evaluate(@Nonnull Path report) throws IOException {
-        Inventory inventory = Inventory.read(report);
+        CbomContext context = CbomContext.read(report);
         var findings = new ArrayList<Finding>();
-        for (var component : inventory.components()) {
+        for (var component : context.components()) {
             try {
-                var result = program.eval(inventory.bindings(component));
+                var result = program.eval(context.bindings(component));
                 for (var output : outputs(result)) {
                     findings.add(Finding.from(output, component));
                 }
