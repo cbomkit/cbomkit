@@ -31,7 +31,14 @@ public final class DirectoryTree implements FileTree {
     @Nonnull private final Path root;
     @Nonnull private final PathFilter filter;
 
+    private final ScanCoverage coverage;
+
     public DirectoryTree(@Nonnull Path root, @Nonnull PathFilter filter) {
+        this(root, filter, new ScanCoverage());
+    }
+
+    public DirectoryTree(Path root, PathFilter filter, ScanCoverage coverage) {
+        this.coverage = coverage;
         this.root = root;
         this.filter = filter;
     }
@@ -46,9 +53,11 @@ public final class DirectoryTree implements FileTree {
                     @Override
                     public FileVisitResult preVisitDirectory(
                             @Nonnull Path dir, @Nonnull BasicFileAttributes attrs) {
-                        return filter.directories().test(relative(dir))
-                                ? FileVisitResult.CONTINUE
-                                : FileVisitResult.SKIP_SUBTREE;
+                        if (filter.directories().test(relative(dir))) {
+                            return FileVisitResult.CONTINUE;
+                        }
+                        coverage.pruned();
+                        return FileVisitResult.SKIP_SUBTREE;
                     }
 
                     @Nonnull
@@ -57,7 +66,11 @@ public final class DirectoryTree implements FileTree {
                             @Nonnull Path file, @Nonnull BasicFileAttributes attrs)
                             throws IOException {
                         String path = relative(file);
-                        if (attrs.isRegularFile() && filter.files().test(path)) {
+                        if (!filter.files().test(path)) {
+                            coverage.ignored();
+                        } else if (!attrs.isRegularFile()) {
+                            coverage.skip(path, "link or special file");
+                        } else {
                             visitor.visit(new ScanFile(path, file));
                         }
                         return FileVisitResult.CONTINUE;

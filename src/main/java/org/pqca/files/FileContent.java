@@ -60,15 +60,32 @@ public final class FileContent {
     /** Reads a file that a detector can analyze, or nothing for empty and oversized files. */
     @Nonnull
     public static Optional<FileContent> read(@Nonnull ScanFile file) throws IOException {
+        return read(file, null);
+    }
+
+    public static Optional<FileContent> read(@Nonnull ScanFile file, @Nullable ScanCoverage coverage) throws IOException {
         long size = Files.size(file.contents());
-        if (size == 0 || size > MAX_SIZE) {
+        if (excluded(file, size, coverage)) {
             return Optional.empty();
         }
         byte[] bytes;
         try (InputStream input = Files.newInputStream(file.contents())) {
-            bytes = input.readAllBytes();
+            bytes = input.readNBytes((int) MAX_SIZE + 1);
+        }
+        if (excluded(file, bytes.length, coverage)) {
+            return Optional.empty();
         }
         return Optional.of(new FileContent(file.path(), bytes, decode(bytes)));
+    }
+
+    private static boolean excluded(ScanFile file, long size, @Nullable ScanCoverage coverage) {
+        if (size > 0 && size <= MAX_SIZE) {
+            return false;
+        }
+        if (coverage != null) {
+            coverage.skip(file.path(), size == 0 ? "zero bytes" : "over 4 MiB");
+        }
+        return true;
     }
 
     @Nonnull

@@ -31,6 +31,29 @@ Both commands run the same [file detectors](reference/detection.md). They skip s
 
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
 
+### Scan coverage and CI
+
+Starting with this change, directory and image scans that examine no eligible
+files exit **1** and preserve any existing report. In 3.0.0-beta.1 they could
+exit 0 and replace the report. A readable, nonempty file that yields no findings
+still counts as examined. In CI, check the exit code before consuming the report.
+
+The scanner summarizes coverage on stderr. For example, a partial scan can print
+`Scan coverage: examined=3, ignored=1, skipped=1 {over 4 MiB=1}`.
+
+- **Examined** counts files processed by the detectors, regardless of findings.
+- **Ignored** counts entries excluded by patterns, the root `.cbomkitignore`
+  and the directory scan's own output. Pruned directories are counted separately
+  because their contents are never listed. For images, only the final filesystem
+  counts. The scanner does not apply patterns from an image's ignore file.
+- **Skipped** counts zero-byte files, files over 4 MiB, symbolic links, special
+  files and individual files that could not be read. Add `--show-skipped` to
+  print each skipped path and reason without file contents.
+
+A partial scan can exit **0** if at least one file was examined. Directory
+traversal failures, invalid image layers and other fatal errors still exit **1**.
+These changes do not affect `scan code`.
+
 ### Container images
 
 Use a fully qualified registry reference or an OCI layout directory. Select a named image in a layout with `./oci-layout:tag` or `./oci-layout@sha256:…`. A platform index must contain a single entry or one unambiguous Linux entry for the host CPU.

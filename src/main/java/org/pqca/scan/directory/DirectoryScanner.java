@@ -76,13 +76,14 @@ public final class DirectoryScanner implements ScannerPlugin {
                         .appliedTo(
                                 excludingReport(root, request.output())
                                         .withoutFile(IgnorePatterns.FILE_NAME));
+        var coverage = request.coverage().start();
         return FileAnalyzer.analyze(
-                new DirectoryTree(root, filter),
+                new DirectoryTree(root, filter, coverage),
                 request.phase(),
                 request.specVersion(),
                 request.confidence(),
                 request.ccadb(),
-                new TrustStoreLocations(request.trustStores(), root));
+                new TrustStoreLocations(request.trustStores(), root), coverage);
     }
 
     @Nonnull

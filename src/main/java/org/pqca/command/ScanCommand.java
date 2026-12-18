@@ -25,6 +25,7 @@ import jakarta.annotation.Nullable;
 import org.cyclonedx.Version;
 import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.pqca.files.IgnorePatterns;
+import org.pqca.files.ScanCoverage;
 import org.pqca.output.CbomWriter;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScanRequest.Confidence;
@@ -160,7 +161,8 @@ public final class ScanCommand {
                                 confidence.level,
                                 languages.selected,
                                 certificates.ccadb,
-                                certificates.trustStores);
+                                certificates.trustStores,
+                                new ScanCoverage.Options(spec.commandLine().getErr(), certificates.showSkipped));
                 CbomWriter.write(plugin.scan(request), request.output(), specVersion);
                 LOG.info("Wrote CBOM to {}", request.output());
                 return CommandLine.ExitCode.OK;
@@ -194,6 +196,9 @@ public final class ScanCommand {
     }
 
     private static final class CertificateOptions {
+        @Option(names = "--show-skipped", description = "List skipped input paths and reasons on stderr.")
+        private boolean showSkipped;
+
         @SuppressWarnings("unused")
         @Option(
                 names = "--ccadb",

@@ -67,7 +67,8 @@ class ScanCommandTest {
     }
 
     @Test
-    void parentHelpPreservesTheScannerErrorWriter() {
+    void parentHelpPreservesTheScannerErrorWriter() throws Exception {
+        Files.writeString(temp.resolve("input.txt"), "sample");
         var cli = Main.commandLine().setOut(new PrintWriter(Writer.nullWriter()));
         var dir = cli.getSubcommands().get("scan").getSubcommands().get("dir");
         var err = new StringWriter();
@@ -77,7 +78,9 @@ class ScanCommandTest {
         assertEquals(0, cli.execute("scan", "--help"));
         Path output = temp.resolve("report.json");
         assertEquals(0, cli.execute("scan", "dir", temp.toString(), "-o", output.toString()));
-        assertEquals(List.of("[INFO] Wrote CBOM to " + output), err.toString().lines().toList());
+        assertEquals(
+                List.of("Scan coverage: examined=1, ignored=0, skipped=0", "[INFO] Wrote CBOM to " + output),
+                err.toString().lines().toList());
     }
 
     @Test
@@ -97,15 +100,16 @@ class ScanCommandTest {
         Path output = temp.resolve("report.json");
         String warning = "[WARN] store.p12: skipped encrypted PKCS#12 contents. "
                 + "Some certificates may be missing.";
+        String coverage = "Scan coverage: examined=1, ignored=0, skipped=0";
         String completion = "[INFO] Wrote CBOM to " + output;
         var directory = run(0, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(directory.out().isEmpty());
-        assertEquals(List.of(warning, completion), directory.err().lines().toList());
+        assertEquals(List.of(warning, coverage, completion), directory.err().lines().toList());
 
         var err = new StringWriter();
         var standalone = ScanCommand.create().setErr(new PrintWriter(err));
         assertEquals(0, standalone.execute("dir", root.toString(), "-o", output.toString()));
-        assertEquals(List.of(warning, completion), err.toString().lines().toList());
+        assertEquals(List.of(warning, coverage, completion), err.toString().lines().toList());
 
         var result = run(0, "scan", "image", image.toString(), "-o", output.toString());
         assertTrue(result.out().isEmpty());
@@ -114,6 +118,7 @@ class ScanCommandTest {
                         "[INFO] Reading 1 image layer...",
                         "[INFO] Scanning files in the final image filesystem...",
                         warning,
+                        coverage,
                         completion),
                 result.err().lines().toList());
     }
@@ -239,9 +244,11 @@ class ScanCommandTest {
         Path output = root.resolve("report.json");
         assertTrue(scan("code", root, output).path("components").isEmpty());
         Files.writeString(output, Files.readString(FILES.resolve("ec-certificate.pem")));
-        assertTrue(scan("dir", root, output).path("components").isEmpty());
-
         String before = Files.readString(output);
+        var empty = run(1, "scan", "dir", root.toString(), "-o", output.toString());
+        assertTrue(empty.err().contains("No eligible files examined"), empty::err);
+        assertEquals(before, Files.readString(output));
+
         Files.writeString(root.resolve(".cbomkitignore"), "ok/\nsrc/{a,b\n");
         var result = run(2, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(result.err().contains("in .cbomkitignore"), result::err);
