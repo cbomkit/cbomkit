@@ -23,15 +23,19 @@ import static org.pqca.CommandResult.scan;
 import static org.pqca.ScanReports.JSON;
 import static org.pqca.ScanReports.locations;
 
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.pqca.fixture.Pkcs7Bundles;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 class ScanCommandTest {
     private static final Path FILES = Path.of("src/test/resources/fixtures");
@@ -39,7 +43,9 @@ class ScanCommandTest {
 
     @Test
     void helpListsOnlyTheOptionsEachScannerAccepts() {
-        assertTrue(run(0, "--help").out().startsWith("Usage: cbomkit"));
+        var root = run(0, "--help");
+        assertTrue(root.out().startsWith("Usage: cbomkit"));
+        assertTrue(root.err().isEmpty(), root::err);
         assertTrue(run(0, "scan", "-h").out().startsWith("Usage: cbomkit scan"));
         for (String scanner : List.of("code", "dir", "image")) {
             String help = run(0, "scan", scanner, "--help").out();
@@ -54,6 +60,39 @@ class ScanCommandTest {
                 assertEquals(!scanner.equals("code"), help.contains(option), help);
             }
         }
+    }
+
+    @Test
+    void progressWarningsAndCompletionUseTheCommandErrorWriter() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("files"));
+        Path file = root.resolve("store.p12");
+        var store = KeyStore.getInstance("PKCS12");
+        store.load(null, null);
+        var certificate = new JcaX509CertificateConverter().getCertificate(Pkcs7Bundles.certificate("root"));
+        store.setCertificateEntry("root", certificate);
+        try (var stream = Files.newOutputStream(file)) {
+            store.store(stream, new char[0]);
+        }
+        Path image = temp.resolve("layout");
+        OciImages.write(image, Map.of("store.p12", Files.readAllBytes(file)));
+
+        Path output = temp.resolve("report.json");
+        String warning = "cbomkit: warning: store.p12: skipped encrypted PKCS#12 contents. "
+                + "Some certificates may be missing.";
+        String completion = "Wrote CBOM to " + output;
+        var directory = run(0, "scan", "dir", root.toString(), "-o", output.toString());
+        assertTrue(directory.out().isEmpty());
+        assertEquals(List.of(warning, completion), directory.err().lines().toList());
+
+        var result = run(0, "scan", "image", image.toString(), "-o", output.toString());
+        assertTrue(result.out().isEmpty());
+        assertEquals(
+                List.of(
+                        "Reading 1 image layer...",
+                        "Scanning files in the final image filesystem...",
+                        warning,
+                        completion),
+                result.err().lines().toList());
     }
 
     @ParameterizedTest
@@ -108,6 +147,7 @@ class ScanCommandTest {
 
     private void assertUsageError(Path output, String scanner, String option, String value, String message) {
         var result = run(2, "scan", scanner, temp.toString(), option, value, "-o", output.toString());
+        assertTrue(result.out().isEmpty());
         assertTrue(result.err().contains(message), result::err);
     }
 
@@ -182,7 +222,10 @@ class ScanCommandTest {
         Files.writeString(root.resolve(".cbomkitignore"), "ok/\nsrc/{a,b\n");
         var result = run(2, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(result.err().contains("in .cbomkitignore"), result::err);
-        run(1, "scan", "dir", temp.resolve("missing").toString(), "-o", output.toString());
+        var failure = run(1, "scan", "dir", temp.resolve("missing").toString(), "-o", output.toString());
+        assertTrue(failure.out().isEmpty());
+        assertTrue(failure.err().startsWith("cbomkit: "), failure::err);
+        assertFalse(failure.err().contains("Wrote CBOM"), failure::err);
         assertEquals(before, Files.readString(output));
     }
 }

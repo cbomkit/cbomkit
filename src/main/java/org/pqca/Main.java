@@ -46,6 +46,7 @@ public final class Main {
         try {
             cli = commandLine();
         } catch (ServiceConfigurationError | CommandLine.InitializationException error) {
+            // Startup failed before a configured picocli error writer was available.
             System.err.println("cbomkit: " + error.getMessage());
             System.exit(CommandLine.ExitCode.SOFTWARE);
             return;

@@ -24,6 +24,7 @@ import org.cyclonedx.Version;
 import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.output.CbomWriter;
+import org.pqca.scan.ScanFeedback;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScanRequest.Confidence;
 import org.pqca.scan.ScannerPlugin;
@@ -38,6 +39,7 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 import picocli.CommandLine.TypeConversionException;
 
+import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -154,13 +156,26 @@ public final class ScanCommand {
                                 confidence.level,
                                 languages.selected,
                                 certificates.ccadb,
-                                certificates.trustStores);
+                                certificates.trustStores,
+                                new ConsoleFeedback(spec.commandLine().getErr()));
                 CbomWriter.write(plugin.scan(request), request.output(), specVersion);
-                spec.commandLine().getErr().println("Wrote CBOM to " + request.output());
+                request.feedback().progress("Wrote CBOM to " + request.output());
                 return CommandLine.ExitCode.OK;
             } catch (IgnorePatterns.InvalidPatternException invalid) {
                 throw new ParameterException(spec.commandLine(), invalid.getMessage());
             }
+        }
+    }
+
+    private record ConsoleFeedback(@Nonnull PrintWriter err) implements ScanFeedback {
+        @Override
+        public void progress(@Nonnull String message) {
+            err.println(message);
+        }
+
+        @Override
+        public void warning(@Nonnull String message) {
+            err.println("cbomkit: warning: " + message);
         }
     }
 

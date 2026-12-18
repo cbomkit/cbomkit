@@ -23,6 +23,7 @@ import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
 
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.ScanFeedback;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -33,17 +34,26 @@ import java.util.function.BiConsumer;
 public final class Findings {
     @Nonnull private final List<INode> nodes = new ArrayList<>();
     @Nonnull private final BiConsumer<Certificate, X509CertificateHolder> certificates;
+    @Nonnull private final ScanFeedback feedback;
     @Nonnull private final BitSet claimed = new BitSet();
     private boolean wholeFile;
 
     /** Standalone detection keeps all nodes in file order. */
     public Findings() {
         certificates = (node, holder) -> nodes.add(node);
+        feedback = ScanFeedback.NONE;
     }
 
     /** During a tree scan, defer certificates until every possible issuer has been seen. */
-    Findings(@Nonnull BiConsumer<Certificate, X509CertificateHolder> certificates) {
+    Findings(
+            @Nonnull BiConsumer<Certificate, X509CertificateHolder> certificates,
+            @Nonnull ScanFeedback feedback) {
         this.certificates = certificates;
+        this.feedback = feedback;
+    }
+
+    public void warn(@Nonnull String message) {
+        feedback.warning(message);
     }
 
     public void addCertificate(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {

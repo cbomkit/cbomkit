@@ -103,6 +103,7 @@ class EvalCommandTest {
         byte[] before = Files.readAllBytes(report);
         var result = run(exit, "eval", report.toString(), "--policy", policy.toString());
         assertArrayEquals(before, Files.readAllBytes(report));
+        assertTrue(result.err().isEmpty(), result::err);
         return JSON.readTree(result.out());
     }
 }

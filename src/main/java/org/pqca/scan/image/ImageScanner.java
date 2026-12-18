@@ -96,14 +96,14 @@ public final class ImageScanner implements ScannerPlugin {
         if (remote.insecure()) {
             anonymous.insecure().withTransportLocked(true);
         }
-        System.err.println("Resolving image manifest...");
+        request.feedback().progress("Resolving image manifest...");
         try {
             return scanRegistry(anonymous.build(), remote.ref(), request);
         } catch (OrasException error) {
             if (remote.insecure() || !RETRY_WITH_CREDENTIALS.contains(error.getStatusCode())) {
                 throw error;
             }
-            System.err.println(
+            request.feedback().progress(
                     "Registry returned HTTP "
                             + error.getStatusCode()
                             + ". Retrying with configured credentials...");
@@ -174,7 +174,9 @@ public final class ImageScanner implements ScannerPlugin {
         // Spool regular file bodies under generated names. Archive paths only exist in the logical
         // overlay.
         try (LayerFilesystem filesystem = new LayerFilesystem()) {
-            System.err.println("Reading " + manifest.getLayers().size() + " image layers...");
+            var feedback = request.feedback();
+            int layers = manifest.getLayers().size();
+            feedback.progress("Reading " + layers + (layers == 1 ? " image layer..." : " image layers..."));
             for (Layer layer : manifest.getLayers()) {
                 // ORAS verifies the complete compressed blob before tar readers skip padding or
                 // members.
@@ -193,14 +195,15 @@ public final class ImageScanner implements ScannerPlugin {
             // Hand only the surviving paths that no pattern ignores to the same detectors as a
             // directory scan. An image is built software, which CycloneDX calls the post-build
             // phase.
-            System.err.println("Scanning files in the final image filesystem...");
+            feedback.progress("Scanning files in the final image filesystem...");
             return FileAnalyzer.analyze(
                     request.ignore().appliedTo(filesystem),
                     LifecycleChoice.Phase.POST_BUILD,
                     request.specVersion(),
                     request.confidence(),
                     request.ccadb(),
-                    new TrustStoreLocations(request.trustStores(), null));
+                    new TrustStoreLocations(request.trustStores(), null),
+                    feedback);
         }
     }
 }

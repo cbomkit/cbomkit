@@ -58,7 +58,11 @@ public interface ScannerPlugin {
         return false;
     }
 
-    /** Scan one target and return the report for the CLI to publish. */
+    /**
+     * Return the report for the CLI to publish. Send progress and warnings through
+     * {@link ScanRequest#feedback()} and throw on failure so the CLI reports it once.
+     * Keep credentials and scanned content out of messages.
+     */
     @Nonnull
     Bom scan(@Nonnull ScanRequest request) throws Exception;
 }
