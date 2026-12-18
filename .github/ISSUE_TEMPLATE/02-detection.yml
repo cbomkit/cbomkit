@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check the [detection guide](https://github.com/cbomkit/cbomkit/blob/3.x/docs/detection/README.md) first.
+        Check the [detection reference](https://github.com/cbomkit/cbomkit/blob/3.x/docs/reference/detection.md) first.
         For incorrect results from a supported format, use the bug report.
         For a new library or API in source code, [request detection in Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography/issues/new?template=02-detection.yml).
   - type: dropdown

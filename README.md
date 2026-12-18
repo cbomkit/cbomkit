@@ -14,7 +14,7 @@ CBOMkit scans source code, directories, and container images for cryptographic a
 - Identify certificates, keys, and OpenSSL settings in local files and container images.
 - Locate credentials such as API tokens and passwords without including their values in the report.
 - Trace relationships between assets, such as a certificate, its public key, and its signature algorithm.
-- Check a saved CBOM against a local [CEL policy](docs/policies/evaluation.md) and use the result in CI.
+- Check a saved CBOM against a local [CEL policy](docs/evaluation.md) and use the result in CI.
 
 ## Installation
 
@@ -75,7 +75,9 @@ A successful scan replaces the output file. A failed scan preserves the previous
 
 ## Documentation
 
-[All guides](docs/README.md) · [Scanning](docs/scanning/README.md) · [Detection](docs/detection/README.md) · [Reports](docs/reports/README.md) · [Policies](docs/policies/README.md) · [Migration](docs/migration/README.md)
+**Guides:** [Scanning](docs/scanning.md) · [Policies](docs/evaluation.md) · [Migration to 3.x](docs/migration.md)
+
+**Reference:** [Detection and limits](docs/reference/detection.md) · [Reading a CBOM](docs/reference/reports.md)
 
 ## Development and contributing
 

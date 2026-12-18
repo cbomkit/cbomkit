@@ -8,7 +8,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        See the [policy guide](https://github.com/cbomkit/cbomkit/blob/3.x/docs/policies/README.md) for examples.
+        See the [policy guide](https://github.com/cbomkit/cbomkit/blob/3.x/docs/evaluation.md) for examples.
         If an existing policy gives an incorrect result, use the bug report.
         Use synthetic data and remove secrets and private project details.
   - type: dropdown
