@@ -1,0 +1,70 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+name: Bug report
+description: Report a failed command, incorrect finding or other unexpected CLI behavior.
+labels: [bug, "3.x"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Report suspected vulnerabilities privately](https://github.com/cbomkit/cbomkit/security/advisories/new).
+        Use synthetic examples. Remove keys, tokens and private project details from commands, logs and reports.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Choose the closest match. Select “Not sure” if you need help narrowing it down.
+      options:
+        - Scan targets and file selection
+        - Detection of cryptographic material
+        - CBOM output and CycloneDX
+        - Policy evaluation and compliance
+        - CLI commands and installation
+        - Builds and CI
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: assets
+    attributes:
+      label: Cryptographic assets
+      description: Select any that apply. Leave blank for a general issue.
+      multiple: true
+      options:
+        - Certificates and trust stores
+        - Keys and key stores
+        - Credentials and secrets
+        - Configuration files and settings
+        - Digital signatures
+        - TLS and other protocols
+  - type: input
+    id: environment
+    attributes:
+      label: CLI version and operating system
+      description: Include the release or commit, OS and CPU architecture.
+      placeholder: "Example: 3.0.0-beta.2, macOS arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Command and steps to reproduce
+      description: Include the exact command and the smallest input, policy or setup that reproduces the problem.
+      placeholder: "Example: cbomkit scan dir ./example -o report.json"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should happen? Include the expected CBOM entry or policy decision if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include relevant output, errors or the exit code.
+    validations:
+      required: true
