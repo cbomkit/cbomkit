@@ -120,6 +120,8 @@ Use `*Test` for new cases. Test the detector or scanner directly for findings an
 
 Spotless uses the full license header for Java application and test code and short SPDX headers for scripts, configuration, documentation, and sample sources. The sample project’s line numbers are part of the evidence assertions in [Checkout](src/test/java/org/pqca/Checkout.java).
 
+Keep the root README focused on getting started. Document behavior and limits in one [guide](docs/README.md) per topic. Refer to `--help` for options and link to [examples](examples/) and [policies](policies/). Link new pages from the section README and the main documentation index.
+
 When changing runtime dependencies, check `mvn dependency:list -DincludeScope=runtime` against [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Maven collects the dependency JARs’ license and notice files during `prepare-package`. Add any missing license texts to [META-INF/third-party](src/main/resources/META-INF/third-party/) and update the source links in the notices.
 
 ### Betterleaks conformance tests
@@ -161,7 +163,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 `PolicyLoader` uses CEL-Java’s YAML parser and policy compiler. The compiler composes variables, conditions and outputs into one program. `PolicyEvaluator` runs it for each component. `Finding` validates the returned decision and attaches evidence. `Evaluation` derives the overall pass or fail from those findings.
 
-Keep the [policy inputs](docs/evaluation.md#policy-inputs) in `CbomContext.bindings` and `PolicyLoader.environment` in sync. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in `CbomContext` when they become available. Keep decisions such as which algorithms to flag in the policy file.
+Keep the [policy inputs](docs/policies/writing-policies.md#policy-inputs) in `CbomContext.bindings` and `PolicyLoader.environment` in sync. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in `CbomContext` when they become available. Keep decisions such as which algorithms to flag in the policy file.
 
 When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `QuantumSafePolicyTest` covers saved reports and `ImageEvaluationIT` runs the packaged CLI against fresh image scanner output. Bump the policy version when its decisions change. When upgrading CEL-Java, verify that the policy still compiles within the composer and optimizer limits in `PolicyLoader`.
 
