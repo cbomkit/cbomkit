@@ -176,9 +176,11 @@ class ScanCommandTest {
         Path output = root.resolve("report.json");
         assertTrue(scan("code", root, output).path("components").isEmpty());
         Files.writeString(output, Files.readString(FILES.resolve("ec-certificate.pem")));
-        assertTrue(scan("dir", root, output).path("components").isEmpty());
-
         String before = Files.readString(output);
+        var empty = run(1, "scan", "dir", root.toString(), "-o", output.toString());
+        assertTrue(empty.err().contains("No eligible files examined"), empty::err);
+        assertEquals(before, Files.readString(output));
+
         Files.writeString(root.resolve(".cbomkitignore"), "ok/\nsrc/{a,b\n");
         var result = run(2, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(result.err().contains("in .cbomkitignore"), result::err);

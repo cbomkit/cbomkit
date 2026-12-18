@@ -36,6 +36,7 @@ import org.pqca.detect.keys.KeyMaterialDetector;
 import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.FileContent;
 import org.pqca.files.FileTree;
+import org.pqca.files.ScanCoverage;
 import org.pqca.output.CbomWriter;
 import org.pqca.scan.ScanRequest.Confidence;
 
@@ -83,6 +84,12 @@ public final class FileAnalyzer {
             @Nullable Path ccadb,
             @Nonnull TrustStoreLocations trustStores)
             throws IOException {
+        return analyze(tree, phase, specVersion, confidence, ccadb, trustStores, null);
+    }
+
+    public static Bom analyze(FileTree tree, @Nullable LifecycleChoice.Phase phase,
+            Version specVersion, Confidence confidence, @Nullable Path ccadb,
+            TrustStoreLocations trustStores, @Nullable ScanCoverage coverage) throws IOException {
         // Keys claim their blocks first, so credentials and settings never repeat them.
         List<Detector> detectors =
                 List.of(
@@ -99,7 +106,16 @@ public final class FileAnalyzer {
         var certificates = new CertificateInventory();
         tree.forEach(
                 file -> {
-                    Optional<FileContent> content = FileContent.read(file);
+                    Optional<FileContent> content;
+                    try {
+                        content = FileContent.read(file, coverage);
+                    } catch (IOException unreadable) {
+                        if (coverage == null) {
+                            throw unreadable;
+                        }
+                        coverage.skip(file.path(), "unreadable");
+                        return;
+                    }
                     if (content.isPresent()) {
                         trustStores.readConfiguration(content.get());
                         Findings findings = new Findings(certificates::add);
@@ -107,6 +123,9 @@ public final class FileAnalyzer {
                             detector.detect(content.get(), findings);
                         }
                         output.add(findings.nodes());
+                        if (coverage != null) {
+                            coverage.examined();
+                        }
                     }
                 });
         // Avoid loading the index for a scan without certificates. Always check an explicit file.
@@ -124,6 +143,9 @@ public final class FileAnalyzer {
             // CBOMOptions requires a phase and defaults to build. A directory alone doesn't
             // tell us its phase, so omit the default unless the caller supplied --phase.
             bom.getMetadata().setLifecycles(null);
+        }
+        if (coverage != null) {
+            coverage.finish();
         }
         return bom;
     }

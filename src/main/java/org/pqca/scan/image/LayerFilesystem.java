@@ -25,6 +25,8 @@ import com.github.luben.zstd.ZstdInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.pqca.files.FileTree;
+import org.pqca.files.IgnorePatterns;
+import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
 
 import java.io.IOException;
@@ -224,6 +226,23 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         while (entries.hasNext() && entries.next().startsWith(prefix)) {
             entries.remove();
         }
+    }
+
+    FileTree selected(IgnorePatterns ignore, ScanCoverage coverage) {
+        return visitor -> {
+            for (Entry entry : visible.values()) {
+                if (entry.kind == Kind.DIRECTORY) {
+                    continue;
+                }
+                if (IgnorePatterns.FILE_NAME.equals(entry.name) || ignore.ignoresFile(entry.name)) {
+                    coverage.ignored();
+                } else if (entry.body == null) {
+                    coverage.skip(entry.name, "link or special file");
+                } else {
+                    visitor.visit(new ScanFile(entry.name, entry.body));
+                }
+            }
+        };
     }
 
     /** Visits the regular files that survive every layer, by their path in the image. */

@@ -80,6 +80,7 @@ Use a registry tag, digest, or local OCI image layout. Include the registry and 
 | --- | --- | --- |
 | `-o`, `--output FILE` | All | **Required.** Write the JSON report to `FILE`. |
 | `--spec-version VERSION` | All | CycloneDX `1.7` (default) or `1.6`. |
+| `--show-skipped` | `dir`, `image` | Print skipped paths and reasons on stderr. |
 | `--ignore PATTERN` | All | Exclude matching paths. Repeat for additional patterns. |
 | `--language LANGUAGE` | `code` | Select a bundled language: `java`, `python`, `csharp`, `go`, or `cpp` (C and C++). Repeat to combine languages. |
 | `--confidence LEVEL` | `dir`, `image` | Minimum credential confidence: `low`, `medium` (default), or `high`. |
@@ -156,7 +157,7 @@ Evaluation runs locally, reads the report without changing it and needs no acces
 | Code | Meaning |
 | --- | --- |
 | `0` | Scan succeeded, evaluation found no violations, or the CLI displayed help. |
-| `1` | Scan, evaluation or I/O failed, including an invalid CBOM or policy. |
+| `1` | Scan, evaluation or I/O failed, including an invalid CBOM or policy, or a directory or image scan that examined no files. |
 | `2` | Invalid arguments or ignore patterns. |
 | `3` | Evaluation completed with at least one policy violation. |
 
