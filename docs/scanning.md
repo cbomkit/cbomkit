@@ -55,6 +55,29 @@ Unknown properties are omitted. A missing remote, detached `HEAD`, or non-Git di
 
 `scan dir` and `scan image` run the same detectors. Both report paths relative to the scanned root and skip symbolic links, special devices, and files over 4 MiB. Text findings include the opening line when known. Binary files have no line numbers.
 
+### Scan coverage and CI
+
+Starting with this change, directory and image scans that examine no eligible
+files exit **1** and preserve any existing report. In 3.0.0-beta.1 they could
+exit 0 and replace the report. A readable, nonempty file that yields no findings
+still counts as examined. In CI, check the exit code before consuming the report.
+
+The scanner summarizes coverage on stderr. For example, a partial scan can print
+`Scan coverage: examined=3, ignored=1, skipped=1 {over 4 MiB=1}`.
+
+- **Examined** counts files processed by the detectors, regardless of findings.
+- **Ignored** counts entries excluded by patterns, the root `.cbomkitignore`
+  and the directory scan's own output. Pruned directories are counted separately
+  because their contents are never listed. For images, only the final filesystem
+  counts. The scanner does not apply patterns from an image's ignore file.
+- **Skipped** counts zero-byte files, files over 4 MiB, symbolic links, special
+  files and individual files that could not be read. Add `--show-skipped` to
+  print each skipped path and reason without file contents.
+
+A partial scan can exit **0** if at least one file was examined. Directory
+traversal failures, invalid image layers and other fatal errors still exit **1**.
+These changes do not affect `scan code`.
+
 ### Image selection and authentication
 
 The image scanner uses [ORAS Java](https://github.com/oras-project/oras-java) to resolve a registry tag, digest, or local OCI layout. For a layout with several named images, use `./layout:tag` or `./layout@sha256:…`. For a platform index, the scanner selects its sole entry or the unique Linux entry for the host CPU.

@@ -25,10 +25,16 @@ import org.cyclonedx.model.LifecycleChoice;
 import org.cyclonedx.model.Service;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.FileTree;
+import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
 import org.pqca.fixture.Pkcs7Bundles;
+import org.pqca.scan.ScanRequest.Confidence;
 
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -82,5 +88,28 @@ class FileAnalyzerTest {
             assertEquals(2, merged.getEvidence().getOccurrences().size());
             assertNull(merged.getCryptoProperties().getCertificateProperties().getCertificateFormat());
         }
+    }
+
+    @Test
+    void fileReadFailuresAreRecoverableButTraversalFailuresAreFatal(@TempDir Path root) throws Exception {
+        Path plain = Files.writeString(root.resolve("plain"), "hello");
+        var err = new StringWriter();
+        var options = new ScanCoverage.Options(new PrintWriter(err, true), true);
+        var stores = new TrustStoreLocations(List.of(), root);
+        FileTree partial = visitor -> {
+            visitor.visit(new ScanFile("deleted", root.resolve("deleted")));
+            visitor.visit(new ScanFile("plain", plain));
+        };
+        FileAnalyzer.analyze(partial, null, Version.VERSION_17, Confidence.DEFAULT,
+                null, stores, options.start());
+        assertTrue(err.toString().contains("deleted (unreadable)"));
+        assertTrue(err.toString().contains("examined=1, ignored=0, skipped=1"));
+        FileTree fatal = visitor -> {
+            visitor.visit(new ScanFile("plain", plain));
+            throw new IOException("traversal failed");
+        };
+        var failure = assertThrows(IOException.class, () -> FileAnalyzer.analyze(
+                fatal, null, Version.VERSION_17, Confidence.DEFAULT, null, stores, options.start()));
+        assertEquals("traversal failed", failure.getMessage());
     }
 }

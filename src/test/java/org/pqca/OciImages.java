@@ -41,12 +41,19 @@ final class OciImages {
 
     @SafeVarargs
     static OCILayout write(Path path, Map<String, byte[]>... filesByLayer) throws Exception {
+        var archives = new ArrayList<byte[]>();
+        for (var files : filesByLayer) {
+            archives.add(tar(files));
+        }
+        return writeLayers(path, archives);
+    }
+
+    static OCILayout writeLayers(Path path, List<byte[]> archives) throws Exception {
         OCILayout layout = OCILayout.Builder.builder().defaults(path).build();
         LayoutRef ref = LayoutRef.of(layout).withTag("v1");
         var layers = new ArrayList<Layer>();
         var diffIds = new ArrayList<String>();
-        for (var files : filesByLayer) {
-            byte[] bytes = tar(files);
+        for (byte[] bytes : archives) {
             diffIds.add(hash(bytes));
             String mediaType = "application/vnd.oci.image.layer.v1.tar";
             if (!layers.isEmpty()) {
@@ -68,11 +75,11 @@ final class OciImages {
         return layout;
     }
 
-    private static String hash(byte[] bytes) throws Exception {
+    static String hash(byte[] bytes) throws Exception {
         return "sha256:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    private static byte[] tar(Map<String, byte[]> files) throws Exception {
+    static byte[] tar(Map<String, byte[]> files) throws Exception {
         var bytes = new ByteArrayOutputStream();
         try (var tar = new TarArchiveOutputStream(bytes)) {
             for (var file : files.entrySet()) {

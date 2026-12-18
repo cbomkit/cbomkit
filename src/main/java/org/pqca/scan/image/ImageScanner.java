@@ -194,13 +194,14 @@ public final class ImageScanner implements ScannerPlugin {
             // directory scan. An image is built software, which CycloneDX calls the post-build
             // phase.
             System.err.println("Scanning files in the final image filesystem...");
+            var coverage = request.coverage().start();
             return FileAnalyzer.analyze(
-                    request.ignore().appliedTo(filesystem),
+                    filesystem.selected(request.ignore(), coverage),
                     LifecycleChoice.Phase.POST_BUILD,
                     request.specVersion(),
                     request.confidence(),
                     request.ccadb(),
-                    new TrustStoreLocations(request.trustStores(), null));
+                    new TrustStoreLocations(request.trustStores(), null), coverage);
         }
     }
 }

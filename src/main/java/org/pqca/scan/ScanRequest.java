@@ -23,6 +23,7 @@ import jakarta.annotation.Nullable;
 import org.cyclonedx.Version;
 import org.cyclonedx.model.LifecycleChoice;
 import org.pqca.files.IgnorePatterns;
+import org.pqca.files.ScanCoverage;
 import org.pqca.scan.code.Language;
 
 import java.io.IOException;
@@ -42,6 +43,7 @@ import java.util.Set;
  * @param confidence the lowest confidence of the credentials to report, from {@code --confidence}
  * @param languages source languages selected with {@code --language}; defaults to all bundled languages
  * @param ccadb a local CCADB snapshot supplied with {@code --ccadb}, or {@code null} for the bundled one
+ * @param coverage output settings for file scan diagnostics
  * @param trustStores additional slash-separated trust locations relative to the scanned root
  */
 public record ScanRequest(
@@ -53,7 +55,8 @@ public record ScanRequest(
         @Nonnull Confidence confidence,
         @Nonnull Set<Language> languages,
         @Nullable Path ccadb,
-        @Nonnull List<String> trustStores) {
+        @Nonnull List<String> trustStores,
+        @Nonnull ScanCoverage.Options coverage) {
     @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
 
     /** How likely a credential found in a file is to be real, as Betterleaks rates it. */
@@ -66,7 +69,15 @@ public record ScanRequest(
         @Nonnull public static final Confidence DEFAULT = MEDIUM;
     }
 
+    public ScanRequest(String target, Path output, IgnorePatterns ignore, Version specVersion,
+            @Nullable LifecycleChoice.Phase phase, Confidence confidence, Set<Language> languages,
+            @Nullable Path ccadb, List<String> trustStores) {
+        this(target, output, ignore, specVersion, phase, confidence, languages, ccadb, trustStores,
+                new ScanCoverage.Options(new java.io.PrintWriter(System.err, true), false));
+    }
+
     public ScanRequest {
+        Objects.requireNonNull(coverage, "coverage");
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(ignore, "ignore");
         Objects.requireNonNull(specVersion, "specVersion");
