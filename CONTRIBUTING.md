@@ -3,7 +3,17 @@
 
 # Contributing to CBOMkit CLI
 
-Target `3.x` for CLI pull requests. For the web app or API, see [CBOMkit 2.x](https://github.com/cbomkit/cbomkit/tree/2.x). Report bugs and request features in [GitHub Issues](https://github.com/cbomkit/cbomkit/issues). See the [code of conduct](CODE_OF_CONDUCT.md) and [security reporting instructions](SECURITY.md).
+Target `3.x` for CLI pull requests. For the web app or API, see [CBOMkit 2.x](https://github.com/cbomkit/cbomkit/tree/2.x). See the [code of conduct](CODE_OF_CONDUCT.md) and [security reporting instructions](SECURITY.md).
+
+## Reporting and triaging CLI issues
+
+[Open an issue](https://github.com/cbomkit/cbomkit/issues/new/choose) to report a bug, request detection of a new format, propose an evaluation policy or suggest another feature. Use synthetic examples and remove secrets from commands, logs and reports. For a new library or API in source code, [request detection in Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography/issues/new?template=02-detection.yml).
+
+The forms apply `3.x` and either `bug` or `enhancement`. When the issue opens, the [labeling workflow](.github/workflows/label-issues.yml) adds labels from the dropdowns. Maintainers can adjust them later and label blank issues manually.
+
+- Choose one primary area: `area:scan` for targets and file selection, `area:detection` for recognizing assets, `area:cbom` for CycloneDX output, `area:eval` for policies and findings, `area:cli` for commands and installation, or `area:ci` for builds and release automation.
+- Add any relevant assets: `asset:certificates`, `asset:keys`, `asset:credentials`, `asset:config`, `asset:signatures` or `asset:protocols`. For example, reading a new certificate format and checking certificate expiry both use `asset:certificates`. The first belongs to `area:detection` and the second to `area:eval`.
+- Use `maintenance` for internal upkeep, `documentation` for docs and `question` for open questions. Track status, priority and size in GitHub Projects.
 
 ## Build from source
 
@@ -173,6 +183,6 @@ Override these methods to expose scanner-specific options:
 
 ## Tracking upstream changes
 
-The `upstream` issue label marks work that depends on an upstream change. The `blocked` label marks work that cannot start yet. To find temporary workarounds and their issue references, run `git grep -n 'TODO(sonar-cryptography)' -- src`.
+Use `upstream` for work that depends on a change in another project. If that change blocks progress, add the upstream issue as a **Blocked by** dependency in GitHub. To find temporary workarounds and their issue references, run `git grep -n 'TODO(sonar-cryptography)' -- src`.
 
 The `sonar-cryptography.version` property in [pom.xml](pom.xml) pins `com.ibm:sonar-cryptography-lib` for local and CI builds.

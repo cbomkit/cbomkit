@@ -1,0 +1,45 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+name: Policy request
+description: Suggest a new policy or compliance check for cbomkit eval.
+labels: [enhancement, "3.x", "area:eval"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See the [policy guide](https://github.com/cbomkit/cbomkit/blob/3.x/docs/evaluation.md) for examples.
+        If an existing policy gives an incorrect result, use the bug report.
+        Use synthetic data and remove secrets and private project details.
+  - type: dropdown
+    id: assets
+    attributes:
+      label: Cryptographic assets
+      description: Select any that apply. Leave blank for a general policy.
+      multiple: true
+      options:
+        - Certificates and trust stores
+        - Keys and key stores
+        - Credentials and secrets
+        - Configuration files and settings
+        - Digital signatures
+        - TLS and other protocols
+  - type: textarea
+    id: objective
+    attributes:
+      label: Policy objective
+      description: What should the policy check? Describe any thresholds, effective dates or exceptions.
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Examples and expected decisions
+      description: Give one example that should pass and one that should trigger a finding. Include the expected severity.
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: Compliance reference
+      description: Link to the relevant standard or guidance and identify the version and section, if applicable.

@@ -1,0 +1,48 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+name: Detection request
+description: Request support for a new file format or kind of cryptographic material.
+labels: [enhancement, "3.x", "area:detection"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [scanner reference](https://github.com/cbomkit/cbomkit/blob/3.x/docs/scanning.md) first.
+        For incorrect results from a supported format, use the bug report.
+        For a new library or API in source code, [request detection in Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography/issues/new?template=02-detection.yml).
+  - type: dropdown
+    id: assets
+    attributes:
+      label: Cryptographic assets
+      description: Select any that apply. If the asset is missing, describe it below.
+      multiple: true
+      options:
+        - Certificates and trust stores
+        - Keys and key stores
+        - Credentials and secrets
+        - Configuration files and settings
+        - Digital signatures
+        - TLS and other protocols
+  - type: input
+    id: format
+    attributes:
+      label: Format and scan target
+      description: What should CBOMkit recognize and where would it appear?
+      placeholder: "Example: a JSON Web Key Set in a container image"
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Synthetic example
+      description: Share a minimal example or steps to generate one. Remove secrets and private data. A link to the format specification also helps.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected findings
+      description: What should the CBOM record? Describe the assets, properties and relationships you need.
+    validations:
+      required: true

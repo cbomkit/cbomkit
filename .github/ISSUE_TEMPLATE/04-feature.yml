@@ -1,0 +1,59 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+name: Feature request
+description: Suggest a new scan target, integration or other improvement to the CLI.
+labels: [enhancement, "3.x"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a new file format or compliance check, use the detection or policy request form.
+        Use synthetic examples and remove secrets and private project details.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Choose the closest match. Select “Not sure” if you need help narrowing it down.
+      options:
+        - Scan targets and file selection
+        - Detection of cryptographic material
+        - CBOM output and CycloneDX
+        - Policy evaluation and compliance
+        - CLI commands and installation
+        - Builds and CI
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: assets
+    attributes:
+      label: Cryptographic assets
+      description: Select any that apply. Leave blank for a general feature.
+      multiple: true
+      options:
+        - Certificates and trust stores
+        - Keys and key stores
+        - Credentials and secrets
+        - Configuration files and settings
+        - Digital signatures
+        - TLS and other protocols
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use case
+      description: What are you trying to do and what prevents you from doing it today?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired behavior
+      description: Give an example of how you would use this feature and what result you would expect.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Include any workarounds, constraints or links to related work.

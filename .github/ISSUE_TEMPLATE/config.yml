@@ -1,0 +1,11 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/cbomkit/cbomkit/security/advisories/new
+    about: Use a private advisory for suspected vulnerabilities in CBOMkit.
+  - name: Request source code detection in Sonar Cryptography
+    url: https://github.com/cbomkit/sonar-cryptography/issues/new?template=02-detection.yml
+    about: Request coverage for a cryptographic library or API in a supported source language.
