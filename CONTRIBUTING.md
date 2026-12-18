@@ -8,10 +8,20 @@ This page describes how you can join the community in this goal.
 If you are new to the community? We recommend you do the following before diving into the code:
 
 * Read the [Code of Conduct](https://github.com/cbomkit/cbomkit/blob/main/CODE_OF_CONDUCT.md)
-* Familiarize yourself with the community (via [GitHub](https://github.com/cbomkit/cbomkit/discussions) etc.)
+* Browse [open issues](https://github.com/cbomkit/cbomkit/issues) to see what the community is working on.
+
+## Reporting and triaging CLI issues
+
+[Open an issue](https://github.com/cbomkit/cbomkit/issues/new/choose) to report a bug, request detection of a new format, propose an evaluation policy or suggest another feature. Use synthetic examples and remove secrets from commands, logs and reports. [Report suspected vulnerabilities privately](https://github.com/cbomkit/cbomkit/security/advisories/new). For a new library or API in source code, [request detection in Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography/issues/new?template=02-detection.yml).
+
+The forms apply `3.x` and either `bug` or `enhancement`. When the issue opens, the [labeling workflow](.github/workflows/label-issues.yml) adds labels from the dropdowns. Maintainers can adjust them later and label blank issues manually.
+
+- Choose one primary area: `area:scan` for targets and file selection, `area:detection` for recognizing assets, `area:cbom` for CycloneDX output, `area:eval` for policies and findings, `area:cli` for commands and installation, or `area:ci` for builds and release automation.
+- Add any relevant assets: `asset:certificates`, `asset:keys`, `asset:credentials`, `asset:config`, `asset:signatures` or `asset:protocols`. For example, reading a new certificate format and checking certificate expiry both use `asset:certificates`. The first belongs to `area:detection` and the second to `area:eval`.
+- Use `maintenance` for internal upkeep, `documentation` for docs and `question` for open questions. Mark work that depends on another project with `upstream`. Track status, priority and size in GitHub Projects.
 
 ## Choose an issue to work on
-The Sonar Cryptography Plugin uses the following labels to help non-maintainers find issues best suited to their interest and experience level:
+CBOMkit uses the following labels to help contributors find issues that match their experience:
 
 * [good first issue](https://github.com/cbomkit/cbomkit/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) - these issues are typically the simplest available to work on, ideal for newcomers. They should already be fully scoped, with a clear approach outlined in the descriptions.
 * [help wanted](https://github.com/cbomkit/cbomkit/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22) - these issues are generally more complex than good first issues. They typically cover work that core maintainers don't currently have capacity to implement and may require more investigation/discussion. These are a great option for experienced contributors looking for something a bit more challenging.
