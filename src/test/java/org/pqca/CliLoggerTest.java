@@ -18,16 +18,15 @@
 package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.pqca.CliLogger.LOG;
 
 import org.junit.jupiter.api.Test;
 
-import picocli.CommandLine;
-
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.List;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -39,32 +38,47 @@ class CliLoggerTest {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var first = executor.submit(() -> execute("first", ready));
             var second = executor.submit(() -> execute("second", ready));
-            assertEquals(List.of("first", "cbomkit: warning: first"), first.get());
-            assertEquals(List.of("second", "cbomkit: warning: second"), second.get());
+            assertEquals(List.of("[INFO] first", "[WARN] first"), first.get());
+            assertEquals(List.of("[INFO] second", "[WARN] second"), second.get());
         }
     }
 
-    private static List<String> execute(String name, CyclicBarrier ready) {
+    private static List<String> execute(String name, CyclicBarrier ready) throws Exception {
         var err = new StringWriter();
-        var cli = Main.commandLine();
-        var probe = new CommandLine(new Probe(name, ready));
-        cli.addSubcommand("probe", probe);
-        probe.setErr(new PrintWriter(err));
-        assertEquals(0, cli.execute("probe"), err::toString);
-        LOG.info("outside the command");
+        LOG.withWriter(new PrintWriter(err), () -> {
+            ready.await(10, TimeUnit.SECONDS);
+            LOG.info("{}", name);
+            LOG.warn("{}", name);
+            return null;
+        });
         return err.toString().lines().toList();
     }
 
-    @CommandLine.Command
-    private record Probe(String name, CyclicBarrier ready) implements Callable<Integer> {
-        @Override
-        public Integer call() throws Exception {
-            ready.await(10, TimeUnit.SECONDS);
-            LOG.info("{}", name);
-            // A nested execution failure must restore the outer command's writer.
-            CommandResult.run(1, "eval", "missing.json", "--policy", "missing.yaml");
-            LOG.warn("{}", name);
-            return 0;
-        }
+    @Test
+    void nestedFailureRestoresTheEnclosingWriter() throws Exception {
+        var outer = new StringWriter();
+        var inner = new StringWriter();
+        LOG.withWriter(new PrintWriter(outer), () -> {
+            assertThrows(IOException.class, () -> LOG.withWriter(new PrintWriter(inner), () -> {
+                LOG.info("inner");
+                throw new IOException("scan failed");
+            }));
+            LOG.info("resumed");
+            return null;
+        });
+        assertEquals(List.of("[INFO] inner"), inner.toString().lines().toList());
+        assertEquals(List.of("[INFO] resumed"), outer.toString().lines().toList());
+    }
+
+    @Test
+    void onlyTheCallingThreadLogsDuringTheScan() throws Exception {
+        var err = new StringWriter();
+        LOG.withWriter(new PrintWriter(err), () -> {
+            Thread.startVirtualThread(() -> LOG.info("worker")).join();
+            LOG.info("scan");
+            return null;
+        });
+        LOG.info("after");
+        assertEquals(List.of("[INFO] scan"), err.toString().lines().toList());
     }
 }

@@ -17,8 +17,6 @@
  */
 package org.pqca;
 
-import static org.pqca.CliLogger.LOG;
-
 import jakarta.annotation.Nonnull;
 
 import org.pqca.command.EvalCommand;
@@ -49,7 +47,7 @@ public final class Main {
             cli = commandLine();
         } catch (ServiceConfigurationError | CommandLine.InitializationException error) {
             // Startup failed before a configured picocli error writer was available.
-            System.err.println("cbomkit: " + error.getMessage());
+            System.err.println(CliLogger.errorMessage(error));
             System.exit(CommandLine.ExitCode.SOFTWARE);
             return;
         }
@@ -62,18 +60,10 @@ public final class Main {
         cli.addSubcommand(ScanCommand.create());
         cli.addSubcommand(new EvalCommand());
 
-        // Resolve the selected command's writer after callers have had a chance to setErr().
-        var runLast = cli.getExecutionStrategy();
-        cli.setExecutionStrategy(
-                parsed -> {
-                    var command = parsed.asCommandLineList().getLast();
-                    return LOG.withWriter(command.getErr(), () -> runLast.execute(parsed));
-                });
-
         // Keep failures concise. Picocli handles invalid arguments and usage help.
         return cli.setExecutionExceptionHandler(
                 (error, command, parsed) -> {
-                    command.getErr().println("cbomkit: " + error.getMessage());
+                    command.getErr().println(CliLogger.errorMessage(error));
                     return CommandLine.ExitCode.SOFTWARE;
                 });
     }

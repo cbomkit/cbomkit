@@ -79,6 +79,7 @@ class EvalCommandTest {
                         """);
         var invalid = run(1, "eval", bad.toString(), "--policy", MD5.toString());
         assertTrue(invalid.out().isEmpty());
+        assertTrue(invalid.err().startsWith("[ERROR] "), invalid::err);
         assertTrue(invalid.err().contains("invalid.json") && invalid.err().contains("name"), invalid::err);
 
         var policy =

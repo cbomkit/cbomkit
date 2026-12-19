@@ -19,14 +19,15 @@ package org.pqca;
 
 import jakarta.annotation.Nonnull;
 
+import org.slf4j.event.Level;
 import org.slf4j.helpers.MessageFormatter;
 
 import java.io.PrintWriter;
-import java.util.function.IntSupplier;
+import java.util.concurrent.Callable;
 
 /**
- * User-facing diagnostics for the command executing on this thread. The logger can be shared
- * across commands: it looks up the current writer on each call and is silent outside the CLI.
+ * User-facing progress and warnings for the current scan. Calls are silent on threads
+ * without a bound writer, including worker threads started during a scan.
  */
 public final class CliLogger {
     @Nonnull public static final CliLogger LOG = new CliLogger();
@@ -36,22 +37,38 @@ public final class CliLogger {
     private CliLogger() {}
 
     public void info(@Nonnull String message, Object... args) {
-        PrintWriter writer = writers.get();
-        if (writer != null) {
-            writer.println(MessageFormatter.basicArrayFormat(message, args));
-        }
+        log(Level.INFO, message, args);
     }
 
     public void warn(@Nonnull String message, Object... args) {
-        info("cbomkit: warning: " + message, args);
+        log(Level.WARN, message, args);
     }
 
-    /** Restore an enclosing invocation even when the command fails. Picocli owns the writer. */
-    int withWriter(@Nonnull PrintWriter writer, @Nonnull IntSupplier command) {
+    private void log(@Nonnull Level level, @Nonnull String message, Object[] args) {
+        PrintWriter writer = writers.get();
+        if (writer != null) {
+            writer.println(format(level, message, args));
+        }
+    }
+
+    /** Startup and command failures are reported outside the scan's writer binding. */
+    @Nonnull
+    static String errorMessage(@Nonnull Throwable error) {
+        return format(Level.ERROR, "{}", error.getMessage());
+    }
+
+    @Nonnull
+    private static String format(@Nonnull Level level, @Nonnull String message, Object... args) {
+        return "[" + level + "] " + MessageFormatter.basicArrayFormat(message, args);
+    }
+
+    /** Use the caller's writer on this thread and restore the previous writer even on failure. */
+    public <T> T withWriter(@Nonnull PrintWriter writer, @Nonnull Callable<T> command)
+            throws Exception {
         PrintWriter previous = writers.get();
         writers.set(writer);
         try {
-            return command.getAsInt();
+            return command.call();
         } finally {
             if (previous == null) {
                 writers.remove();

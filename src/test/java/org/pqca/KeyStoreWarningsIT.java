@@ -75,8 +75,8 @@ class KeyStoreWarningsIT {
         assertEquals(List.of("CN=visible"), report.findValuesAsText("subjectName"));
         assertFalse(report.toString().contains("unreadable"));
         assertFalse(report.toString().contains("credential@"));
-        assertTrue(diagnostics.contains("mixed.p12: skipped encrypted PKCS#12"), diagnostics);
-        assertTrue(diagnostics.contains("secret.yaml:3: skipped encrypted PKCS#12"), diagnostics);
+        assertTrue(diagnostics.contains("[WARN] mixed.p12: skipped encrypted PKCS#12"), diagnostics);
+        assertTrue(diagnostics.contains("[WARN] secret.yaml:3: skipped encrypted PKCS#12"), diagnostics);
         assertFalse(diagnostics.contains(encoded));
     }
 }

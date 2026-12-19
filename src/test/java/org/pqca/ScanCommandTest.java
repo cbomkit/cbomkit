@@ -28,8 +28,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.pqca.command.ScanCommand;
 import org.pqca.fixture.Pkcs7Bundles;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
@@ -63,6 +67,20 @@ class ScanCommandTest {
     }
 
     @Test
+    void parentHelpPreservesTheScannerErrorWriter() {
+        var cli = Main.commandLine().setOut(new PrintWriter(Writer.nullWriter()));
+        var dir = cli.getSubcommands().get("scan").getSubcommands().get("dir");
+        var err = new StringWriter();
+        dir.setErr(new PrintWriter(err));
+
+        assertEquals(0, cli.execute("--help"));
+        assertEquals(0, cli.execute("scan", "--help"));
+        Path output = temp.resolve("report.json");
+        assertEquals(0, cli.execute("scan", "dir", temp.toString(), "-o", output.toString()));
+        assertEquals(List.of("[INFO] Wrote CBOM to " + output), err.toString().lines().toList());
+    }
+
+    @Test
     void progressWarningsAndCompletionUseTheCommandErrorWriter() throws Exception {
         Path root = Files.createDirectory(temp.resolve("files"));
         Path file = root.resolve("store.p12");
@@ -77,19 +95,24 @@ class ScanCommandTest {
         OciImages.write(image, Map.of("store.p12", Files.readAllBytes(file)));
 
         Path output = temp.resolve("report.json");
-        String warning = "cbomkit: warning: store.p12: skipped encrypted PKCS#12 contents. "
+        String warning = "[WARN] store.p12: skipped encrypted PKCS#12 contents. "
                 + "Some certificates may be missing.";
-        String completion = "Wrote CBOM to " + output;
+        String completion = "[INFO] Wrote CBOM to " + output;
         var directory = run(0, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(directory.out().isEmpty());
         assertEquals(List.of(warning, completion), directory.err().lines().toList());
+
+        var err = new StringWriter();
+        var standalone = ScanCommand.create().setErr(new PrintWriter(err));
+        assertEquals(0, standalone.execute("dir", root.toString(), "-o", output.toString()));
+        assertEquals(List.of(warning, completion), err.toString().lines().toList());
 
         var result = run(0, "scan", "image", image.toString(), "-o", output.toString());
         assertTrue(result.out().isEmpty());
         assertEquals(
                 List.of(
-                        "Reading 1 image layer...",
-                        "Scanning files in the final image filesystem...",
+                        "[INFO] Reading 1 image layer...",
+                        "[INFO] Scanning files in the final image filesystem...",
                         warning,
                         completion),
                 result.err().lines().toList());
@@ -224,7 +247,7 @@ class ScanCommandTest {
         assertTrue(result.err().contains("in .cbomkitignore"), result::err);
         var failure = run(1, "scan", "dir", temp.resolve("missing").toString(), "-o", output.toString());
         assertTrue(failure.out().isEmpty());
-        assertTrue(failure.err().startsWith("cbomkit: "), failure::err);
+        assertTrue(failure.err().startsWith("[ERROR] "), failure::err);
         assertFalse(failure.err().contains("Wrote CBOM"), failure::err);
         assertEquals(before, Files.readString(output));
     }

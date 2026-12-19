@@ -145,6 +145,10 @@ public final class ScanCommand {
 
         @Override
         public Integer call() throws Exception {
+            return LOG.withWriter(spec.commandLine().getErr(), this::scan);
+        }
+
+        private int scan() throws Exception {
             try {
                 ScanRequest request =
                         new ScanRequest(

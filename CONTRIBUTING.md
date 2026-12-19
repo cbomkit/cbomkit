@@ -157,6 +157,12 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | `detect.mapping` | Shared algorithm identifier mapping |
 | `output` | Publication of the JSON report in the selected CycloneDX version |
 
+### Scan messages
+
+In scanners and detectors, import `org.pqca.CliLogger.LOG` statically. Use `LOG.info("Reading {} layers...", count)` for progress and `LOG.warn(...)` when a scan can continue but results may be incomplete. Keep credentials and scanned content out of messages. Throw on failure so the CLI reports the error once.
+
+The CLI adds `[INFO]`, `[WARN]` or `[ERROR]` to each message. Leave these prefixes out of the message text. The scan command sends progress and warnings to its picocli error writer. `LOG` is silent outside the scan and on worker threads. Commands use picocli’s output writer for results such as evaluation JSON. SLF4J handles dependency logs.
+
 ## Maintaining evaluation policies
 
 `PolicyLoader` uses CEL-Java’s YAML parser and policy compiler. The compiler composes variables, conditions and outputs into one program. `PolicyEvaluator` runs it for each component. `Finding` validates the returned decision and attaches evidence. `Evaluation` derives the overall pass or fail from those findings.
