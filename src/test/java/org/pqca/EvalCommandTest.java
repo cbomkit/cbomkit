@@ -79,6 +79,7 @@ class EvalCommandTest {
                         """);
         var invalid = run(1, "eval", bad.toString(), "--policy", MD5.toString());
         assertTrue(invalid.out().isEmpty());
+        assertTrue(invalid.err().startsWith("[ERROR] "), invalid::err);
         assertTrue(invalid.err().contains("invalid.json") && invalid.err().contains("name"), invalid::err);
 
         var policy =
@@ -103,6 +104,7 @@ class EvalCommandTest {
         byte[] before = Files.readAllBytes(report);
         var result = run(exit, "eval", report.toString(), "--policy", policy.toString());
         assertArrayEquals(before, Files.readAllBytes(report));
+        assertTrue(result.err().isEmpty(), result::err);
         return JSON.readTree(result.out());
     }
 }

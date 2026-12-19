@@ -17,6 +17,8 @@
  */
 package org.pqca.scan.image;
 
+import static org.pqca.CliLogger.LOG;
+
 import jakarta.annotation.Nonnull;
 
 import land.oras.ContainerRef;
@@ -96,17 +98,16 @@ public final class ImageScanner implements ScannerPlugin {
         if (remote.insecure()) {
             anonymous.insecure().withTransportLocked(true);
         }
-        System.err.println("Resolving image manifest...");
+        LOG.info("Resolving image manifest...");
         try {
             return scanRegistry(anonymous.build(), remote.ref(), request);
         } catch (OrasException error) {
             if (remote.insecure() || !RETRY_WITH_CREDENTIALS.contains(error.getStatusCode())) {
                 throw error;
             }
-            System.err.println(
-                    "Registry returned HTTP "
-                            + error.getStatusCode()
-                            + ". Retrying with configured credentials...");
+            LOG.info(
+                    "Registry returned HTTP {}. Retrying with configured credentials...",
+                    error.getStatusCode());
             return scanRegistry(Registry.builder().defaults().build(), remote.ref(), request);
         }
     }
@@ -174,7 +175,8 @@ public final class ImageScanner implements ScannerPlugin {
         // Spool regular file bodies under generated names. Archive paths only exist in the logical
         // overlay.
         try (LayerFilesystem filesystem = new LayerFilesystem()) {
-            System.err.println("Reading " + manifest.getLayers().size() + " image layers...");
+            int layers = manifest.getLayers().size();
+            LOG.info("Reading {} image layer{}...", layers, layers == 1 ? "" : "s");
             for (Layer layer : manifest.getLayers()) {
                 // ORAS verifies the complete compressed blob before tar readers skip padding or
                 // members.
@@ -193,7 +195,7 @@ public final class ImageScanner implements ScannerPlugin {
             // Hand only the surviving paths that no pattern ignores to the same detectors as a
             // directory scan. An image is built software, which CycloneDX calls the post-build
             // phase.
-            System.err.println("Scanning files in the final image filesystem...");
+            LOG.info("Scanning files in the final image filesystem...");
             return FileAnalyzer.analyze(
                     request.ignore().appliedTo(filesystem),
                     LifecycleChoice.Phase.POST_BUILD,

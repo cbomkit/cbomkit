@@ -17,6 +17,8 @@
  */
 package org.pqca.command;
 
+import static org.pqca.CliLogger.LOG;
+
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
@@ -143,6 +145,10 @@ public final class ScanCommand {
 
         @Override
         public Integer call() throws Exception {
+            return LOG.withWriter(spec.commandLine().getErr(), this::scan);
+        }
+
+        private int scan() throws Exception {
             try {
                 ScanRequest request =
                         new ScanRequest(
@@ -156,7 +162,7 @@ public final class ScanCommand {
                                 certificates.ccadb,
                                 certificates.trustStores);
                 CbomWriter.write(plugin.scan(request), request.output(), specVersion);
-                spec.commandLine().getErr().println("Wrote CBOM to " + request.output());
+                LOG.info("Wrote CBOM to {}", request.output());
                 return CommandLine.ExitCode.OK;
             } catch (IgnorePatterns.InvalidPatternException invalid) {
                 throw new ParameterException(spec.commandLine(), invalid.getMessage());

@@ -17,6 +17,8 @@
  */
 package org.pqca.detect.keys;
 
+import static org.pqca.CliLogger.LOG;
+
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
@@ -28,8 +30,6 @@ import com.ibm.mapper.utils.DetectionLocation;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.detect.Findings;
 import org.pqca.detect.keys.Pkcs12Contents.CertificateBag;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -51,7 +51,6 @@ import java.util.Set;
  * its certificate chain. Each finding keeps the alias and entry type as evidence.
  */
 final class KeyStores {
-    @Nonnull private static final Logger LOG = LoggerFactory.getLogger(KeyStores.class);
     @Nonnull private static final Set<String> FORMATS = Set.of("JKS", "JCEKS", "PKCS12");
     @Nonnull private static final List<Provider.Service> STORE_SERVICES = keyStoreServices();
 

@@ -46,7 +46,8 @@ public final class Main {
         try {
             cli = commandLine();
         } catch (ServiceConfigurationError | CommandLine.InitializationException error) {
-            System.err.println("cbomkit: " + error.getMessage());
+            // Startup failed before a configured picocli error writer was available.
+            System.err.println(CliLogger.errorMessage(error));
             System.exit(CommandLine.ExitCode.SOFTWARE);
             return;
         }
@@ -62,7 +63,7 @@ public final class Main {
         // Keep failures concise. Picocli handles invalid arguments and usage help.
         return cli.setExecutionExceptionHandler(
                 (error, command, parsed) -> {
-                    command.getErr().println("cbomkit: " + error.getMessage());
+                    command.getErr().println(CliLogger.errorMessage(error));
                     return CommandLine.ExitCode.SOFTWARE;
                 });
     }

@@ -66,7 +66,7 @@ class KeyStoreWarningsIT {
         String encoded = Base64.getEncoder().encodeToString(bytes.toByteArray());
         Files.writeString(root.resolve("secret.yaml"), "kind: Secret\ndata:\n  store: " + encoded);
 
-        // The packaged SLF4J provider writes to the process's stderr, outside Picocli.
+        // Check the full process output for accidental disclosure, including dependency logs.
         Path output = temp.resolve("report.json");
         var diagnostics = PackagedCli.run(temp, Map.of(), "scan", "dir", root.toString(),
                 "--spec-version", "1.6", "-o", output.toString());
@@ -75,8 +75,8 @@ class KeyStoreWarningsIT {
         assertEquals(List.of("CN=visible"), report.findValuesAsText("subjectName"));
         assertFalse(report.toString().contains("unreadable"));
         assertFalse(report.toString().contains("credential@"));
-        assertTrue(diagnostics.contains("mixed.p12: skipped encrypted PKCS#12"), diagnostics);
-        assertTrue(diagnostics.contains("secret.yaml:3: skipped encrypted PKCS#12"), diagnostics);
+        assertTrue(diagnostics.contains("[WARN] mixed.p12: skipped encrypted PKCS#12"), diagnostics);
+        assertTrue(diagnostics.contains("[WARN] secret.yaml:3: skipped encrypted PKCS#12"), diagnostics);
         assertFalse(diagnostics.contains(encoded));
     }
 }
