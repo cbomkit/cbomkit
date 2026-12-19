@@ -17,6 +17,8 @@
  */
 package org.pqca;
 
+import static org.pqca.CliLogger.LOG;
+
 import jakarta.annotation.Nonnull;
 
 import org.pqca.command.EvalCommand;
@@ -59,6 +61,14 @@ public final class Main {
         CommandLine cli = new CommandLine(new Main());
         cli.addSubcommand(ScanCommand.create());
         cli.addSubcommand(new EvalCommand());
+
+        // Resolve the selected command's writer after callers have had a chance to setErr().
+        var runLast = cli.getExecutionStrategy();
+        cli.setExecutionStrategy(
+                parsed -> {
+                    var command = parsed.asCommandLineList().getLast();
+                    return LOG.withWriter(command.getErr(), () -> runLast.execute(parsed));
+                });
 
         // Keep failures concise. Picocli handles invalid arguments and usage help.
         return cli.setExecutionExceptionHandler(

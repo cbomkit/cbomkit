@@ -17,6 +17,8 @@
  */
 package org.pqca.detect.keys;
 
+import static org.pqca.CliLogger.LOG;
+
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 
@@ -86,7 +88,7 @@ final class KeyStores {
             if (source.lineNumber() != null) {
                 location += ":" + source.lineNumber();
             }
-            findings.warn(location + ": skipped encrypted PKCS#12 contents. Some certificates may be missing.");
+            LOG.warn("{}: skipped encrypted PKCS#12 contents. Some certificates may be missing.", location);
         }
         if (entryCount == 0) {
             for (CertificateBag bag : contents.certificates()) {

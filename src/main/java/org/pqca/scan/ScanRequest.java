@@ -43,7 +43,6 @@ import java.util.Set;
  * @param languages source languages selected with {@code --language}; defaults to all bundled languages
  * @param ccadb a local CCADB snapshot supplied with {@code --ccadb}, or {@code null} for the bundled one
  * @param trustStores additional slash-separated trust locations relative to the scanned root
- * @param feedback receives progress and warnings for this scan
  */
 public record ScanRequest(
         @Nonnull String target,
@@ -54,8 +53,7 @@ public record ScanRequest(
         @Nonnull Confidence confidence,
         @Nonnull Set<Language> languages,
         @Nullable Path ccadb,
-        @Nonnull List<String> trustStores,
-        @Nonnull ScanFeedback feedback) {
+        @Nonnull List<String> trustStores) {
     @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
 
     /** How likely a credential found in a file is to be real, as Betterleaks rates it. */
@@ -73,7 +71,6 @@ public record ScanRequest(
         Objects.requireNonNull(ignore, "ignore");
         Objects.requireNonNull(specVersion, "specVersion");
         Objects.requireNonNull(confidence, "confidence");
-        Objects.requireNonNull(feedback, "feedback");
         trustStores = List.copyOf(trustStores);
         if (!Language.bundled().containsAll(languages)) {
             throw new IllegalArgumentException("Selected language is not bundled with this CLI");
@@ -83,20 +80,6 @@ public record ScanRequest(
                         ? Language.bundled()
                         : Collections.unmodifiableSet(EnumSet.copyOf(languages));
         output = output.toAbsolutePath().normalize();
-    }
-
-    public ScanRequest(
-            @Nonnull String target,
-            @Nonnull Path output,
-            @Nonnull IgnorePatterns ignore,
-            @Nonnull Version specVersion,
-            @Nullable LifecycleChoice.Phase phase,
-            @Nonnull Confidence confidence,
-            @Nonnull Set<Language> languages,
-            @Nullable Path ccadb,
-            @Nonnull List<String> trustStores) {
-        this(target, output, ignore, specVersion, phase, confidence, languages, ccadb, trustStores,
-                ScanFeedback.NONE);
     }
 
     public ScanRequest(

@@ -82,8 +82,7 @@ public final class DirectoryScanner implements ScannerPlugin {
                 request.specVersion(),
                 request.confidence(),
                 request.ccadb(),
-                new TrustStoreLocations(request.trustStores(), root),
-                request.feedback());
+                new TrustStoreLocations(request.trustStores(), root));
     }
 
     @Nonnull

@@ -60,7 +60,7 @@ public interface ScannerPlugin {
 
     /**
      * Return the report for the CLI to publish. Send progress and warnings through
-     * {@link ScanRequest#feedback()} and throw on failure so the CLI reports it once.
+     * {@link org.pqca.CliLogger#LOG} and throw on failure so the CLI reports it once.
      * Keep credentials and scanned content out of messages.
      */
     @Nonnull

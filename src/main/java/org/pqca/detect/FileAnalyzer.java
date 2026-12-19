@@ -37,7 +37,6 @@ import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.FileContent;
 import org.pqca.files.FileTree;
 import org.pqca.output.CbomWriter;
-import org.pqca.scan.ScanFeedback;
 import org.pqca.scan.ScanRequest.Confidence;
 
 import java.io.IOException;
@@ -84,19 +83,6 @@ public final class FileAnalyzer {
             @Nullable Path ccadb,
             @Nonnull TrustStoreLocations trustStores)
             throws IOException {
-        return analyze(tree, phase, specVersion, confidence, ccadb, trustStores, ScanFeedback.NONE);
-    }
-
-    @Nonnull
-    public static Bom analyze(
-            @Nonnull FileTree tree,
-            @Nullable LifecycleChoice.Phase phase,
-            @Nonnull Version specVersion,
-            @Nonnull Confidence confidence,
-            @Nullable Path ccadb,
-            @Nonnull TrustStoreLocations trustStores,
-            @Nonnull ScanFeedback feedback)
-            throws IOException {
         // Keys claim their blocks first, so credentials and settings never repeat them.
         List<Detector> detectors =
                 List.of(
@@ -116,7 +102,7 @@ public final class FileAnalyzer {
                     Optional<FileContent> content = FileContent.read(file);
                     if (content.isPresent()) {
                         trustStores.readConfiguration(content.get());
-                        Findings findings = new Findings(certificates::add, feedback);
+                        Findings findings = new Findings(certificates::add);
                         for (Detector detector : detectors) {
                             detector.detect(content.get(), findings);
                         }
