@@ -66,7 +66,7 @@ If you already installed a custom library under a different version, select it w
 
 ## Release bundles
 
-Keep `main` on a Maven `-SNAPSHOT` version. A maintainer creates the tag and publishes the release in GitHub. Agents can follow the [CBOMkit release skill](.agents/skills/cbomkit-release/SKILL.md) to prepare the branch and release notes.
+Keep `main` on a Maven `-SNAPSHOT` version. A maintainer creates the tag and publishes the release in GitHub.
 
 1. Choose an unused 3.x SemVer without a `v` prefix, for example `3.0.0-beta.4`. Create `release/<version>` from a tested `main` commit. Set the project version in `pom.xml` to `<version>` on that branch, commit and push the branch. Leave the release commit off `main`.
 2. Wait for [Build CLI](.github/workflows/build.yml) to pass on the release branch. It checks the version, scans the sample project, Theia fixtures and `docker.io/library/nginx:alpine`, and tests the five bundles. As on `main` pushes, JDK 21’s `jpackage` uses one verified Maven archive for Linux and macOS (x64 and arm64) and Windows (x64).
