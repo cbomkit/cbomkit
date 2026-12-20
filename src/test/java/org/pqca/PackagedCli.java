@@ -51,8 +51,8 @@ final class PackagedCli {
                 .directory(cwd.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(log.toFile());
-        builder.environment().keySet().removeIf(k -> k.startsWith("GITHUB_") || k.startsWith("CBOMKIT_")
-                || k.startsWith("LC_") || k.equals("LANG"));
+        builder.environment().keySet().removeIf(k ->
+                k.startsWith("GITHUB_") || k.startsWith("LC_") || k.equals("LANG"));
         builder.environment().put("JAVA_HOME", System.getProperty("java.home"));
         builder.environment().putAll(env);
         Process process = builder.start();
