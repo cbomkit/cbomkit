@@ -1,0 +1,6 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+# Scanner tests intentionally use weak cryptography to verify detection.
+paths-ignore:
+  - 'src/test/**'

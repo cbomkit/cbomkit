@@ -74,7 +74,7 @@ class MaterialDecoderTest {
     @Test
     void legacyPemKeysKeepTheirDekInfoCipher() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
+        generator.initialize(1024);
         StringWriter text = new StringWriter();
         try (JcaPEMWriter writer = new JcaPEMWriter(text)) {
             writer.writeObject(

@@ -26,12 +26,8 @@ import jakarta.annotation.Nonnull;
 
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
-import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
-import org.bouncycastle.asn1.sec.ECPrivateKey;
 import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
-import org.bouncycastle.asn1.x9.ECNamedCurveTable;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.bcpg.PublicSubkeyPacket;
@@ -62,13 +58,13 @@ import org.pqca.fixture.OpenSshKeys;
 import org.pqca.scan.code.CodeScanner;
 import org.pqca.scan.code.Language;
 
-import java.io.IOException;
 import java.io.StringWriter;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.spec.ECGenParameterSpec;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
@@ -232,7 +228,7 @@ class KeyAlgorithmsTest {
     void escapedPemLiteralsReportKeysAtTheirSourceLinesWithoutCredentials() throws Exception {
         Path root = Files.createDirectory(temp.resolve("checkout"));
         KeyPairGenerator rsa = KeyPairGenerator.getInstance("RSA");
-        rsa.initialize(2048);
+        rsa.initialize(1024);
         StringWriter pem = new StringWriter();
         try (var writer = new JcaPEMWriter(pem)) {
             writer.writeObject(rsa.generateKeyPair().getPrivate());
@@ -249,7 +245,7 @@ class KeyAlgorithmsTest {
                 root.resolve("header.cs"), "const string Header = \"-----BEGIN PRIVATE KEY-----\";");
 
         var components = byReference(directory(root));
-        assertEmbeddedRsaKey(components, "rsa.js", "PEM", 2048);
+        assertEmbeddedRsaKey(components, "rsa.js", "PEM", 1024);
         assertEmbeddedRsaKey(components, "rsa.json", "OpenSSH", 3072);
         // Only the two keys and their algorithms, with no credential or header-only finding.
         assertEquals(4, components.size());
@@ -277,8 +273,10 @@ class KeyAlgorithmsTest {
                         "Brainpoolp256r1", "Brainpoolp384r1", "Brainpoolp512r1",
                         "sect163k1", "sect163r2", "sect233k1", "sect233r1", "sect283k1", "sect283r1",
                         "sect409k1", "sect409r1", "sect571k1", "sect571r1");
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC", new BouncyCastleProvider());
         for (String curve : curves) {
-            writeNamedCurveFixture(root, curve);
+            generator.initialize(new ECGenParameterSpec(curve));
+            writePair(root, curve, generator);
             Files.writeString(
                     root.resolve("Use" + curve + ".java"),
                     """
@@ -294,7 +292,8 @@ class KeyAlgorithmsTest {
                     """.formatted(curve, curve));
         }
         // Bouncy Castle knows SM2, but the shared mapper has no curve node for it.
-        writeNamedCurveFixture(root, "sm2p256v1");
+        generator.initialize(new ECGenParameterSpec("sm2p256v1"));
+        writePair(root, "sm2p256v1", generator);
 
         var files = byReference(directory(root, version));
         Map<String, JsonNode> code = JAVA_BUNDLED
@@ -321,18 +320,6 @@ class KeyAlgorithmsTest {
         JsonNode properties = sm2.at("/cryptoProperties/algorithmProperties");
         assertFalse(properties.has("curve"));
         assertFalse(properties.has("ellipticCurve"));
-    }
-
-    private static void writeNamedCurveFixture(Path root, String curve) throws IOException {
-        // Encode the published base point and scalar one to test even obsolete curve OIDs.
-        var oid = ECNamedCurveTable.getOID(curve);
-        var parameters = ECNamedCurveTable.getByOID(oid);
-        var algorithm = new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, oid);
-        var pub = new SubjectPublicKeyInfo(algorithm, parameters.getG().getEncoded(false));
-        var key = new ECPrivateKey(
-                parameters.getN().bitLength(), BigInteger.ONE, pub.getPublicKeyData(), oid);
-        Files.write(root.resolve(curve + ".pub"), pub.getEncoded());
-        Files.write(root.resolve(curve + ".key"), new PrivateKeyInfo(algorithm, key).getEncoded());
     }
 
     @Test
