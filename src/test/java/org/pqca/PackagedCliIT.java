@@ -54,19 +54,24 @@ class PackagedCliIT {
         }
         OciImages.write(temp.resolve("image"), files);
 
+        List<Map<String, String>> locales = List.of(
+                Map.of("LC_ALL", "C"),
+                Map.of(),
+                Map.of("LANG", "cbomkit_MISSING.UTF-8"));
         for (String scanner : List.of("dir", "image")) {
-            var baseline = scanWithLocale(scanner, "C.UTF-8");
+            var baseline = scanWithLocale(scanner, Map.of("LC_ALL", "C.UTF-8"));
             assertEquals(List.of("CN=server"), baseline.findValuesAsText("subjectName"));
             assertEquals(List.of(certificate), locations(baseline));
             var expected = graph(baseline);
-            assertEquals(expected, graph(scanWithLocale(scanner, "C")), scanner + " with LC_ALL=C");
-            assertEquals(expected, graph(scanWithLocale(scanner, "")), scanner + " without a locale");
+            for (var env : locales) {
+                assertEquals(expected, graph(scanWithLocale(scanner, env)), scanner + " with " + env);
+            }
         }
     }
 
-    private JsonNode scanWithLocale(String scanner, String locale) throws Exception {
-        Map<String, String> env = locale.isEmpty() ? Map.of() : Map.of("LC_ALL", locale);
-        Path output = temp.resolve(scanner + "-" + locale + ".json");
+    private JsonNode scanWithLocale(String scanner, Map<String, String> env) throws Exception {
+        Path output = temp.resolve(scanner + ".json");
+        Files.deleteIfExists(output);
         run(temp, env, "scan", scanner, temp.resolve(scanner).toString(), "-o", output.toString());
         return readReport(output, Version.VERSION_17);
     }

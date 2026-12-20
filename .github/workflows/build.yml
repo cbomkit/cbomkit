@@ -137,6 +137,8 @@ jobs:
             cp src/test/resources/fixtures/ec-certificate.pem target/certs/Főtanúsítvány.crt
             LC_ALL=C cbomkit scan dir target/certs -o target/certs.json
             grep -Fq 'Főtanúsítvány.crt' target/certs.json
+            env LC_ALL=cbomkit_MISSING.UTF-8 cbomkit scan dir target/certs -o target/missing-locale.json
+            grep -Fq 'Főtanúsítvány.crt' target/missing-locale.json
           elif [[ "$RUNNER_OS" == macOS ]]; then
             codesign --verify --deep --strict "$HOME/.local/lib/cbomkit/cbomkit.app"
           fi

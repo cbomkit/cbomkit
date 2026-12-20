@@ -4,7 +4,12 @@
 set -eu
 
 if [ "$(uname -s)" = Linux ]; then
-    # Java 21 chooses the filesystem encoding from the locale at JVM startup.
+    # Java 21 falls back to ASCII if any locale category fails to load.
+    # GNU locale can warn and still exit 0, so check stderr as well.
+    if ! warnings=$(locale 2>&1 >/dev/null) || [ -n "$warnings" ]; then
+        export LC_ALL=C.UTF-8
+    fi
+
     case ${LC_ALL:-${LC_CTYPE:-${LANG:-C}}} in
         C|POSIX)
             if [ -n "${LC_ALL:-}" ]; then
