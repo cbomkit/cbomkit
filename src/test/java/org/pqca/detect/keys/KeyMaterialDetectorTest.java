@@ -447,10 +447,9 @@ class KeyMaterialDetectorTest {
 
     @Test
     void openPgpDsaAndElGamalKeysReportTheirModulusSizes() throws Exception {
-        var provider = new BouncyCastleProvider();
-        var dsa = KeyPairGenerator.getInstance("DSA", provider);
-        dsa.initialize(1024);
-        var elGamal = KeyPairGenerator.getInstance("ElGamal", provider);
+        var dsa = KeyPairGenerator.getInstance("DSA");
+        dsa.initialize(3072);
+        var elGamal = KeyPairGenerator.getInstance("ElGamal", new BouncyCastleProvider());
         var group = DHStandardGroups.rfc7919_ffdhe2048;
         elGamal.initialize(new DHParameterSpec(group.getP(), group.getG()));
         var primary =
@@ -469,7 +468,7 @@ class KeyMaterialDetectorTest {
         var ring = new PGPPublicKeyRing(List.of(primary.getPublicKey(), subkey.getPublicKey()));
         Findings findings = detect(FileContent.ofBytes("pubring.gpg", ring.getEncoded()));
         assertEquals(2, findings.nodes().size());
-        assertPgpPublicKey(findings.nodes().getFirst(), "DSA", 1024);
+        assertPgpPublicKey(findings.nodes().getFirst(), "DSA", 3072);
         var algorithm = assertPgpPublicKey(findings.nodes().getLast(), "ElGamal", 2048);
         assertEquals(PublicKeyEncryption.class, algorithm.getKind());
         assertEquals(
