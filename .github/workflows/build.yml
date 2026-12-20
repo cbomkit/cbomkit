@@ -1,0 +1,154 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+
+# Betterleaks' rule tests hold realistic-looking tokens, so they are
+# exported from the pinned Betterleaks tag here and never committed.
+name: Build CLI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: ['main', 'release/3.*']
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      RUN_E2E: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'maven' || '' }}
+
+      - name: Check the CLI version against the branch
+        run: |
+          source ./install.sh
+          version=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/release/$version" ||
+                  ! "$version" =~ $tag_pattern || "$version" == *-SNAPSHOT ]]; then
+              echo "Expected a 3.x release version matching $GITHUB_REF_NAME, got $version." >&2
+              exit 1
+            fi
+          elif [[ "$version" != 3.*-SNAPSHOT ]]; then
+            echo "Keep main on a 3.x SNAPSHOT. Set $version only on release/$version." >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-go@v7
+        if: env.RUN_E2E == 'true'
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Export Betterleaks' rule tests
+        if: env.RUN_E2E == 'true'
+        run: |
+          version=$(mvn -B -q help:evaluate -Dexpression=betterleaks.version -DforceStdout)
+          git clone --depth 1 --branch "v$version" \
+            https://github.com/betterleaks/betterleaks.git "$RUNNER_TEMP/betterleaks"
+          mkdir -p "$RUNNER_TEMP/betterleaks/cmd/export-rule-tests"
+          cp src/test/betterleaks/export-rule-tests/main.go "$RUNNER_TEMP/betterleaks/cmd/export-rule-tests/"
+          cd "$RUNNER_TEMP/betterleaks"
+          go run ./cmd/export-rule-tests "$RUNNER_TEMP/betterleaks-rule-tests.json"
+
+      - name: Build and verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            mvn -B clean spotless:check test
+          elif [[ "$RUN_E2E" == true ]]; then
+            mvn -B clean spotless:check verify -DbetterleaksRuleTests="$RUNNER_TEMP/betterleaks-rule-tests.json"
+          else
+            # Release and manual smoke tests need both the archive and the Theia fixtures.
+            mvn -B clean spotless:check verify -DskipITs
+          fi
+
+      # Keep the verified archive available for local smoke tests as well.
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: cli-dist
+          path: target/cbomkit-dist.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Smoke-test the unpacked distribution
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
+        run: |
+          tar -xzf target/cbomkit-dist.tar.gz -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/cbomkit:$PATH"
+          cbomkit scan code src/test/fixtures/checkout -o "$RUNNER_TEMP/code.json"
+          cbomkit scan dir target/theia-fixtures -o "$RUNNER_TEMP/dir.json"
+          cbomkit scan image docker.io/library/nginx:alpine -o "$RUNNER_TEMP/image.json"
+          for scan in code dir image; do
+            jq -e '.bomFormat == "CycloneDX" and .specVersion == "1.7" and (.components | length > 0)' "$RUNNER_TEMP/$scan.json"
+          done
+
+  bundle:
+    if: github.event_name != 'pull_request'
+    needs: verify
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15-intel, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: temurin
+      - uses: actions/download-artifact@v8
+        with:
+          name: cli-dist
+          path: target
+
+      - name: Bundle the CLI and Java runtime
+        shell: bash
+        run: bash scripts/package.sh
+
+      - name: Install and scan with the bundled runtime
+        shell: bash
+        run: |
+          export HOME="$PWD/target/test home"
+          export JAVA_HOME="$HOME/no-system-java"
+          CI='' SHELL=bash bash -s -- target/release < install.sh
+          source "$HOME/.bashrc"
+          cbomkit scan code src/test/fixtures/checkout -o target/cbom.json
+          grep -q 'SHA-256' target/cbom.json
+          cbomkit eval target/cbom.json --policy policies/no-md5.yaml > target/eval.json
+          grep -q '"passed":true' target/eval.json
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # A single non-ASCII file name used to stop the entire scan (#468).
+            mkdir target/locale
+            echo text > target/locale/é.txt
+            for locale in C cbomkit_MISSING.UTF-8; do
+              env LC_ALL="$locale" cbomkit scan dir target/locale -o "target/$locale.json"
+              test -s "target/$locale.json"
+            done
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            codesign --verify --deep --strict "$HOME/.local/lib/cbomkit/cbomkit.app"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.os }}
+          path: target/release/
+          if-no-files-found: error
+          compression-level: 0
+          # Allow time for a maintainer to publish the release from this commit.
+          retention-days: ${{ startsWith(github.ref, 'refs/heads/release/') && 7 || 1 }}

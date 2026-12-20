@@ -1,0 +1,5 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+org.pqca.scan.code.CodeScanner
+org.pqca.scan.directory.DirectoryScanner
+org.pqca.scan.image.ImageScanner

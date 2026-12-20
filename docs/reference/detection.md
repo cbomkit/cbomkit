@@ -1,0 +1,99 @@
+<!-- Copyright (C) 2026 PQCA -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Detection in files
+
+These detectors apply to [directory and image scans](../scanning.md#directories-and-images).
+
+## Certificates and keys
+
+Each X.509 certificate links to its subject key, signature algorithm and [verified issuers](#certificate-issuers-and-trust). Copies share one component with an [occurrence](reports.md#evidence-and-relationships) per location. Reports can include a public key's DER `SubjectPublicKeyInfo`. Private key bytes are omitted.
+
+| Input | What appears in the report |
+| --- | --- |
+| PKCS#7 (DER, BER or PEM labeled `PKCS7`, `CMS` or `CERTIFICATE`) | Each distinct certificate in the bundle |
+| PKCS#10 (DER or PEM labeled `CERTIFICATE REQUEST` or `NEW CERTIFICATE REQUEST`) | Requester's public key with `PKCS#10 request` in `additionalContext` |
+| PEM, binary DER and OpenSSH keys | Key and known algorithm. Encrypted keys retain their format and location. |
+| RFC 4716 and OpenSSH public keys | Public keys without comments, commands or options. For OpenSSH certificates, `additionalContext` distinguishes the certified key from the signing CA key. |
+| OpenPGP armored blocks and binary key rings | A separate component for each primary key and subkey |
+
+Escaped quotes in `authorized_keys` options or empty SSH2 header values can prevent detection.
+
+**Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker. In Kubernetes, it decodes one layer of base64 in `Secret.data`, `ConfigMap.binaryData` and the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates and stores point to the start of the encoded value.
+
+**Fingerprints.** The certificate component name hashes the full DER certificate with SHA-256. The CycloneDX 1.7 `fingerprint` covers only `TBSCertificate`, excluding the signature. Public key fingerprints cover DER `SubjectPublicKeyInfo`. Version 1.7 also records the serial number and available constraints, usages, alternative names and key identifiers.
+
+**Key sizes.** RSA and RSA-PSS use the modulus. DSA uses `p` when present. Explicit EC parameters yield a named curve when the curve, generator and order match. Otherwise the report lists `EC`. RSA signature lengths reveal the issuer's modulus length in octets. An ECDSA signature alone cannot identify the curve.
+
+## Encrypted keys
+
+The scanner does not decrypt keys. If encryption hides the algorithm, the report omits it. `securedBy` describes the protection:
+
+| Format | Protection |
+| --- | --- |
+| PKCS#8 | PBES2, PBES1 or PKCS#12 scheme, with dependencies on the key derivation function (KDF) and cipher |
+| Legacy PEM | Cipher in `DEK-Info` |
+| OpenSSH | Cipher and, for `bcrypt`, a separate dependency on `bcrypt_pbkdf` with the round count |
+| OpenPGP | Cipher and a direct dependency on the key's KDF, including string-to-key parameters |
+
+## Key stores
+
+The scanner recognizes JKS, JCEKS and PKCS#12 by content, including extensionless files such as `cacerts`. Check a certificate's `additionalContext` for the entry type and alias:
+
+- `JKS trustedCertEntry: root` identifies a trust anchor.
+- `JKS PrivateKeyEntry: server` identifies a certificate in the server key's chain. The private key has its own component.
+- `PKCS12 certBag` carries no trust designation.
+
+Stores are read without a password or integrity check. Encrypted PKCS#12 contents are skipped even with an empty password. The scanner warns on stderr and reports readable entries. A store that failed to parse appears as a `configuration` with `status: unreadable`.
+
+## Certificate issuers and trust
+
+**A verified issuer link confirms a signature.** The scanner does not validate a certification path, CA authorization, dates, revocation or client acceptance. An absent property means the fact is unknown.
+
+Follow a certificate's `dependsOn` references to issuer certificates, then each issuer's `subjectPublicKeyRef` to its key. CycloneDX 1.7 also labels issuers in `certificateProperties.relatedCryptographicAssets` with `type: issuer`.
+
+The child's issuer name must match the candidate's subject name. Authority and subject key identifiers must agree when both are present. Several certificates can verify the signature with the same key. A verified self-signature supplies signing parameters without a self-link.
+
+| Certificate property | Meaning |
+| --- | --- |
+| `cbomkit:trustAnchor` | At least one occurrence is a trusted [key store entry](#key-stores) or comes from a trust location. A self-signature alone is insufficient. |
+| `cbomkit:rootPrograms` | Programs that list this exact certificate as an included root in the [Common CA Database (CCADB)](https://www.ccadb.org/resources) |
+| `cbomkit:intermediatePrograms` | Programs that mark this exact intermediate as trusted and not revoked in CCADB |
+| `cbomkit:publicIssuerSha256`, `cbomkit:publicIssuerPrograms`, `cbomkit:publicIssuerKeyAlgorithm` | Fingerprints, programs and signing-key algorithm of matching public issuers when no scanned issuer verifies |
+
+CCADB matches exact certificates by whole-DER SHA-256. An offline issuer lookup requires the child's authority key identifier, matching issuer name and a valid signature. It can supply signing parameters even without program trust and never adds occurrences for certificates found only in CCADB.
+
+### Trust store locations
+
+The scanner recognizes bundles such as `/etc/ssl/certs/ca-certificates.crt` and dedicated directories such as `/etc/pki/ca-trust/source/anchors/`. [Built-in locations](../../src/main/java/org/pqca/detect/keys/TrustStoreLocations.java) exclude `/etc/ssl/certs/server.crt`, blocklists and mixed trust/distrust bundles.
+
+On Debian and Ubuntu, local PEM `.crt` files under `/usr/local/share/ca-certificates/` qualify. Packaged ones under `/usr/share/ca-certificates/` must be enabled in the scanned `/etc/ca-certificates.conf`.
+
+Use `--trust-store` to designate application anchors. Paths are relative to the directory or image root, even with a leading `/`. Use `/` separators and omit `..`. Directories include descendants. [Exclusions](../scanning.md#ignoring-files-and-directories) still apply. Private-key chains and standalone PKCS#12 bags keep their original roles.
+
+```sh
+cbomkit scan dir ./rootfs --trust-store opt/app/roots.pem --trust-store opt/team/anchors/ -o dir.json
+```
+
+### Refreshing the CCADB snapshot
+
+Issuer checks use a local snapshot. Check `cbomkit:ccadbDate` in `metadata.properties` for its UTC download date. To refresh it, run the [update script](../../scripts/update-ccadb.py) from the repository root with [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv run --no-project --with asn1crypto python scripts/update-ccadb.py ccadb.json.gz
+cbomkit scan dir ./rootfs --ccadb ccadb.json.gz -o directory.json
+```
+
+Only the first command downloads data. `scan image` also accepts `--ccadb`. To replace the bundled snapshot, write to `src/main/resources/ccadb.json.gz`. For redistribution, see the [attribution](../../THIRD-PARTY-NOTICES.txt) and [license](../../src/main/resources/META-INF/third-party/CDLA-Permissive-2.0.txt).
+
+## Credentials
+
+Findings include the rule name, such as `credential@jwt`, and the file and starting line. The scanner omits matched values, skips decoded key blocks and never contacts a service to validate credentials.
+
+`--confidence` affects only credentials. The default `medium` includes medium and high confidence findings. Use `low` for broader coverage or `high` to reduce false alarms. Vendor rules usually have high confidence. Generic rules use context such as a nearby username. The scanner filters by confidence before resolving overlapping matches.
+
+The scanner applies [Betterleaks rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) to whole files. It skips [rules requiring a nearby match](https://github.com/cbomkit/cbomkit/issues/415) and [filename-specific rules](https://github.com/cbomkit/cbomkit/issues/414). [Encoded credentials](https://github.com/cbomkit/cbomkit/issues/416), such as a JWT present only in base64, can go undetected.
+
+## OpenSSL configuration
+
+The scanner reads `openssl.cnf`, `openssl.cnf.dist` and files ending in `.openssl.cnf`. It groups TLS and digest settings by section and skips lines already reported as credentials. `Groups = X25519MLKEM768` links both algorithms. `CipherString = DEFAULT` stays literal because the scanner does not expand host OpenSSL defaults.

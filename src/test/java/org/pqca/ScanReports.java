@@ -1,0 +1,141 @@
+/*
+ * CBOMkit CLI
+ * Copyright (C) 2026 PQCA
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.pqca;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import org.cyclonedx.Version;
+import org.cyclonedx.generators.BomGeneratorFactory;
+import org.pqca.files.IgnorePatterns;
+import org.pqca.scan.ScanRequest;
+import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.directory.DirectoryScanner;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Inspect the scanner's version-specific JSON without starting the CLI or publishing a file. */
+final class ScanReports {
+    static final ObjectMapper JSON = new ObjectMapper();
+
+    private ScanReports() {}
+
+    static JsonNode directory(Path root) throws Exception {
+        return directory(root, Version.VERSION_17);
+    }
+
+    static JsonNode directory(Path root, Version version) throws Exception {
+        return scan(new DirectoryScanner(), root, version);
+    }
+
+    static JsonNode scan(ScannerPlugin scanner, Path root, Version version) throws Exception {
+        var request = new ScanRequest(root.toString(), root.resolveSibling("report.json"),
+                IgnorePatterns.NONE, version);
+        var report = BomGeneratorFactory.createJson(version, scanner.scan(request)).toJsonNode();
+        assertReferences(report);
+        return report;
+    }
+
+    static void assertReferences(JsonNode report) {
+        // Schema validation cannot detect dangling cross-component references.
+        Map<String, JsonNode> components = byReference(report);
+        for (JsonNode edge : report.path("dependencies")) {
+            assertTrue(components.containsKey(edge.path("ref").asText()));
+            for (JsonNode ref : edge.path("dependsOn")) {
+                assertTrue(components.containsKey(ref.asText()));
+            }
+        }
+        for (JsonNode links : report.findValues("relatedCryptographicAssets")) {
+            for (JsonNode link : links) {
+                assertTrue(components.containsKey(link.path("ref").asText()), link::toString);
+            }
+        }
+    }
+
+    static Map<String, JsonNode> byReference(JsonNode report) {
+        Map<String, JsonNode> result = new HashMap<>();
+        for (JsonNode component : report.path("components")) {
+            assertNull(result.put(component.required("bom-ref").asText(), component), "Duplicate bom-ref");
+        }
+        return result;
+    }
+
+    static String location(JsonNode component) {
+        return component.at("/evidence/occurrences/0/location").asText();
+    }
+
+    static List<String> locations(JsonNode report) {
+        return report.path("components").valueStream()
+                .flatMap(c -> c.at("/evidence/occurrences").valueStream())
+                .map(hit -> hit.path("location").asText())
+                .distinct().sorted().toList();
+    }
+
+    static List<String> dependsOn(JsonNode report, JsonNode component) {
+        var refs = new ArrayList<String>();
+        for (JsonNode edge : report.path("dependencies")) {
+            if (edge.path("ref").equals(component.path("bom-ref"))) {
+                edge.path("dependsOn").forEach(ref -> refs.add(ref.asText()));
+            }
+        }
+        return refs;
+    }
+
+    /** Compare directory and image components and relationships without random IDs or ordering. */
+    static List<String> graph(JsonNode report) throws Exception {
+        Map<String, String> refs = new HashMap<>();
+        byReference(report).forEach((ref, component) -> {
+            var paths = component.at("/evidence/occurrences").valueStream()
+                    .map(o -> o.path("location").asText()).sorted().toList();
+            refs.put(ref, component.get("name").asText().replace("@" + ref, "")
+                    + "@" + component.at("/cryptoProperties/assetType").asText()
+                    + "@" + String.join(",", paths));
+        });
+        List<String> values = new ArrayList<>();
+        for (String field : List.of("components", "dependencies")) {
+            for (JsonNode node : report.path(field)) {
+                JsonNode copy = node.deepCopy();
+                if (copy.at("/evidence/occurrences").isArray()) {
+                    var occurrences = copy.at("/evidence/occurrences").valueStream()
+                            .map(JsonNode::toString).sorted().toList();
+                    ((ObjectNode) copy.get("evidence")).set("occurrences", JSON.valueToTree(occurrences));
+                }
+                if (copy.get("dependsOn") instanceof ArrayNode targets) {
+                    var sorted = targets.valueStream()
+                            .sorted(Comparator.comparing(ref -> refs.get(ref.asText()))).toList();
+                    targets.removeAll().addAll(sorted);
+                }
+                String record = JSON.writeValueAsString(copy);
+                for (var entry : refs.entrySet()) {
+                    record = record.replace(entry.getKey(), entry.getValue());
+                }
+                values.add(record);
+            }
+        }
+        return values.stream().sorted().toList();
+    }
+}

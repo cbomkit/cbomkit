@@ -1,0 +1,8 @@
+<!-- Copyright (C) 2026 PQCA -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>example</groupId>
+    <artifactId>fixture</artifactId>
+    <version>1</version>
+</project>
