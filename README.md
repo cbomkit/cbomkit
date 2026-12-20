@@ -3,10 +3,13 @@
 
 # CBOMkit
 
-[![Build CLI](https://github.com/cbomkit/cbomkit/actions/workflows/build.yml/badge.svg?branch=3.x)](https://github.com/cbomkit/cbomkit/actions/workflows/build.yml?query=branch%3A3.x)
+[![Build CLI](https://github.com/cbomkit/cbomkit/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/cbomkit/cbomkit/actions/workflows/build.yml?query=branch%3Amain)
 [![Apache License 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE.txt)
 
 CBOMkit scans source code, directories, and container images for cryptographic assets. Each scan writes a [Cryptography Bill of Materials (CBOM)](https://cyclonedx.org/capabilities/cbom/) in CycloneDX JSON.
+
+> [!NOTE]
+> The **CBOMkit 3.x CLI is in beta**. For the stable web app and API, follow the [2.x quick start](https://github.com/cbomkit/cbomkit/tree/2.x#quick-start). See the [migration guide](docs/migration.md) to try the CLI alongside an existing deployment.
 
 ## Features
 
@@ -20,17 +23,15 @@ CBOMkit scans source code, directories, and container images for cryptographic a
 
 Use Bash or Zsh on **Linux or macOS** (x64 or arm64), or Git Bash on **Windows** (x64). The installer requires [jq](https://jqlang.org/download/).
 
-Run this command to install or upgrade to the latest stable CLI.[^beta]
+Install or upgrade to the latest CLI beta:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/main/install.sh | bash -s -- --beta
 ```
 
 The installer verifies the bundle’s SHA-256 checksum and installs `cbomkit` in `~/.local/bin`. Java 21 is included. If the installer adds that directory to your Bash or Zsh profile, open a new terminal.
 
 Run `cbomkit scan --help` to check the installation.
-
-[^beta]: If no stable CLI release is available yet, the installer prompts you to rerun the command with `--beta`.
 
 ## Usage
 

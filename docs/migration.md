@@ -10,7 +10,7 @@
 Clone the repository and check out the desired revision before scanning. For a PURL, resolve the package to its repository and revision first, or use the 2.x resolver.
 
 ```sh
-git clone --branch 3.x https://github.com/cbomkit/cbomkit.git checkout
+git clone https://github.com/cbomkit/cbomkit.git checkout
 cbomkit scan code ./checkout -o code.json
 ```
 

@@ -3,7 +3,7 @@
 
 # Contributing to CBOMkit CLI
 
-Target `3.x` for CLI pull requests. For the web app or API, see [CBOMkit 2.x](https://github.com/cbomkit/cbomkit/tree/2.x). See the [code of conduct](CODE_OF_CONDUCT.md) and [security reporting instructions](SECURITY.md).
+Target `main` for CLI pull requests and [`2.x`](https://github.com/cbomkit/cbomkit/tree/2.x) for web app or API fixes. See the [code of conduct](CODE_OF_CONDUCT.md) and [security reporting instructions](SECURITY.md).
 
 ## Reporting and triaging CLI issues
 
@@ -36,7 +36,7 @@ Maven downloads [Sonar Cryptography](https://github.com/cbomkit/sonar-cryptograp
 Build the CLI and add the development launcher to your current shell’s `PATH`:
 
 ```sh
-git clone --branch 3.x https://github.com/cbomkit/cbomkit.git
+git clone https://github.com/cbomkit/cbomkit.git
 cd cbomkit
 mvn package
 export PATH="$PWD/target/cbomkit-dist/cbomkit:$PATH"
@@ -66,10 +66,10 @@ If you already installed a custom library under a different version, select it w
 
 ## Release bundles
 
-Keep `3.x` on a Maven `-SNAPSHOT` version. A maintainer creates the tag and publishes the release in GitHub. Agents can follow the [CBOMkit release skill](.agents/skills/cbomkit-release/SKILL.md) to prepare the branch and release notes.
+Keep `main` on a Maven `-SNAPSHOT` version. A maintainer creates the tag and publishes the release in GitHub. Agents can follow the [CBOMkit release skill](.agents/skills/cbomkit-release/SKILL.md) to prepare the branch and release notes.
 
-1. Choose an unused 3.x SemVer without a `v` prefix, for example `3.0.0-beta.3`. Create `release/<version>` from a tested `3.x` commit. Set the project version in `pom.xml` to `<version>` on that branch, commit and push the branch. Leave the release commit off `3.x`.
-2. Wait for [Build CLI](.github/workflows/build.yml) to pass on the release branch. It checks the version, scans the sample project, Theia fixtures and `docker.io/library/nginx:alpine`, and tests the five bundles. As on `3.x` pushes, JDK 21’s `jpackage` uses one verified Maven archive for Linux and macOS (x64 and arm64) and Windows (x64).
+1. Choose an unused 3.x SemVer without a `v` prefix, for example `3.0.0-beta.4`. Create `release/<version>` from a tested `main` commit. Set the project version in `pom.xml` to `<version>` on that branch, commit and push the branch. Leave the release commit off `main`.
+2. Wait for [Build CLI](.github/workflows/build.yml) to pass on the release branch. It checks the version, scans the sample project, Theia fixtures and `docker.io/library/nginx:alpine`, and tests the five bundles. As on `main` pushes, JDK 21’s `jpackage` uses one verified Maven archive for Linux and macOS (x64 and arm64) and Windows (x64).
 3. In [GitHub Releases](https://github.com/cbomkit/cbomkit/releases/new), choose **Create new tag** `<version>` and **Target** `release/<version>`. Confirm the branch still points to the tested commit. Add release notes. For a beta or other prerelease, select **Set as a pre-release** and leave the latest stable release in place. Publish manually.
 4. Check [Upload CLI release assets](.github/workflows/release.yml). Publication triggers the upload of the five tested archives and SHA-256 files from the successful branch push at the tagged commit. The workflow attaches the pinned `install.sh` last. Check all 11 assets before announcing the release.
 
@@ -77,12 +77,12 @@ Release branch bundles expire after seven days. If necessary, rerun the original
 
 ### Verify an installation
 
-Keep `3.x/install.sh` available at the URL below when changing the default branch. The stable and beta commands use `jq` to select the highest published 3.x SemVer in their channel. After publishing, rerun the appropriate command to verify the upgrade and check the printed version:
+Maintain the installer on `main`. Keep [the previous installer URL](https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh) available for existing users. The stable and beta commands use `jq` to select the highest published 3.x SemVer in their channel. After publishing, rerun the appropriate command to verify the upgrade and check the printed version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash
-curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash -s -- --beta
-curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/3.x/install.sh | bash -s -- --version 3.0.0-beta.1
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/main/install.sh | bash -s -- --beta
+curl -fsSL https://raw.githubusercontent.com/cbomkit/cbomkit/main/install.sh | bash -s -- --version 3.0.0-beta.1
 ```
 
 While only 2.x is stable, the first command should stop and suggest `--beta`. Channel selection skips releases until `install.sh` is uploaded. The `--version` command and [installers attached to a release](https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.1/install.sh) stay pinned and skip the GitHub API lookup.
@@ -114,7 +114,7 @@ Run these commands from the repository root with JDK 21:
 | `mvn verify` | Also build the distribution, fetch the Theia fixtures and run the integration tests. |
 | `mvn clean verify -DregistryIT=true` | Also test a local registry. Requires Docker. |
 
-[Build CLI](.github/workflows/build.yml) runs `mvn -B clean spotless:check test` on pull requests. Pushes to `3.x` run `verify` with the Betterleaks conformance tests. Release branches and manual builds skip Maven integration tests and keep the distribution and bundle smoke tests.
+[Build CLI](.github/workflows/build.yml) runs `mvn -B clean spotless:check test` on pull requests. Pushes to `main` run `verify` with the Betterleaks conformance tests. Release branches and manual builds skip Maven integration tests and keep the distribution and bundle smoke tests.
 
 Use `*Test` for new cases. Test the detector or scanner directly for findings and relationships, and use `Main.commandLine()` for option parsing and exit codes. Reserve `*IT` for checks that need the packaged launcher, isolated process environment or [Theia fixtures](src/test/fixtures/README.md). The packaged tests cover a multi-module checkout, directory scanning and redaction, image scanning followed by policy evaluation, registry authentication, logging and external plugin discovery. The optional registry test starts `registry:3.0.0` on a loopback port, checks the copied image’s manifest digest, compares the directory, layout and registry reports, and removes the container.
 
@@ -128,7 +128,7 @@ When changing runtime dependencies, check `mvn dependency:list -DincludeScope=ru
 
 The build downloads the pinned [Betterleaks rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) and license, checks their SHA-256 digests, and packages them in `cbomkit.jar`. The CLI runs the rules in Java: [RE2J](https://github.com/google/re2j) matches RE2 expressions, [JTokkit](https://github.com/knuddelsgmbh/jtokkit) counts `cl100k_base` tokens for the `tokenRatio` filter, and `detect.credentials` evaluates Expr filters.
 
-On pushes to `3.x`, the workflow exports Betterleaks’ rule tests from the pinned Go sources. They contain realistic-looking tokens, so they stay outside the repository. To run them locally with Go installed:
+On pushes to `main`, the workflow exports Betterleaks’ rule tests from the pinned Go sources. They contain realistic-looking tokens, so they stay outside the repository. To run them locally with Go installed:
 
 ```sh
 work=$(mktemp -d)
