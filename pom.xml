@@ -1,433 +1,425 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-  <modelVersion>4.0.0</modelVersion>
-  <groupId>com.ibm</groupId>
-  <artifactId>cbomkit</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
-  <organization>
-    <name>cbomkit</name>
-    <url>https://github.com/cbomkit</url>
-  </organization>
-  <licenses>
-    <license>
-      <name>Apache-2.0</name>
-      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
-      <distribution>repo</distribution>
-    </license>
-  </licenses>
-
-  <properties>
-    <compiler-plugin.version>3.16.0</compiler-plugin.version>
-    <maven.compiler.release>21</maven.compiler.release>
-    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-    <skipITs>true</skipITs>
-
-    <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
-    <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
-    <quarkus.platform.version>3.39.2</quarkus.platform.version>
-
-    <cyclonedx-maven-plugin.version>2.9.3</cyclonedx-maven-plugin.version>
-    <surefire-plugin.version>3.6.1</surefire-plugin.version>
-    <spotless-plugin.version>3.10.0</spotless-plugin.version>
-    <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
-    <google-java-format.version>1.36.1</google-java-format.version>
-
-    <app-bootstrap-core.version>1.4.0</app-bootstrap-core.version>
-    <sonar-cryptography-lib.version>1.8.0</sonar-cryptography-lib.version>
-    <jgit.version>7.7.1.202607240634-r</jgit.version>
-    <httpclient5.version>5.6.4</httpclient5.version>
-    <maven-model.version>3.9.16</maven-model.version>
-    <commons-configuration.version>1.10</commons-configuration.version>
-    <protobuf-java.version>4.36.1</protobuf-java.version>
-    <puppycrawl-checkstyle.version>13.11.0</puppycrawl-checkstyle.version>
-
-    <assertj.version>3.27.7</assertj.version>
-    <archunit.version>1.4.1</archunit.version>
-    <rest-assured.version>6.0.1</rest-assured.version>
-  </properties>
-
-  <repositories>
-    <repository>
-      <id>github</id>
-      <url>https://maven.pkg.github.com/cbomkit/sonar-cryptography</url>
-    </repository>
-  </repositories>
-
-  <dependencyManagement>
+<!-- Copyright (C) 2026 PQCA -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>org.cbomkit</groupId>
+    <artifactId>cbomkit-cli</artifactId>
+    <version>3.0.0-SNAPSHOT</version>
+    <licenses>
+        <license>
+            <name>Apache-2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <spotless-plugin.version>3.10.0</spotless-plugin.version>
+        <sonar-cryptography.version>2.0.2</sonar-cryptography.version>
+        <bouncycastle.version>1.87</bouncycastle.version>
+        <slf4j.version>2.0.18</slf4j.version>
+        <sshd.version>2.21.0</sshd.version>
+        <!-- Betterleaks' default rules, run by detect/credentials -->
+        <betterleaks.version>2.0.2</betterleaks.version>
+        <betterleaks.baseUrl>https://raw.githubusercontent.com/betterleaks/betterleaks/v${betterleaks.version}</betterleaks.baseUrl>
+        <betterleaks.rules.sha256>91436b80f6853affaaa25000cfae9babe1e2f4ed1696314d0157893803e7d7da</betterleaks.rules.sha256>
+        <betterleaks.license.sha256>caea114592a8f8e5e05a116d63a99e0ccd79a3ff74f4ddf270bcf4c929eb021e</betterleaks.license.sha256>
+        <!-- cbomkit-theia v1.3.0 acceptance fixtures -->
+        <theia.revision>387eaa419b7c810c34677c7e7ea2f0ae5623eb25</theia.revision>
+        <theia.sha256>9a88db8b5514d60cbc4177e81f74d125660dded6479df6bd9d3c3e02216118d5</theia.sha256>
+    </properties>
+    <repositories>
+        <repository>
+            <id>central</id>
+            <url>https://repo.maven.apache.org/maven2</url>
+        </repository>
+        <repository>
+            <id>github</id>
+            <url>https://maven.pkg.github.com/cbomkit/sonar-cryptography</url>
+        </repository>
+    </repositories>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>33.8.0-jre</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <dependencies>
-      <dependency>
-        <groupId>${quarkus.platform.group-id}</groupId>
-        <artifactId>${quarkus.platform.artifact-id}</artifactId>
-        <version>${quarkus.platform.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
+        <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+            <version>3.0.0</version>
+        </dependency>
+        <dependency>
+            <groupId>info.picocli</groupId>
+            <artifactId>picocli</artifactId>
+            <version>4.7.7</version>
+        </dependency>
+        <dependency>
+            <groupId>com.ibm</groupId>
+            <artifactId>sonar-cryptography-lib</artifactId>
+            <version>${sonar-cryptography.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.eclipse.jgit</groupId>
+            <artifactId>org.eclipse.jgit</artifactId>
+            <version>7.8.1.202611041320-r</version>
+        </dependency>
+        <!-- The source scanner and ORAS use different Jackson majors but share the annotations jar. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+            <version>2.23</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+            <version>4.36.2</version>
+        </dependency>
+        <dependency>
+            <groupId>dev.cel</groupId>
+            <artifactId>cel</artifactId>
+            <version>0.16.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-yaml</artifactId>
+            <version>2.23.0</version>
+        </dependency>
+        <dependency>
+            <groupId>land.oras</groupId>
+            <artifactId>oras-java-sdk</artifactId>
+            <version>0.10.0</version>
+        </dependency>
+        <!-- Keep the provider used by ORAS and the source scanner aligned with PKIX and OpenPGP. -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpg-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-common</artifactId>
+            <version>${sshd.version}</version>
+            <exclusions>
+                <!-- The key parsers use SLF4J directly. -->
+                <exclusion>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>jcl-over-slf4j</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- Betterleaks' regexes are RE2; RE2J matches them as Go does, in linear time. -->
+        <dependency>
+            <groupId>com.google.re2j</groupId>
+            <artifactId>re2j</artifactId>
+            <version>1.9</version>
+        </dependency>
+        <!-- The cl100k_base tokenizer behind Betterleaks' tokenRatio filter function. -->
+        <dependency>
+            <groupId>com.knuddels</groupId>
+            <artifactId>jtokkit</artifactId>
+            <version>1.1.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-toml</artifactId>
+            <version>2.23.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+            <version>2.5</version>
+        </dependency>
+        <!-- Generated Secret, ConfigMap and kubeconfig types, without the Kubernetes client. -->
+        <dependency>
+            <groupId>io.fabric8</groupId>
+            <artifactId>kubernetes-model-core</artifactId>
+            <version>8.0.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <version>${slf4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>${slf4j.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.13.4</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- OpenSshCertificateBuilder signs generated test fixtures. -->
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-core</artifactId>
+            <version>${sshd.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
-  </dependencyManagement>
-
-  <dependencies>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-arc</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-rest</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-rest-jackson</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-rest-client-jackson</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-smallrye-openapi</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-smallrye-health</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-websockets</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-config-yaml</artifactId>
-    </dependency>
-
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-hibernate-orm-panache</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-jdbc-postgresql</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-flyway</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.flywaydb</groupId>
-      <artifactId>flyway-database-postgresql</artifactId>
-    </dependency>
-
-    <dependency>
-      <groupId>io.github.n1ckl0sk0rtge</groupId>
-      <artifactId>app-bootstrap-core</artifactId>
-      <version>${app-bootstrap-core.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.jgit</groupId>
-      <artifactId>org.eclipse.jgit</artifactId>
-      <version>${jgit.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.httpcomponents.client5</groupId>
-      <artifactId>httpclient5</artifactId>
-      <version>${httpclient5.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.maven</groupId>
-      <artifactId>maven-model</artifactId>
-      <version>${maven-model.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>commons-configuration</groupId>
-      <artifactId>commons-configuration</artifactId>
-      <version>${commons-configuration.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-junit5</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.assertj</groupId>
-      <artifactId>assertj-core</artifactId>
-      <version>${assertj.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.tngtech.archunit</groupId>
-      <artifactId>archunit-junit5</artifactId>
-      <version>${archunit.version}</version>
-      <scope>test</scope>
-    </dependency>
-
-    <dependency> <!-- Declared so Dependabot updates the Spotless formatter version -->
-      <groupId>com.google.googlejavaformat</groupId>
-      <artifactId>google-java-format</artifactId>
-      <version>${google-java-format.version}</version>
-      <scope>test</scope>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-
-    <dependency> <!-- Fixes issue #138 -->
-      <groupId>com.google.protobuf</groupId>
-      <artifactId>protobuf-java</artifactId>
-      <version>${protobuf-java.version}</version> <!-- Use the latest stable version -->
-    </dependency>
-
-    <dependency>
-      <groupId>com.ibm</groupId>
-      <artifactId>sonar-cryptography-lib</artifactId>
-      <version>${sonar-cryptography-lib.version}</version>
-    </dependency>
-
-    <dependency>
-      <groupId>io.rest-assured</groupId>
-      <artifactId>rest-assured</artifactId>
-      <version>${rest-assured.version}</version>
-      <scope>test</scope>
-    </dependency>
-  </dependencies>
-
-  <build>
-    <resources>
-      <resource>
-        <directory>src/main/resources</directory>
-      </resource>
-      <resource>
-        <directory>src/main/resources-filtered</directory>
-        <filtering>true</filtering>
-      </resource>
-      <resource>
-        <directory>${project.basedir}</directory>
-        <includes>
-          <include>LICENSE.txt</include>
-        </includes>
-        <targetPath>META-INF</targetPath>
-      </resource>
-    </resources>
-    <plugins>
-      <plugin>
-        <groupId>${quarkus.platform.group-id}</groupId>
-        <artifactId>quarkus-maven-plugin</artifactId>
-        <version>${quarkus.platform.version}</version>
-        <extensions>true</extensions>
-        <executions>
-          <execution>
-            <goals>
-              <goal>build</goal>
-              <goal>generate-code</goal>
-              <goal>generate-code-tests</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
-      <plugin>
-        <artifactId>maven-compiler-plugin</artifactId>
-        <version>${compiler-plugin.version}</version>
-        <configuration>
-          <compilerArgs>
-            <arg>-parameters</arg>
-          </compilerArgs>
-        </configuration>
-      </plugin>
-      <plugin>
-        <artifactId>maven-surefire-plugin</artifactId>
-        <version>${surefire-plugin.version}</version>
-        <configuration>
-          <systemPropertyVariables>
-            <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
-            <maven.home>${maven.home}</maven.home>
-          </systemPropertyVariables>
-        </configuration>
-      </plugin>
-      <plugin>
-        <artifactId>maven-failsafe-plugin</artifactId>
-        <version>${surefire-plugin.version}</version>
-        <executions>
-          <execution>
-            <goals>
-              <goal>integration-test</goal>
-              <goal>verify</goal>
-            </goals>
-            <configuration>
-              <systemPropertyVariables>
-                <native.image.path>${project.build.directory}/${project.build.finalName}-runner</native.image.path>
-                <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
-                <maven.home>${maven.home}</maven.home>
-              </systemPropertyVariables>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
-
-      <plugin>
-        <groupId>com.diffplug.spotless</groupId>
-        <artifactId>spotless-maven-plugin</artifactId>
-        <version>${spotless-plugin.version}</version>
-        <configuration>
-          <java>
-            <includes>
-              <include>src/main/java/**/*.java</include> <!-- Check application code -->
-              <include>src/test/java/**/*.java</include> <!-- Check application tests code -->
-            </includes>
-            <googleJavaFormat>
-              <version>${google-java-format.version}</version>
-              <style>AOSP</style>
-            </googleJavaFormat>
-            <importOrder /> <!-- standard import order -->
-            <removeUnusedImports /> <!-- self-explanatory -->
-            <formatAnnotations /> <!-- fixes formatting of type annotations -->
-            <licenseHeader> <!-- specify either content or file, but not both -->
-              <content>/*
- * CBOMkit
+    <build>
+        <finalName>cbomkit</finalName>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <includes>
+                    <include>LICENSE.txt</include>
+                    <include>THIRD-PARTY-NOTICES.txt</include>
+                </includes>
+                <targetPath>META-INF</targetPath>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <version>${spotless-plugin.version}</version>
+                <configuration>
+                    <java>
+                        <includes>
+                            <include>src/main/java/**/*.java</include>
+                            <include>src/test/java/**/*.java</include>
+                        </includes>
+                        <licenseHeader>
+                            <content>/*
+ * CBOMkit CLI
  * Copyright (C) $YEAR PQCA
+ * SPDX-License-Identifier: Apache-2.0
  *
- * Licensed to the Apache Software Foundation (ASF) under one or more
- * contributor license agreements.  See the NOTICE file distributed with
- * this work for additional information regarding copyright ownership.
- * The ASF licenses this file to you under the Apache License, Version 2.0
- * (the "License"); you may not use this file except in compliance with
- * the License.  You may obtain a copy of the License at
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *      https://www.apache.org/licenses/LICENSE-2.0
+ *     https://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
- */</content>  <!-- or <file>${project.basedir}/license-header</file> -->
-            </licenseHeader>
-          </java>
-        </configuration>
-        <executions>
-          <execution>
-            <phase>validate</phase>
-            <goals>
-              <goal>apply</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-checkstyle-plugin</artifactId>
-        <version>${checkstyle-plugin.version}</version>
-        <configuration>
-          <includeResources>false</includeResources>
-          <includeTestResources>false</includeTestResources>
-          <checkstyleRules>
-            <module name="Checker">
-              <property name="localeLanguage" value="en" />
-              <module name="TreeWalker">
-                <module name="IllegalImport" />
-                <module name="RedundantImport" />
-                <module name="UnusedImports" />
-                <module name="PackageName">
-                  <property name="format" value="^[a-z]+(\.[a-z][a-z0-9]*)*$" />
-                </module>
-                <module name="FinalClass" />
-                <module name="MissingOverride" />
-                <module name="AvoidDoubleBraceInitialization" />
-                <module name="AvoidEscapedUnicodeCharacters" />
-                <module name="BooleanExpressionComplexity">
-                  <property name="max" value="5" />
-                </module>
-                <module name="DefaultComesLast" />
-                <module name="FallThrough" />
-                <module name="InnerAssignment" />
-                <module name="LambdaParameterName">
-                  <property name="format" value="^[a-z]([a-zA-Z0-9]+)*$" />
-                </module>
-                <module name="OneStatementPerLine" />
-                <module name="UnusedLocalVariable" />
-              </module>
-            </module>
-          </checkstyleRules>
-        </configuration>
-        <dependencies>
-          <dependency>
-            <groupId>com.puppycrawl.tools</groupId>
-            <artifactId>checkstyle</artifactId>
-            <version>${puppycrawl-checkstyle.version}</version>
-          </dependency>
-        </dependencies>
-        <executions>
-          <execution>
-            <phase>validate</phase>
-            <goals>
-              <goal>check</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
-
-      <plugin>
-        <groupId>org.cyclonedx</groupId>
-        <version>${cyclonedx-maven-plugin.version}</version>
-        <artifactId>cyclonedx-maven-plugin</artifactId>
-        <executions>
-          <execution>
-            <phase>deploy</phase>
-            <goals>
-              <goal>makeAggregateBom</goal>
-            </goals>
-          </execution>
-        </executions>
-        <configuration>
-          <projectType>library</projectType>
-          <includeBomSerialNumber>true</includeBomSerialNumber>
-          <includeCompileScope>true</includeCompileScope>
-          <includeProvidedScope>true</includeProvidedScope>
-          <includeRuntimeScope>true</includeRuntimeScope>
-          <includeSystemScope>true</includeSystemScope>
-          <includeTestScope>false</includeTestScope>
-          <includeLicenseText>false</includeLicenseText>
-          <outputReactorProjects>true</outputReactorProjects>
-          <outputFormat>json</outputFormat>
-          <outputName>bom</outputName>
-          <outputDirectory>${project.basedir}/bom/</outputDirectory><!-- usually target, if not redefined in pom.xml -->
-          <verbose>false</verbose><!-- = ${cyclonedx.verbose} -->
-        </configuration>
-      </plugin>
-      <!-- Enable to check dependecy conflicts -->
-      <!--plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-enforcer-plugin</artifactId>
-        <version>3.0.0-M2</version>
-        <executions>
-          <execution>
-            <id>enforce</id>
-            <configuration>
-              <rules>
-                <dependencyConvergence/>
-              </rules>
-            </configuration>
-            <goals>
-              <goal>enforce</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin-->
-    </plugins>
-  </build>
-  <profiles>
-    <profile>
-      <id>native</id>
-      <activation>
-        <property>
-          <name>native</name>
-        </property>
-      </activation>
-      <properties>
-        <skipITs>false</skipITs>
-        <quarkus.package.type>native</quarkus.package.type>
-      </properties>
-    </profile>
-  </profiles>
+ */</content>
+                        </licenseHeader>
+                    </java>
+                    <formats>
+                        <format>
+                            <includes>
+                                <include>src/**/*.go</include>
+                                <include>src/test/fixtures/**/go.mod</include>
+                                <include>src/test/fixtures/**/*.c</include>
+                                <include>src/test/fixtures/**/*.cpp</include>
+                                <include>src/test/fixtures/**/*.HPP</include>
+                                <include>src/test/fixtures/**/*.java</include>
+                                <include>src/test/fixtures/**/*.cs</include>
+                            </includes>
+                            <licenseHeader>
+                                <content>// Copyright (C) $YEAR PQCA
+// SPDX-License-Identifier: Apache-2.0</content>
+                                <delimiter>(?!// (Copyright \(C\)|SPDX-License-Identifier:))</delimiter>
+                            </licenseHeader>
+                        </format>
+                        <format>
+                            <includes>
+                                <include>.gitattributes</include>
+                                <include>.github/workflows/*.yml</include>
+                                <include>policies/*.yaml</include>
+                                <include>bin/cbomkit</include>
+                                <include>install.sh</include>
+                                <include>scripts/*.sh</include>
+                                <include>src/**/*.properties</include>
+                                <include>src/main/resources/META-INF/services/*</include>
+                                <include>src/test/fixtures/**/CMakeLists.txt</include>
+                                <include>src/test/fixtures/**/*.py</include>
+                                <include>src/test/resources/ignore/*.tsv</include>
+                            </includes>
+                            <licenseHeader>
+                                <content># Copyright (C) $YEAR PQCA
+# SPDX-License-Identifier: Apache-2.0</content>
+                                <skipLinesMatching>^#!</skipLinesMatching>
+                                <delimiter>(?!# (Copyright \(C\)|SPDX-License-Identifier:))</delimiter>
+                            </licenseHeader>
+                        </format>
+                        <format>
+                            <includes>
+                                <include>pom.xml</include>
+                                <include>src/**/*.xml</include>
+                                <include>README.md</include>
+                                <include>CONTRIBUTING.md</include>
+                                <include>docs/**/*.md</include>
+                                <include>src/**/*.md</include>
+                            </includes>
+                            <licenseHeader>
+                                <content><![CDATA[<!-- Copyright (C) $YEAR PQCA -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->]]></content>
+                                <skipLinesMatching>^&lt;\?xml</skipLinesMatching>
+                                <delimiter>(?!&lt;!-- (Copyright \(C\)|SPDX-License-Identifier:))</delimiter>
+                            </licenseHeader>
+                        </format>
+                    </formats>
+                </configuration>
+                <executions>
+                    <execution>
+                        <phase>validate</phase>
+                        <goals><goal>apply</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.16.0</version>
+            </plugin>
+            <plugin>
+                <groupId>io.github.download-maven-plugin</groupId>
+                <artifactId>download-maven-plugin</artifactId>
+                <version>2.2.0</version>
+                <configuration>
+                    <alwaysVerifyChecksum>true</alwaysVerifyChecksum>
+                    <readTimeOut>30000</readTimeOut>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>fetch-betterleaks-rules</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>wget</goal></goals>
+                        <configuration>
+                            <uri>${betterleaks.baseUrl}/config/betterleaks.toml</uri>
+                            <sha256>${betterleaks.rules.sha256}</sha256>
+                            <outputDirectory>${project.build.outputDirectory}/betterleaks</outputDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>fetch-betterleaks-license</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>wget</goal></goals>
+                        <configuration>
+                            <uri>${betterleaks.baseUrl}/LICENSE</uri>
+                            <sha256>${betterleaks.license.sha256}</sha256>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF/licenses</outputDirectory>
+                            <outputFileName>Betterleaks-LICENSE</outputFileName>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>prepare-theia-fixtures</id>
+                        <phase>pre-integration-test</phase>
+                        <goals><goal>wget</goal></goals>
+                        <configuration>
+                            <uri>https://codeload.github.com/cbomkit/cbomkit-theia/zip/${theia.revision}</uri>
+                            <sha256>${theia.sha256}</sha256>
+                            <outputDirectory>${project.build.directory}/theia-fixtures</outputDirectory>
+                            <outputFileName>theia.zip</outputFileName>
+                            <unpack>true</unpack>
+                            <includes>
+                                <include>*/testdata/certificate/dir/cert.pem</include>
+                                <include>*/testdata/encrypted_key/dir/pbes2.pem</include>
+                                <include>*/testdata/openssl/dir/openssl.cnf</include>
+                                <include>*/testdata/pqc_key/dir/mlkem768_public.pem</include>
+                                <include>*/testdata/private_key/dir/rsa.pem</include>
+                                <include>*/testdata/secrets/dir/generic/uuids.txt</include>
+                                <include>*/testdata/secrets/dir/jwt/test_jwt.txt</include>
+                                <include>*/testdata/secrets/dir/rsa/ssh_rsa</include>
+                                <include>*/testdata/secrets/dir/rsa/ssh_rsa.pub</include>
+                                <include>*/testdata/secrets/dir/vendors/datadog.txt</include>
+                                <include>*/testdata/secrets/dir/vendors/not_okta.txt</include>
+                                <include>*/testdata/secrets/dir/vendors/sendgrid.py</include>
+                            </includes>
+                            <fileMappers>
+                                <fileMapper implementation="org.codehaus.plexus.components.io.filemappers.RegExpFileMapper">
+                                    <pattern>^[^/]+/testdata/([^/]+)/dir/(.+)$</pattern>
+                                    <replacement>$1/$2</replacement>
+                                </fileMapper>
+                            </fileMappers>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.11.0</version>
+                <executions>
+                    <execution>
+                        <id>collect-runtime-notices</id>
+                        <phase>prepare-package</phase>
+                        <goals><goal>unpack-dependencies</goal></goals>
+                        <configuration>
+                            <includeScope>runtime</includeScope>
+                            <includes>META-INF/LICENSE*,META-INF/NOTICE*,META-INF/THIRD-PARTY-NOTICES.txt,about.html</includes>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF/third-party</outputDirectory>
+                            <useSubDirectoryPerArtifact>true</useSubDirectoryPerArtifact>
+                            <fileMappers>
+                                <fileMapper implementation="org.codehaus.plexus.components.io.filemappers.FlattenFileMapper"/>
+                            </fileMappers>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <archive><manifest>
+                        <mainClass>org.pqca.Main</mainClass>
+                        <addClasspath>true</addClasspath>
+                        <classpathPrefix>lib/</classpathPrefix>
+                    </manifest></archive>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <version>3.8.0</version>
+                <configuration>
+                    <descriptors><descriptor>src/assembly/distribution.xml</descriptor></descriptors>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>stage-cli</id><phase>package</phase><goals><goal>single</goal></goals>
+                        <configuration>
+                            <formats><format>dir</format></formats>
+                            <attach>false</attach>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>package-cli</id><phase>package</phase><goals><goal>single</goal></goals>
+                        <configuration>
+                            <formats><format>tar.gz</format></formats>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.5.4</version>
+                <executions>
+                    <execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

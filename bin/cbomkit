@@ -1,0 +1,33 @@
+#!/bin/sh
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+
+if [ "$(uname -s)" = Linux ]; then
+    # Java 21 falls back to ASCII if any locale category fails to load.
+    # GNU locale can warn and still exit 0, so check stderr as well.
+    if ! warnings=$(locale 2>&1 >/dev/null) || [ -n "$warnings" ]; then
+        export LC_ALL=C.UTF-8
+    fi
+
+    case ${LC_ALL:-${LC_CTYPE:-${LANG:-C}}} in
+        C|POSIX)
+            if [ -n "${LC_ALL:-}" ]; then
+                export LC_ALL=C.UTF-8
+            else
+                export LC_CTYPE=C.UTF-8
+            fi
+            ;;
+    esac
+
+    # Resolve the installer's symlink before locating the bundled launcher.
+    launcher=$(readlink -f -- "$0")
+    dist=${launcher%/*}
+    if [ ! -f "$dist/cbomkit.jar" ]; then
+        exec "$dist/../lib/cbomkit" "$@"
+    fi
+else
+    dist=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+fi
+
+exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$dist/cbomkit.jar:$dist/lib/*" org.pqca.Main "$@"

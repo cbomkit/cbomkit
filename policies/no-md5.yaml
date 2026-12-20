@@ -1,0 +1,10 @@
+# Copyright (C) 2026 PQCA
+# SPDX-License-Identifier: Apache-2.0
+name: no-md5@1
+rule:
+  aggregate:
+    - condition: >-
+        component.?cryptoProperties.assetType.orValue('') == 'algorithm'
+        && component.name == 'MD5'
+      output: >-
+        {'rule': 'md5', 'message': 'MD5 is not collision resistant.'}
