@@ -132,7 +132,12 @@ jobs:
           grep -q 'SHA-256' target/cbom.json
           cbomkit eval target/cbom.json --policy policies/no-md5.yaml > target/eval.json
           grep -q '"passed":true' target/eval.json
-          if [[ "$RUNNER_OS" == macOS ]]; then
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            mkdir target/certs
+            cp src/test/resources/fixtures/ec-certificate.pem target/certs/Főtanúsítvány.crt
+            LC_ALL=C cbomkit scan dir target/certs -o target/certs.json
+            grep -Fq 'Főtanúsítvány.crt' target/certs.json
+          elif [[ "$RUNNER_OS" == macOS ]]; then
             codesign --verify --deep --strict "$HOME/.local/lib/cbomkit/cbomkit.app"
           fi
 
