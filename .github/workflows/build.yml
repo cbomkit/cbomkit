@@ -10,16 +10,16 @@ permissions:
 
 on:
   push:
-    branches: ['3.x', 'release/3.*']
+    branches: ['main', 'release/3.*']
   pull_request:
-    branches: ['3.x']
+    branches: ['main']
   workflow_dispatch:
 
 jobs:
   verify:
     runs-on: ubuntu-latest
     env:
-      RUN_E2E: ${{ github.event_name == 'push' && github.ref == 'refs/heads/3.x' }}
+      RUN_E2E: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       packages: read
@@ -43,7 +43,7 @@ jobs:
               exit 1
             fi
           elif [[ "$version" != 3.*-SNAPSHOT ]]; then
-            echo "Keep 3.x on a SNAPSHOT. Set $version only on release/$version." >&2
+            echo "Keep main on a 3.x SNAPSHOT. Set $version only on release/$version." >&2
             exit 1
           fi
 
