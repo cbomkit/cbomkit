@@ -132,7 +132,15 @@ jobs:
           grep -q 'SHA-256' target/cbom.json
           cbomkit eval target/cbom.json --policy policies/no-md5.yaml > target/eval.json
           grep -q '"passed":true' target/eval.json
-          if [[ "$RUNNER_OS" == macOS ]]; then
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # A single non-ASCII file name used to stop the entire scan (#468).
+            mkdir target/locale
+            echo text > target/locale/é.txt
+            for locale in C cbomkit_MISSING.UTF-8; do
+              env LC_ALL="$locale" cbomkit scan dir target/locale -o "target/$locale.json"
+              test -s "target/$locale.json"
+            done
+          elif [[ "$RUNNER_OS" == macOS ]]; then
             codesign --verify --deep --strict "$HOME/.local/lib/cbomkit/cbomkit.app"
           fi
 

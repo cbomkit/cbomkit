@@ -29,6 +29,8 @@ The report includes [Git metadata](reference/reports.md#git-metadata) when avail
 
 Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB. Only directory scans accept a custom [lifecycle phase](reference/reports.md#lifecycle-phase).
 
+On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
+
 ### Container images
 
 Use a fully qualified registry reference or an OCI layout directory. Select a named image in a layout with `./oci-layout:tag` or `./oci-layout@sha256:…`. A platform index must contain a single entry or one unambiguous Linux entry for the host CPU.

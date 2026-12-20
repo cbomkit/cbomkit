@@ -22,14 +22,19 @@ esac
 work=$(mktemp -d "$PWD/target/jpackage.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 tar -xzf target/cbomkit-dist.tar.gz -C "$work"
-# The Maven distribution's shell launcher needs system Java. jpackage replaces it.
-rm "$work/cbomkit/cbomkit"
+mv "$work/cbomkit/cbomkit" "$work/launcher"
 
 # macOS requires a positive first version number, even for 0.x releases.
 jpackage "${options[@]}" \
     --app-version "${GITHUB_RUN_NUMBER:-1}" \
     --input "$work/cbomkit" --main-jar cbomkit.jar --dest "$work/image" \
     --add-modules java.se,jdk.charsets,jdk.compiler,jdk.crypto.ec,jdk.management,jdk.unsupported,jdk.zipfs
+
+if [[ "$os" == linux ]]; then
+    # Set the filename locale before jpackage starts the bundled JVM.
+    mv "$work/image/$image/bin/cbomkit" "$work/image/$image/lib/cbomkit"
+    mv "$work/launcher" "$work/image/$image/bin/cbomkit"
+fi
 
 archive="cbomkit-$os-$arch.tar.gz"
 mkdir -p target/release

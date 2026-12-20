@@ -26,7 +26,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.pqca.fixture.Pkcs7Bundles;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -36,6 +40,41 @@ import java.util.regex.Pattern;
 
 class PackagedCliIT {
     @TempDir Path temp;
+
+    @ParameterizedTest
+    @CsvSource({"NetLock_Arany_=Class_Gold=_Főtanúsítvány.crt, notes.txt", "server.crt, é.txt"})
+    void nonAsciiFileNamesPreserveFindingsAcrossLocales(String certificate, String text) throws Exception {
+        var der = Pkcs7Bundles.certificate("server").getEncoded();
+        var files = Map.of(
+                certificate, Pkcs7Bundles.pem("CERTIFICATE", der).getBytes(StandardCharsets.US_ASCII),
+                text, "text\n".getBytes(StandardCharsets.UTF_8));
+        Path root = Files.createDirectory(temp.resolve("dir"));
+        for (var file : files.entrySet()) {
+            Files.write(root.resolve(file.getKey()), file.getValue());
+        }
+        OciImages.write(temp.resolve("image"), files);
+
+        List<Map<String, String>> locales = List.of(
+                Map.of("LC_ALL", "C"),
+                Map.of(),
+                Map.of("LANG", "cbomkit_MISSING.UTF-8"));
+        for (String scanner : List.of("dir", "image")) {
+            var baseline = scanWithLocale(scanner, Map.of("LC_ALL", "C.UTF-8"));
+            assertEquals(List.of("CN=server"), baseline.findValuesAsText("subjectName"));
+            assertEquals(List.of(certificate), locations(baseline));
+            var expected = graph(baseline);
+            for (var env : locales) {
+                assertEquals(expected, graph(scanWithLocale(scanner, env)), scanner + " with " + env);
+            }
+        }
+    }
+
+    private JsonNode scanWithLocale(String scanner, Map<String, String> env) throws Exception {
+        Path output = temp.resolve(scanner + ".json");
+        Files.deleteIfExists(output);
+        run(temp, env, "scan", scanner, temp.resolve(scanner).toString(), "-o", output.toString());
+        return readReport(output, Version.VERSION_17);
+    }
 
     @Test
     void allModulesAndLanguagesShareOneReport() throws Exception {
