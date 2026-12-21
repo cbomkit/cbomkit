@@ -67,9 +67,10 @@ public final class ScanRequest {
             throw new IOException("Expected a directory: " + target);
         }
 
-        // Apply .cbomkitignore and --ignore alongside the scanner's own rules.
+        // Apply the ignore patterns and skip the root ignore file itself.
         final IgnorePatterns patterns = IgnorePatterns.fromFile(root).and(ignorePatterns);
-        final PathFilter filter = patterns.appliedTo(scannerFilter);
+        final PathFilter filter =
+                patterns.appliedTo(scannerFilter).withoutFile(IgnorePatterns.FILE_NAME);
         return new DirectoryTree(root, excludeGeneratedCbom(root, filter));
     }
 

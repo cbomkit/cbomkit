@@ -23,7 +23,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.function.Consumer;
 import org.pqca.files.DirectoryTree;
-import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
@@ -63,11 +62,8 @@ public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull
     public ScanMetadata scan(@Nonnull ScanRequest request, @Nonnull Consumer<List<INode>> findings)
             throws IOException {
-        // Keep the ignore file itself out of the scan.
-        final DirectoryTree directory =
-                request.targetDirectory(PathFilter.ALL.withoutFile(IgnorePatterns.FILE_NAME));
-
         // Configure the detectors against the same root used for traversal.
+        final DirectoryTree directory = request.targetDirectory(PathFilter.ALL);
         var detectors = FileDetectors.create(files, directory.root());
         var analyzer = new FileAnalyzer(detectors, findings);
 
