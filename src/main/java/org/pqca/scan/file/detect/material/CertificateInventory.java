@@ -23,22 +23,33 @@ import com.ibm.mapper.model.PublicKey;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import javax.security.auth.x500.X500Principal;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.ScanMetadata;
+import org.pqca.scan.file.detect.FileContent;
 
 /**
  * Keep one signed object per certificate component, plus every occurrence for the writer. A
  * component is one whole certificate with one set of OpenSSL trust settings.
  */
-public final class CertificateInventory {
+final class CertificateInventory {
+    @Nullable private final Path ccadb;
+    @Nonnull private final TrustStoreLocations trustStores;
     @Nonnull private final Map<String, Observed> certificates = new LinkedHashMap<>();
+
+    CertificateInventory(@Nullable Path ccadb, @Nonnull TrustStoreLocations trustStores) {
+        this.ccadb = ccadb;
+        this.trustStores = trustStores;
+    }
 
     private record Observed(
             @Nonnull X509CertificateHolder holder, @Nonnull List<Certificate> occurrences) {
@@ -57,7 +68,11 @@ public final class CertificateInventory {
         }
     }
 
-    public void add(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
+    void readConfiguration(@Nonnull FileContent file) {
+        trustStores.readConfiguration(file);
+    }
+
+    void add(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
         String identity = node.getIdentity().orElseThrow();
         Observed observed =
                 certificates.computeIfAbsent(
@@ -65,14 +80,25 @@ public final class CertificateInventory {
         observed.occurrences().add(node);
     }
 
-    public boolean isEmpty() {
-        return certificates.isEmpty();
+    @Nonnull
+    ScanMetadata finish(@Nonnull Consumer<List<INode>> findings) throws IOException {
+        // Skip the bundled index when there are no certificates. Always validate an explicit file.
+        if (certificates.isEmpty() && ccadb == null) {
+            return ScanMetadata.EMPTY;
+        }
+
+        // Resolve issuers and trust only after all files have contributed to the inventory.
+        CcadbSnapshot snapshot = CcadbSnapshot.load(ccadb);
+        if (!certificates.isEmpty()) {
+            findings.accept(resolve(snapshot));
+        }
+
+        // Report the snapshot date even when an explicit snapshot was only validated.
+        return ScanMetadata.of(Map.of("cbomkit:ccadbDate", snapshot.date().toString()), List.of());
     }
 
     @Nonnull
-    public List<INode> resolve(
-            @Nonnull CcadbSnapshot snapshot, @Nonnull TrustStoreLocations trustStores)
-            throws IOException {
+    private List<INode> resolve(@Nonnull CcadbSnapshot snapshot) throws IOException {
         // Index all subjects and mark trust before resolving any issuer links.
         Map<X500Principal, List<Observed>> subjects = new HashMap<>();
         for (Observed entry : certificates.values()) {

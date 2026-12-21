@@ -20,47 +20,113 @@ package org.pqca.scan.file.detect;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.ibm.mapper.model.Configuration;
+import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.PrivateKey;
+import com.ibm.output.cyclondx.CBOMOptions;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
+import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.output.CbomBuilder;
-import org.pqca.scan.file.detect.credentials.Confidence;
-import org.pqca.scan.file.detect.material.TrustStoreLocations;
+import org.pqca.scan.ScanMetadata;
+import org.pqca.scan.file.FileDetectors;
+import org.pqca.scan.file.FileScanOptions;
 
 class FileAnalyzerTest {
+    private static FileAnalyzer newAnalyzer(Path root, Consumer<List<INode>> findings) {
+        return new FileAnalyzer(FileDetectors.create(new FileScanOptions(), root), findings);
+    }
+
+    private record ReportingDetector(String name) implements Detector {
+        @Override
+        public void detect(FileContent file, Findings findings) {
+            fail("An empty walk should only call finish");
+        }
+
+        @Override
+        public ScanMetadata finish(Consumer<List<INode>> findings) {
+            findings.accept(List.of(new Credential(name, "config.env", 1)));
+            return ScanMetadata.of(
+                    Map.of(name, "enabled", "last", name),
+                    List.of(new CBOMOptions.Tool(name, "Example", null)));
+        }
+    }
+
+    @Test
+    void finishesAllDetectorsInOrderEvenForAnEmptyTree() throws Exception {
+        // Two detectors contribute their own findings, properties and tools.
+        var batches = new ArrayList<List<INode>>();
+        var analyzer =
+                new FileAnalyzer(
+                        List.of(new ReportingDetector("first"), new ReportingDetector("second")),
+                        batches::add);
+
+        // Finishing preserves registration order and the last value of a shared property.
+        var metadata = analyzer.finish();
+        assertEquals(
+                List.of("first", "second"),
+                batches.stream().map(batch -> batch.getFirst().asString()).toList());
+        assertEquals(
+                List.of("first", "second"),
+                metadata.tools().stream().map(CBOMOptions.Tool::name).toList());
+        assertEquals(
+                Map.of("first", "enabled", "second", "enabled", "last", "second"),
+                metadata.properties());
+    }
+
     @Test
     void emitsFindingsDuringTheWalkWithoutLoadingACertificateIndex(@TempDir Path root)
             throws Exception {
-        // Check the callback before the tree offers the next file.
+        // Visit the same configuration at two distinct paths.
         Path config = Files.writeString(root.resolve("openssl.cnf"), "MinProtocol = TLSv1.2\n");
         var batches = new ArrayList<List<INode>>();
-        FileTree tree =
-                visitor -> {
-                    visitor.visit(new ScanFile("a/openssl.cnf", config));
-                    assertEquals(1, batches.size());
-                    visitor.visit(new ScanFile("b/openssl.cnf", config));
-                };
+        var analyzer = newAnalyzer(root, batches::add);
 
-        // The analyzer leaves the nodes separate for the report collector.
-        var metadata =
-                FileAnalyzer.analyze(
-                        tree,
-                        Confidence.DEFAULT,
-                        null,
-                        new TrustStoreLocations(List.of(), root),
-                        batches::add);
-        assertEquals(2, batches.size());
+        // Each visit publishes its own batch before the next file arrives.
+        analyzer.visit(new ScanFile("a/openssl.cnf", config));
+        assertEquals(1, batches.size());
         assertInstanceOf(Configuration.class, batches.getFirst().getFirst());
-        assertTrue(metadata.properties().isEmpty());
+        analyzer.visit(new ScanFile("b/openssl.cnf", config));
+        assertEquals(2, batches.size());
+
+        // Finishing without certificates needs no snapshot or extra batch.
+        assertTrue(analyzer.finish().properties().isEmpty());
+        assertEquals(2, batches.size());
+    }
+
+    @Test
+    void detectorsShareClaimedLinesOnlyWithinTheCurrentFile(@TempDir Path root) throws Exception {
+        // Both the synthetic credential and the key would match a later detector.
+        String token = "AK" + "IA" + "BCDEFGHIJK7253QZ";
+        String key = OpenSshKeys.pem("none", "none", new byte[0]);
+        Path mixed =
+                Files.writeString(root.resolve("mixed"), "CipherString = " + token + "\n" + key);
+        Path clean = Files.writeString(root.resolve("clean"), "MinProtocol = TLSv1.2\n");
+
+        // The second file reuses the line number claimed by the credential in the first.
+        var batches = new ArrayList<List<INode>>();
+        var analyzer = newAnalyzer(root, batches::add);
+        analyzer.visit(new ScanFile("a/openssl.cnf", mixed));
+        analyzer.visit(new ScanFile("b/openssl.cnf", clean));
+        analyzer.finish();
+
+        // The key takes precedence over credentials, and credentials over configuration.
+        assertEquals(2, batches.size());
+        assertEquals(2, batches.getFirst().size());
+        assertInstanceOf(PrivateKey.class, batches.getFirst().getFirst());
+        assertInstanceOf(Credential.class, batches.getFirst().getLast());
+        assertEquals(1, batches.getLast().size());
+        assertInstanceOf(Configuration.class, batches.getLast().getFirst());
     }
 
     @Test
@@ -75,21 +141,20 @@ class FileAnalyzerTest {
 
         // Reverse the walk to catch a format chosen from whichever file was visited first.
         for (var order : List.of(copies, copies.reversed())) {
-            FileTree tree =
-                    visitor -> {
-                        for (ScanFile file : order) {
-                            visitor.visit(file);
-                        }
-                    };
+            // Hold certificates until the complete set of issuers is known.
+            var batches = new ArrayList<List<INode>>();
+            var analyzer = newAnalyzer(root, batches::add);
+            for (ScanFile file : order) {
+                analyzer.visit(file);
+            }
+            assertTrue(batches.isEmpty());
+
+            // Only finish publishes the deferred certificates and snapshot date.
+            var metadata = analyzer.finish();
+            assertEquals(1, batches.size());
             Path output = root.resolve("report.json");
             var builder = new CbomBuilder(Version.VERSION_17);
-            var metadata =
-                    FileAnalyzer.analyze(
-                            tree,
-                            Confidence.DEFAULT,
-                            null,
-                            new TrustStoreLocations(List.of(), root),
-                            builder::add);
+            builder.add(batches.getFirst());
             builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
 
             // Check that merging keeps both occurrences without picking one encoding.

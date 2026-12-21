@@ -143,7 +143,9 @@ mvn test -DbetterleaksRuleTests="$work/rule-tests.json"
 
 ## Code layout
 
-The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/). Directory and image scans run the file detectors in order. Each detector claims the lines it reports so that later detectors skip them. This keeps a decoded key from appearing again as a credential and a credential from being copied into a configuration setting. Code scans pass the file tree to the language analyzers instead.
+The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/). Directory and image scans use [`FileDetectors.create`](src/main/java/org/pqca/scan/file/FileDetectors.java) to configure fresh detectors for each scan. [`FileAnalyzer`](src/main/java/org/pqca/scan/file/detect/FileAnalyzer.java) visits each file and runs the detectors in registration order. Each detector claims the lines it reports so that later detectors skip them. This keeps a decoded key from appearing again as a credential and a credential from being copied into a configuration setting. Code scans pass the file tree to the language analyzers instead.
+
+After a successful walk, the scanner calls `FileAnalyzer.finish()` once. A detector can override [`Detector.finish`](src/main/java/org/pqca/scan/file/detect/Detector.java) to publish findings that depend on multiple files and return scan metadata. For example, `MaterialDetector` resolves certificate issuers after it has seen the entire tree.
 
 | Package | Responsibility |
 | --- | --- |
@@ -152,7 +154,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | `files` | File trees, path filters, and ignore patterns |
 | `scan` | Scanner plugin interface, shared scan options, scan request and metadata |
 | `scan.code` | Git metadata, languages, and module assignment for the upstream analyzers |
-| `scan.file` | Options shared by the directory and image scanners |
+| `scan.file` | Options and detector registration shared by the directory and image scanners |
 | `scan.file.directory` | Directory scanner |
 | `scan.file.image` | Image references, manifest selection, layer application, and the final filesystem |
 | `scan.file.detect` | File analysis, text or binary classification, detector interface, per-file findings, and claimed lines |

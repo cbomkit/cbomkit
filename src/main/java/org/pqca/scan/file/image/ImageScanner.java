@@ -46,9 +46,9 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.detect.FileAnalyzer;
-import org.pqca.scan.file.detect.material.TrustStoreLocations;
 import org.pqca.scan.file.image.ImageReference.Layout;
 import org.pqca.scan.file.image.ImageReference.Remote;
 
@@ -222,14 +222,14 @@ public final class ImageScanner implements ScannerPlugin {
                 }
             }
 
+            // Image paths have no corresponding directory on the host.
+            var detectors = FileDetectors.create(files, null);
+            var analyzer = new FileAnalyzer(detectors, findings);
+
             // Apply exclusions to the surviving paths after merging all layers.
             LOG.info("Scanning files in the final image filesystem...");
-            return FileAnalyzer.analyze(
-                    request.ignorePatterns().appliedTo(filesystem),
-                    files.confidence(),
-                    files.ccadb(),
-                    new TrustStoreLocations(files.trustStores(), null),
-                    findings);
+            request.ignorePatterns().appliedTo(filesystem).forEach(analyzer);
+            return analyzer.finish();
         }
     }
 }

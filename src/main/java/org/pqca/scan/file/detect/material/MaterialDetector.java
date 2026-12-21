@@ -21,11 +21,15 @@ import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.Findings;
@@ -36,41 +40,65 @@ import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedCertificate;
  * binary match claims the whole file; an embedded match claims only its enclosing value.
  */
 public final class MaterialDetector implements Detector {
+    @Nullable private final CertificateInventory certificates;
+
+    /** Reports all material immediately when inspecting a single file. */
+    public MaterialDetector() {
+        certificates = null;
+    }
+
+    /** Collects certificates and trust settings across a tree for resolution in {@link #finish}. */
+    public MaterialDetector(@Nullable Path ccadb, @Nonnull TrustStoreLocations trustStores) {
+        certificates = new CertificateInventory(ccadb, trustStores);
+    }
+
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
+        // A trust configuration file can appear before or after the certificates it selects.
+        if (certificates != null) {
+            certificates.readConfiguration(file);
+        }
+        var material = new MaterialFindings(findings, certificates);
+
         // A recognized binary object accounts for the entire file.
-        if (reportBinary(file, file.location(), findings)) {
+        if (reportBinary(file, file.location(), material)) {
             findings.claimFile();
             return;
         }
 
         // Claim only the lines of blocks that decoded successfully.
         for (EncodedObject block : EncodedObjects.inText(file)) {
-            if (decodeAndReport(block, block.location(), findings)) {
+            if (decodeAndReport(block, block.location(), material)) {
                 findings.claim(block.location().lineNumber(), block.lastLine());
             }
         }
 
         // Embedded values carry locations in the original Kubernetes document.
         for (KubernetesData.Value value : KubernetesData.in(file)) {
-            detectEmbeddedValue(value, findings);
+            detectEmbeddedValue(value, material);
         }
+    }
+
+    @Override
+    @Nonnull
+    public ScanMetadata finish(@Nonnull Consumer<List<INode>> findings) throws IOException {
+        return certificates == null ? ScanMetadata.EMPTY : certificates.finish(findings);
     }
 
     /** Every block in a decoded value points back to the same base64 text in the manifest. */
     private static void detectEmbeddedValue(
-            @Nonnull KubernetesData.Value value, @Nonnull Findings findings) {
+            @Nonnull KubernetesData.Value value, @Nonnull MaterialFindings findings) {
         // Anchor a decoded binary object to the field that contained it.
         DetectionLocation source = value.location();
         if (reportBinary(value.content(), source, findings)) {
-            findings.claim(source.lineNumber(), value.lastLine());
+            findings.local().claim(source.lineNumber(), value.lastLine());
             return;
         }
 
         // Text blocks inside the decoded value share the field's source range.
         for (EncodedObject block : EncodedObjects.inText(value.content())) {
             if (decodeAndReport(block, source, findings)) {
-                findings.claim(source.lineNumber(), value.lastLine());
+                findings.local().claim(source.lineNumber(), value.lastLine());
             }
         }
     }
@@ -78,7 +106,7 @@ public final class MaterialDetector implements Detector {
     private static boolean reportBinary(
             @Nonnull FileContent content,
             @Nonnull DetectionLocation location,
-            @Nonnull Findings findings) {
+            @Nonnull MaterialFindings findings) {
         // Check stores first: JKS and JCEKS resemble OpenPGP packets, and PKCS#12 resembles DER.
         if (content.text().isEmpty() && KeyStores.detect(content.bytes(), location, findings)) {
             return true;
@@ -91,7 +119,7 @@ public final class MaterialDetector implements Detector {
     private static boolean decodeAndReport(
             @Nonnull EncodedObject object,
             @Nonnull DetectionLocation location,
-            @Nonnull Findings findings) {
+            @Nonnull MaterialFindings findings) {
         // Report an object only once it decodes and maps completely.
         try {
             List<DecodedMaterial> materials = MaterialDecoder.decode(object);

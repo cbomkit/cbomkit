@@ -29,9 +29,9 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.detect.FileAnalyzer;
-import org.pqca.scan.file.detect.material.TrustStoreLocations;
 
 public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull private final FileScanOptions files = new FileScanOptions();
@@ -67,12 +67,12 @@ public final class DirectoryScanner implements ScannerPlugin {
         final DirectoryTree directory =
                 request.targetDirectory(PathFilter.ALL.withoutFile(IgnorePatterns.FILE_NAME));
 
-        // Resolve trust store paths against the same directory used for scanning.
-        return FileAnalyzer.analyze(
-                directory,
-                files.confidence(),
-                files.ccadb(),
-                new TrustStoreLocations(files.trustStores(), directory.root()),
-                findings);
+        // Configure the detectors against the same root used for traversal.
+        var detectors = FileDetectors.create(files, directory.root());
+        var analyzer = new FileAnalyzer(detectors, findings);
+
+        // Finish only after every included file has been visited.
+        directory.forEach(analyzer);
+        return analyzer.finish();
     }
 }

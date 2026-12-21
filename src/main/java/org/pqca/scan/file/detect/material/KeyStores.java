@@ -39,7 +39,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.pqca.scan.file.detect.Findings;
 import org.pqca.scan.file.detect.material.Pkcs12Contents.CertificateBag;
 
 /**
@@ -55,7 +54,9 @@ final class KeyStores {
 
     /** A recognized store belongs to this detector even when it cannot be opened. */
     static boolean detect(
-            @Nonnull byte[] bytes, @Nonnull DetectionLocation source, @Nonnull Findings findings) {
+            @Nonnull byte[] bytes,
+            @Nonnull DetectionLocation source,
+            @Nonnull MaterialFindings findings) {
         // Probe the content before attempting a provider-specific load.
         KeyStore store = identifyStore(bytes);
         if (store == null) {
@@ -80,7 +81,7 @@ final class KeyStores {
             @Nonnull Pkcs12Contents contents,
             int entryCount,
             @Nonnull DetectionLocation source,
-            @Nonnull Findings findings)
+            @Nonnull MaterialFindings findings)
             throws IOException {
         // Point the warning at the containing field for embedded stores.
         if (contents.hasEncryptedData()) {
@@ -102,7 +103,9 @@ final class KeyStores {
     }
 
     private static void reportEntries(
-            @Nonnull KeyStore store, @Nonnull DetectionLocation source, @Nonnull Findings findings)
+            @Nonnull KeyStore store,
+            @Nonnull DetectionLocation source,
+            @Nonnull MaterialFindings findings)
             throws GeneralSecurityException, IOException {
         // The entry type determines whether the certificate is trusted or part of a key chain.
         String format = store.getType();
@@ -124,7 +127,7 @@ final class KeyStores {
             @Nonnull String format,
             @Nullable Certificate[] chain,
             @Nonnull DetectionLocation location,
-            @Nonnull Findings findings)
+            @Nonnull MaterialFindings findings)
             throws GeneralSecurityException, IOException {
         // Preserve the key occurrence even when the store exposes no certificate chain.
         if (chain == null || chain.length == 0) {
@@ -147,7 +150,7 @@ final class KeyStores {
     private static X509CertificateHolder reportCertificate(
             @Nonnull Certificate certificate,
             @Nonnull DetectionLocation location,
-            @Nonnull Findings findings)
+            @Nonnull MaterialFindings findings)
             throws GeneralSecurityException, IOException {
         var holder = new X509CertificateHolder(certificate.getEncoded());
         findings.addCertificate(MaterialMapper.certificate(holder, "DER", location), holder);
@@ -157,7 +160,7 @@ final class KeyStores {
     private static void reportStandaloneCertificate(
             @Nonnull CertificateBag bag,
             @Nonnull DetectionLocation source,
-            @Nonnull Findings findings)
+            @Nonnull MaterialFindings findings)
             throws IOException {
         // Keep a bag's optional friendly name in the detection context.
         String context = "PKCS12 certBag";

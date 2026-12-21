@@ -17,11 +17,15 @@
  */
 package org.pqca.scan.file.detect;
 
+import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
+import java.util.List;
+import java.util.function.Consumer;
+import org.pqca.scan.ScanMetadata;
 
 /**
- * Turns the contents of one file into mapper nodes.
+ * Inspects each file in one scan and optionally reports findings across files.
  *
  * <p>Detectors run in a fixed order over the same {@link Findings}. A detector claims the lines of
  * each finding it reports, and a later detector leaves claimed lines alone. That single rule keeps
@@ -30,4 +34,10 @@ import java.io.IOException;
  */
 public interface Detector {
     void detect(@Nonnull FileContent file, @Nonnull Findings findings) throws IOException;
+
+    /** Called once after a successful walk, including an empty one, in registration order. */
+    @Nonnull
+    default ScanMetadata finish(@Nonnull Consumer<List<INode>> findings) throws IOException {
+        return ScanMetadata.EMPTY;
+    }
 }

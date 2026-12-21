@@ -18,86 +18,72 @@
 package org.pqca.scan.file.detect;
 
 import com.ibm.mapper.model.INode;
+import com.ibm.output.cyclondx.CBOMOptions;
 import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
 import java.io.IOException;
-import java.nio.file.Path;
-import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.pqca.files.FileTree;
+import org.pqca.files.ScanFile;
 import org.pqca.scan.ScanMetadata;
-import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
-import org.pqca.scan.file.detect.credentials.Confidence;
-import org.pqca.scan.file.detect.credentials.CredentialDetector;
-import org.pqca.scan.file.detect.material.CcadbSnapshot;
-import org.pqca.scan.file.detect.material.CertificateInventory;
-import org.pqca.scan.file.detect.material.MaterialDetector;
-import org.pqca.scan.file.detect.material.TrustStoreLocations;
 
-/** Streams per-file findings and resolves certificate relationships across the whole tree. */
-public final class FileAnalyzer {
-    private FileAnalyzer() {}
+/**
+ * Streams findings from one file tree. Create a visitor for each scan and call {@link #finish()}
+ * once after the walk succeeds.
+ */
+public final class FileAnalyzer implements FileTree.Visitor {
+    @Nonnull private final List<Detector> detectors;
+    @Nonnull private final Consumer<List<INode>> findings;
 
-    private record FileScanMetadata(@Nonnull LocalDate ccadbDate) implements ScanMetadata {
-        @Override
-        @Nonnull
-        public Map<String, String> properties() {
-            return Map.of("cbomkit:ccadbDate", ccadbDate.toString());
+    /**
+     * @param detectors detectors for this scan, in the order they claim lines
+     * @param findings receives batches of nodes as they become available
+     */
+    public FileAnalyzer(
+            @Nonnull List<Detector> detectors, @Nonnull Consumer<List<INode>> findings) {
+        this.detectors = List.copyOf(detectors);
+        this.findings = findings;
+    }
+
+    @Override
+    public void visit(@Nonnull ScanFile file) throws IOException {
+        // Read once for all detectors, skipping empty and oversized files.
+        Optional<FileContent> content = FileContent.read(file);
+        if (content.isPresent()) {
+            detect(content.get());
         }
     }
 
-    /**
-     * @param confidence the lowest confidence of the credentials to report
-     * @param ccadb a local snapshot, or {@code null} to use the bundled one
-     * @param trustStores the trust locations and CA selections for this scan
-     * @param findings receives batches of nodes as they become available
-     */
+    private void detect(@Nonnull FileContent file) throws IOException {
+        // Share line claims between detectors only for this file.
+        Findings local = new Findings();
+        for (Detector detector : detectors) {
+            detector.detect(file, local);
+        }
+
+        // Stream the file's findings before visiting the next file.
+        List<INode> nodes = local.nodes();
+        if (!nodes.isEmpty()) {
+            findings.accept(nodes);
+        }
+    }
+
+    /** Publishes deferred findings and combines metadata in detector order. */
     @Nonnull
-    public static ScanMetadata analyze(
-            @Nonnull FileTree tree,
-            @Nonnull Confidence confidence,
-            @Nullable Path ccadb,
-            @Nonnull TrustStoreLocations trustStores,
-            @Nonnull Consumer<List<INode>> findings)
-            throws IOException {
-        // Claim key and certificate blocks first so later detectors skip them.
-        List<Detector> detectors =
-                List.of(
-                        new MaterialDetector(),
-                        new CredentialDetector(confidence),
-                        new OpenSslConfigDetector());
-
-        // Keep line claims local to each file and collect certificates across files.
-        final var certificates = new CertificateInventory();
-        tree.forEach(file -> {
-            Optional<FileContent> content = FileContent.read(file);
-            if (content.isPresent()) {
-                trustStores.readConfiguration(content.get());
-                Findings local = new Findings(certificates::add);
-                for (Detector detector : detectors) {
-                    detector.detect(content.get(), local);
-                }
-
-                List<INode> nodes = local.nodes();
-                if (!nodes.isEmpty()) {
-                    findings.accept(nodes);
-                }
-            }
-        });
-
-        // Avoid loading the index for a scan without certificates. Always check an explicit file.
-        if (certificates.isEmpty() && ccadb == null) {
-            return ScanMetadata.EMPTY;
+    public ScanMetadata finish() throws IOException {
+        // Keep tools in registration order. Later detectors can override a property.
+        var properties = new LinkedHashMap<String, String>();
+        var tools = new ArrayList<CBOMOptions.Tool>();
+        for (Detector detector : detectors) {
+            ScanMetadata metadata = detector.finish(findings);
+            properties.putAll(metadata.properties());
+            tools.addAll(metadata.tools());
         }
 
-        // Report the snapshot date even when an explicit snapshot was only validated.
-        CcadbSnapshot snapshot = CcadbSnapshot.load(ccadb);
-        if (!certificates.isEmpty()) {
-            findings.accept(certificates.resolve(snapshot, trustStores));
-        }
-        return new FileScanMetadata(snapshot.date());
+        // Capture the combined metadata for the report writer.
+        return ScanMetadata.of(properties, tools);
     }
 }
