@@ -192,6 +192,73 @@ class KeyMaterialDetectorTest {
     }
 
     @Test
+    void kubernetesListsReadSecretsWithExplicitOrInheritedKinds() throws Exception {
+        String cert = Base64.getEncoder().encodeToString(Pkcs7Bundles.certificate("tls").getEncoded());
+        String key = Base64.getEncoder().encodeToString(
+                KeyPairGenerator.getInstance("EC").generateKeyPair().getPrivate().getEncoded());
+        String yaml = """
+                items:
+                - data:
+                    tls.crt: %s
+                    tls.key: %s
+                """.formatted(cert, key);
+        String data = """
+                "data": {
+                    "tls.crt": "%s",
+                    "tls.key": "%s"
+                }
+                """.formatted(cert, key);
+        for (String manifest : List.of(
+                yaml + "  kind: Secret\nkind: List\n",
+                yaml + "kind: SecretList\n",
+                "{\"kind\":\"List\",\"items\":[{\"kind\":\"Secret\",\n" + data + "}]}",
+                "{\"kind\":\"SecretList\",\"items\":[{\n" + data + "}]}")) {
+            Findings findings = detect(FileContent.ofText("manifest", manifest));
+            assertEquals(2, findings.nodes().size());
+            var certificate = assertInstanceOf(Certificate.class, findings.nodes().getFirst());
+            var privateKey = assertInstanceOf(PrivateKey.class, findings.nodes().getLast());
+            assertEquals(3, certificate.getDetectionContext().lineNumber());
+            assertEquals(4, privateKey.getDetectionContext().lineNumber());
+            assertTrue(findings.claimed(3));
+            assertTrue(findings.claimed(4));
+        }
+    }
+
+    @Test
+    void kubernetesListsSkipMalformedAndUnrelatedItemsAndResolveAliasesOnce() {
+        String yaml = """
+                kind: List
+                items:
+                - kind: Secret
+                  data: {first: &key %1$s}
+                - null
+                - kind: Secret
+                  data: [invalid]
+                - data: {ignored: %1$s}
+                - kind: Other
+                  data: {ignored: %1$s}
+                - kind: ConfigMap
+                  data: {ignored: %1$s}
+                  binaryData: {alias: *key, second: %1$s}
+                ---
+                kind: SecretList
+                items:
+                - kind: ConfigMap
+                  data: {ignored: %1$s}
+                ---
+                kind: ConfigMapList
+                items:
+                - data: {ignored: %1$s}
+                  binaryData: {third: %1$s}
+                """.formatted(Base64.getEncoder().encodeToString(EC_PUBLIC_KEY));
+        Findings findings = detect(FileContent.ofText("lists.yaml", yaml));
+        assertEquals(3, findings.nodes().size());
+        for (int line = 1; line <= yaml.lines().count(); line++) {
+            assertEquals(line == 4 || line == 13 || line == 23, findings.claimed(line), "line " + line);
+        }
+    }
+
+    @Test
     void kubernetesKeepsDistinctLocationsForEqualValuesAndResolvesAliasesOnce() {
         String encoded = Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);
         String yaml = """

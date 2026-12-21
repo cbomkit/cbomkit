@@ -96,6 +96,38 @@ final class KubernetesData {
             return List.of();
         }
         String kind = resource.get("kind") instanceof String name ? name : "";
+        return switch (kind) {
+            case "List" -> listFields(resource.get("items"), null);
+            case "SecretList" -> listFields(resource.get("items"), "Secret");
+            case "ConfigMapList" -> listFields(resource.get("items"), "ConfigMap");
+            default -> resourceFields(resource, kind);
+        };
+    }
+
+    @Nonnull
+    private static List<String> listFields(@Nullable Object items, @Nullable String requiredKind) {
+        if (!(items instanceof List<?> list)) {
+            return List.of();
+        }
+        List<String> fields = new ArrayList<>();
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> resource)) {
+                continue;
+            }
+            // Typed lists can omit kind on each item. Never override an explicit kind.
+            Object kind = resource.containsKey("kind") ? resource.get("kind") : requiredKind;
+            if (requiredKind != null && !requiredKind.equals(kind)) {
+                continue;
+            }
+            if (kind instanceof String name && (name.equals("Secret") || name.equals("ConfigMap"))) {
+                fields.addAll(resourceFields(resource, name));
+            }
+        }
+        return fields;
+    }
+
+    @Nonnull
+    private static Collection<String> resourceFields(@Nonnull Map<?, ?> resource, @Nonnull String kind) {
         try {
             return switch (kind) {
                 case "Secret" -> MODELS.convertValue(resource, Secret.class).getData().values();
@@ -106,7 +138,7 @@ final class KubernetesData {
                 default -> List.of();
             };
         } catch (JacksonException | IllegalArgumentException malformed) {
-            // A malformed resource does not invalidate later documents in the same file.
+            // A malformed resource does not invalidate later items or documents.
             return List.of();
         }
     }
