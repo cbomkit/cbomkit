@@ -23,6 +23,7 @@ import jakarta.annotation.Nullable;
 import org.bouncycastle.asn1.ASN1BitString;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1Encoding;
+import org.bouncycastle.asn1.ASN1InputStream;
 import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1OctetString;
@@ -30,6 +31,7 @@ import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.ASN1Set;
 import org.bouncycastle.asn1.ASN1TaggedObject;
+import org.bouncycastle.asn1.ASN1UTF8String;
 import org.bouncycastle.asn1.DERNull;
 import org.bouncycastle.asn1.cms.CMSObjectIdentifiers;
 import org.bouncycastle.asn1.cms.ContentInfo;
@@ -52,7 +54,6 @@ import org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory;
 import org.bouncycastle.openssl.PEMEncryptedKeyPair;
 import org.bouncycastle.openssl.PEMKeyPair;
 import org.bouncycastle.openssl.PEMParser;
-import org.bouncycastle.openssl.X509TrustedCertificateBlock;
 import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.bouncycastle.util.io.pem.PemObject;
@@ -60,6 +61,7 @@ import org.pqca.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPrivateKey;
 import org.pqca.detect.keys.DecodedMaterial.DecodedPublicKey;
 import org.pqca.detect.keys.DecodedMaterial.EncryptedPrivateKey;
+import org.pqca.detect.keys.DecodedMaterial.OpenSslTrust;
 import org.pqca.detect.keys.DecodedMaterial.PemCipher;
 import org.pqca.detect.keys.DecodedMaterial.Pkcs8Scheme;
 
@@ -108,10 +110,13 @@ final class MaterialDecoder {
                 @Nullable PemObject object = parser.readPemObject();
                 return object == null ? List.of() : certificateOrBundle(object.getContent());
             }
+            // OpenSSL appends local trust settings (X509_AUX) to the signed certificate.
+            if (label.equals("TRUSTED CERTIFICATE")) {
+                @Nullable PemObject object = parser.readPemObject();
+                return object == null ? List.of() : List.of(trustedCertificate(object.getContent()));
+            }
             return switch (parser.readObject()) {
                 case X509CertificateHolder holder -> List.of(new DecodedCertificate(holder, "PEM"));
-                case X509TrustedCertificateBlock trusted ->
-                        List.of(new DecodedCertificate(trusted.getCertificateHolder(), "PEM"));
                 // A PKCS7 or CMS block holds a certificate set, as a .p7b in PEM form does.
                 case ContentInfo info -> certificateSet(info, "PEM");
                 case PEMKeyPair pair -> List.of(new DecodedPrivateKey(pair.getPrivateKeyInfo(), "PEM"));
@@ -310,6 +315,78 @@ final class MaterialDecoder {
             return certificateSet(ContentInfo.getInstance(sequence), "PEM");
         }
         return List.of(new DecodedCertificate(new X509CertificateHolder(der), "PEM"));
+    }
+
+    /** Like a malformed extension, unreadable trust settings must not hide the certificate. */
+    @Nonnull
+    private static DecodedCertificate trustedCertificate(@Nonnull byte[] content)
+            throws IOException {
+        try (ASN1InputStream input = new ASN1InputStream(content)) {
+            @Nullable ASN1Primitive certificate = input.readObject();
+            if (certificate == null) {
+                throw new IOException("Empty trusted certificate block");
+            }
+            var holder = new X509CertificateHolder(Certificate.getInstance(certificate));
+            @Nullable OpenSslTrust trust;
+            try {
+                trust = trustSettings(input.readObject());
+            } catch (IOException | RuntimeException malformed) {
+                trust = OpenSslTrust.UNREADABLE;
+            }
+            return new DecodedCertificate(holder, "PEM", trust);
+        }
+    }
+
+    /**
+     * OpenSSL's {@code X509_CERT_AUX}, whose fields are all optional but must appear in this order:
+     * {@code trust SEQUENCE OF OBJECT IDENTIFIER}, {@code reject [0] IMPLICIT SEQUENCE OF OBJECT
+     * IDENTIFIER}, {@code alias UTF8String}, {@code keyid OCTET STRING} and {@code other [1]
+     * IMPLICIT SEQUENCE OF AlgorithmIdentifier}. Only the first two carry a trust decision.
+     *
+     * @throws IllegalArgumentException for a field OpenSSL's trust store would reject
+     */
+    @Nullable
+    private static OpenSslTrust trustSettings(@Nullable ASN1Primitive aux) {
+        if (aux == null) {
+            return null;
+        }
+        @Nullable List<ASN1ObjectIdentifier> trusted = null;
+        @Nullable List<ASN1ObjectIdentifier> rejected = null;
+        int position = 0;
+        for (ASN1Encodable field : ASN1Sequence.getInstance(aux)) {
+            int order = auxField(field);
+            if (order < position) {
+                throw new IllegalArgumentException("Unexpected X509_AUX field");
+            }
+            position = order + 1;
+            if (order == 0) {
+                trusted = purposes((ASN1Sequence) field);
+            } else if (order == 1) {
+                rejected = purposes(ASN1Sequence.getInstance((ASN1TaggedObject) field, false));
+            }
+        }
+        return trusted == null && rejected == null ? null : OpenSslTrust.of(trusted, rejected);
+    }
+
+    /** The position of a field in {@code X509_CERT_AUX}, or -1 if it is not one of them. */
+    private static int auxField(@Nonnull ASN1Encodable field) {
+        return switch (field) {
+            case ASN1Sequence ignored -> 0;
+            case ASN1TaggedObject tagged when tagged.hasContextTag(0) -> 1;
+            case ASN1UTF8String ignored -> 2;
+            case ASN1OctetString ignored -> 3;
+            case ASN1TaggedObject tagged when tagged.hasContextTag(1) -> 4;
+            default -> -1;
+        };
+    }
+
+    @Nonnull
+    private static List<ASN1ObjectIdentifier> purposes(@Nonnull ASN1Sequence identifiers) {
+        List<ASN1ObjectIdentifier> purposes = new ArrayList<>(identifiers.size());
+        for (ASN1Encodable identifier : identifiers) {
+            purposes.add(ASN1ObjectIdentifier.getInstance(identifier));
+        }
+        return List.copyOf(purposes);
     }
 
     private static boolean isKeyEncryption(@Nonnull EncryptedPrivateKeyInfo info) {

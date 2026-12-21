@@ -26,6 +26,8 @@ import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.Sha256Fingerprint;
 
+import org.bouncycastle.cert.X509CertificateHolder;
+
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -119,8 +121,10 @@ public final class CcadbSnapshot {
         return date;
     }
 
-    void markMembership(@Nonnull Certificate certificate) {
-        Entry entry = byFingerprint.get(certificate.getIdentity().orElseThrow());
+    /** Match the whole certificate, whichever trust settings distinguish its component. */
+    void markMembership(@Nonnull Certificate certificate, @Nonnull X509CertificateHolder holder)
+            throws IOException {
+        Entry entry = byFingerprint.get(Sha256Fingerprint.of(holder.getEncoded()).hex());
         if (entry != null) {
             entry.roots().forEach(program -> certificate.addProperty("cbomkit:rootPrograms", program));
             entry.intermediates().forEach(

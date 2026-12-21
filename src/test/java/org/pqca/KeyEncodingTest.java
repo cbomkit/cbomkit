@@ -45,6 +45,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Date;
@@ -157,6 +158,80 @@ class KeyEncodingTest {
 
     private static byte[] pem(String label, byte[] der) {
         return Pkcs7Bundles.pem(label, der).getBytes(StandardCharsets.US_ASCII);
+    }
+
+    @Test
+    void mixedKubernetesListsKeepEachOccurrenceAndRedactPrivateKeys(@TempDir Path temp) throws Exception {
+        Path root = Files.createDirectory(temp.resolve("manifests"));
+        String certPem = Pkcs7Bundles.pem("CERTIFICATE", Pkcs7Bundles.certificate("tls").getEncoded());
+        var privateKey = KeyPairGenerator.getInstance("EC").generateKeyPair().getPrivate();
+        String keyPem = Pkcs7Bundles.pem("PRIVATE KEY", privateKey.getEncoded());
+        String cert = Base64.getEncoder().encodeToString(certPem.getBytes(StandardCharsets.US_ASCII));
+        String key = Base64.getEncoder().encodeToString(keyPem.getBytes(StandardCharsets.US_ASCII));
+        Files.writeString(root.resolve("list.yaml"), """
+                apiVersion: v1
+                items:
+                - apiVersion: v1
+                  kind: Secret
+                  data:
+                    tls.crt: %1$s
+                    tls.key: %2$s
+                - apiVersion: v1
+                  kind: ConfigMap
+                  binaryData:
+                    ca.crt: %1$s
+                kind: List
+                """.formatted(cert, key));
+        Files.writeString(root.resolve("list.json"), """
+                {"apiVersion": "v1", "kind": "List", "items": [
+                  {"apiVersion": "v1", "kind": "Secret", "data": {
+                    "tls.crt": "%1$s",
+                    "tls.key": "%2$s"
+                  }},
+                  {"apiVersion": "v1", "kind": "ConfigMap", "binaryData": {
+                    "ca.crt": "%1$s"
+                  }}
+                ]}
+                """.formatted(cert, key));
+        Files.writeString(root.resolve("malformed.json"), """
+                {"apiVersion": "v1", "kind": "List", "items": [
+                  {"apiVersion": "v1", "kind": "Secret", "data": ["%s"]}
+                ]}
+                """.formatted(key));
+
+        Path output = temp.resolve("report.json");
+        var result = CommandResult.run(0, "scan", "dir", root.toString(), "-o", output.toString());
+        String json = Files.readString(output);
+        for (String sensitive : List.of(key, keyPem.lines().skip(1).findFirst().orElseThrow())) {
+            assertFalse(json.contains(sensitive));
+            assertFalse(result.out().contains(sensitive));
+            assertFalse(result.err().contains(sensitive));
+        }
+        assertFalse(json.contains("credential@"));
+        var report = JSON.readTree(json);
+        assertEquals(1, report.findValues("certificateProperties").size());
+        var certificates = new ArrayList<String>();
+        var keys = new ArrayList<String>();
+        for (var component : report.path("components")) {
+            var crypto = component.path("cryptoProperties");
+            var material = crypto.path("relatedCryptoMaterialProperties");
+            List<String> occurrences;
+            if (crypto.has("certificateProperties")) {
+                occurrences = certificates;
+            } else if ("private-key".equals(material.path("type").asText())) {
+                assertFalse(material.has("value"));
+                occurrences = keys;
+            } else {
+                continue;
+            }
+            for (var hit : component.at("/evidence/occurrences")) {
+                occurrences.add(hit.path("location").asText() + ":"
+                        + hit.path("line").asText() + ":" + hit.path("offset").asText());
+            }
+        }
+        assertEquals(List.of("list.json:3:15", "list.json:7:14", "list.yaml:11:12", "list.yaml:6:13"),
+                certificates.stream().sorted().toList());
+        assertEquals(List.of("list.json:4:15", "list.yaml:7:13"), keys.stream().sorted().toList());
     }
 
     @Test

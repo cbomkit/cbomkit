@@ -7,7 +7,7 @@ These detectors apply to [directory and image scans](../scanning.md#directories-
 
 ## Certificates and keys
 
-Each X.509 certificate links to its subject key, signature algorithm and [verified issuers](#certificate-issuers-and-trust). Copies share one component with an [occurrence](reports.md#evidence-and-relationships) per location. Reports can include a public key's DER `SubjectPublicKeyInfo`. Private key bytes are omitted.
+Each X.509 certificate links to its subject key, signature algorithm and [verified issuers](#certificate-issuers-and-trust). Copies share one component with an [occurrence](reports.md#evidence-and-relationships) per location, unless their [OpenSSL trust settings](#openssl-trust-settings) differ. Reports can include a public key's DER `SubjectPublicKeyInfo`. Private key bytes are omitted.
 
 | Input | What appears in the report |
 | --- | --- |
@@ -21,9 +21,13 @@ Escaped quotes in `authorized_keys` options or empty SSH2 header values can prev
 
 **Binary DER keys.** In addition to PKCS#8 private keys and `SubjectPublicKeyInfo` public keys, the scanner recognizes PKCS#1 RSA public and private keys and SEC1 EC private keys. Each file must contain one complete key. Standalone SEC1 keys must include named or explicit curve parameters. To distinguish unlabeled PKCS#1 keys from other integer sequences, the scanner requires a modulus of at least 512 bits and limits the exponent of a standalone public key to 256 bits.
 
-**Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker. In Kubernetes, it decodes one layer of base64 in `Secret.data`, `ConfigMap.binaryData` and the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates and stores point to the start of the encoded value.
+**Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker.
 
-**Fingerprints.** The certificate component name hashes the full DER certificate with SHA-256. The CycloneDX 1.7 `fingerprint` covers only `TBSCertificate`, excluding the signature. Public key fingerprints cover DER `SubjectPublicKeyInfo`. Version 1.7 also records the serial number and available constraints, usages, alternative names and key identifiers.
+**Kubernetes.** The scanner decodes one layer of base64 in `Secret.data` and `ConfigMap.binaryData`, both in standalone resources and in YAML or JSON lists. It also decodes the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates and stores point to the start of the encoded value.
+
+In a `List`, each Secret or ConfigMap needs `apiVersion: v1` and `kind`. In `SecretList` and `ConfigMapList`, items can omit both fields. If Fabric8 cannot parse a list, the scanner skips that list and continues with the next document.
+
+**Fingerprints.** The certificate component name hashes the full DER certificate with SHA-256, together with any [OpenSSL trust settings](#openssl-trust-settings). The CycloneDX 1.7 `fingerprint` covers only `TBSCertificate`, excluding the signature. Public key fingerprints cover DER `SubjectPublicKeyInfo`. Version 1.7 also records the serial number and available constraints, usages, alternative names and key identifiers.
 
 **Key sizes.** RSA and RSA-PSS use the modulus. DSA uses `p` when present. Explicit EC parameters yield a named curve when the curve, generator and order match. Otherwise the report lists `EC`. RSA signature lengths reveal the issuer's modulus length in octets. An ECDSA signature alone cannot identify the curve.
 
@@ -48,6 +52,42 @@ The scanner recognizes JKS, JCEKS and PKCS#12 by content, including extensionles
 
 Stores are read without a password or integrity check. Encrypted PKCS#12 contents are skipped even with an empty password. The scanner warns on stderr and reports readable entries. A store that failed to parse appears as a `configuration` with `status: unreadable`.
 
+## OpenSSL trust settings
+
+A PEM block labeled `TRUSTED CERTIFICATE` appends OpenSSL's local trust settings (`X509_AUX`) to the certificate. RHEL, Fedora and UBI store their full CA list in this form in `/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt`.
+
+Copies of a certificate share a component only when their trusted and rejected lists match. A block without either list, such as a p11-kit anchor without purpose restrictions, shares the component of a plain `CERTIFICATE` copy. Each component with settings has these properties:
+
+| Property | Value |
+| --- | --- |
+| `cbomkit:certificateSha256` | SHA-256 of the DER certificate, the same in every component of that certificate |
+| `cbomkit:opensslTrustedPurposes` | One dotted OID per explicitly trusted purpose |
+| `cbomkit:opensslRejectedPurposes` | One dotted OID per explicitly rejected purpose |
+| `cbomkit:opensslTrustSettings` | `unreadable` for settings that OpenSSL would refuse to load |
+
+Purposes are deduplicated and sorted by OID. An empty list, as p11-kit writes for a known but untrusted certificate, has the single value `none`. An omitted property means the block has no such list. Unrecognized purposes keep their OIDs. `2.5.29.37.0` (`anyExtendedKeyUsage`) is reported as written, not expanded. The scanner reports the settings without predicting whether a client accepts a chain.
+
+| OID | Purpose |
+| --- | --- |
+| `1.3.6.1.5.5.7.3.1` | TLS server authentication (`serverAuth`) |
+| `1.3.6.1.5.5.7.3.2` | TLS client authentication (`clientAuth`) |
+| `1.3.6.1.5.5.7.3.3` | Code signing |
+| `1.3.6.1.5.5.7.3.4` | Email protection |
+| `1.3.6.1.5.5.7.3.8` | Time stamping |
+
+A plain certificate keeps its usual name, `certificate@id:` followed by `cbomkit:certificateSha256`'s value. A component with settings is named after the SHA-256 of `SEQUENCE { certificate, [0] trusted OPTIONAL, [1] rejected OPTIONAL, [2] NULL OPTIONAL }`, with the sorted lists and `[2]` marking unreadable settings. The alias and key identifier don't contribute. To list every component of each certificate:
+
+```sh
+jq '[.components[] | select(.cryptoProperties.assetType == "certificate")
+  | {name, sha256: ([.properties[]? | select(.name == "cbomkit:certificateSha256") | .value][0] // (.name | ltrimstr("certificate@id:"))),
+     trusted: [.properties[]? | select(.name == "cbomkit:opensslTrustedPurposes") | .value],
+     rejected: [.properties[]? | select(.name == "cbomkit:opensslRejectedPurposes") | .value],
+     locations: [.evidence.occurrences[].location]}]
+  | group_by(.sha256)' cbom.json
+```
+
+Each component links to its own subject key and issuers. A certificate signed by an issuer with several components links to each of them. The settings don't add or remove `cbomkit:trustAnchor`, which each component gets from its own occurrences' [trust locations](#trust-store-locations).
+
 ## Certificate issuers and trust
 
 **A verified issuer link confirms a signature.** The scanner does not validate a certification path, CA authorization, dates, revocation or client acceptance. An absent property means the fact is unknown.
@@ -59,6 +99,7 @@ The child's issuer name must match the candidate's subject name. Authority and s
 | Certificate property | Meaning |
 | --- | --- |
 | `cbomkit:trustAnchor` | At least one occurrence is a trusted [key store entry](#key-stores) or comes from a trust location. A self-signature alone is insufficient. |
+| `cbomkit:certificateSha256`, `cbomkit:openssl*` | [OpenSSL trust settings](#openssl-trust-settings) of a `TRUSTED CERTIFICATE` block |
 | `cbomkit:rootPrograms` | Programs that list this exact certificate as an included root in the [Common CA Database (CCADB)](https://www.ccadb.org/resources) |
 | `cbomkit:intermediatePrograms` | Programs that mark this exact intermediate as trusted and not revoked in CCADB |
 | `cbomkit:publicIssuerSha256`, `cbomkit:publicIssuerPrograms`, `cbomkit:publicIssuerKeyAlgorithm` | Fingerprints, programs and signing-key algorithm of matching public issuers when no scanned issuer verifies |
@@ -67,11 +108,11 @@ CCADB matches exact certificates by whole-DER SHA-256. An offline issuer lookup 
 
 ### Trust store locations
 
-The scanner recognizes bundles such as `/etc/ssl/certs/ca-certificates.crt` and dedicated directories such as `/etc/pki/ca-trust/source/anchors/`. [Built-in locations](../../src/main/java/org/pqca/detect/keys/TrustStoreLocations.java) exclude `/etc/ssl/certs/server.crt`, blocklists and mixed trust/distrust bundles.
+The scanner recognizes bundles such as `/etc/ssl/certs/ca-certificates.crt` and dedicated directories such as `/etc/pki/ca-trust/source/anchors/`. [Built-in locations](../../src/main/java/org/pqca/detect/keys/TrustStoreLocations.java) exclude `/etc/ssl/certs/server.crt`, blocklists and mixed trust/distrust bundles such as `ca-bundle.trust.crt`, whose entries keep their [OpenSSL trust settings](#openssl-trust-settings) instead.
 
 On Debian and Ubuntu, local PEM `.crt` files under `/usr/local/share/ca-certificates/` qualify. Packaged ones under `/usr/share/ca-certificates/` must be enabled in the scanned `/etc/ca-certificates.conf`.
 
-Use `--trust-store` to designate application anchors. Paths are relative to the directory or image root, even with a leading `/`. Use `/` separators and omit `..`. Directories include descendants. [Exclusions](../scanning.md#ignoring-files-and-directories) still apply. Private-key chains and standalone PKCS#12 bags keep their original roles.
+Use `--trust-store` to designate application anchors. Paths are relative to the directory or image root, even with a leading `/`. Use `/` separators and omit `..`. Directories include descendants. [Exclusions](../scanning.md#ignoring-files-and-directories) still apply. Private-key chains and standalone PKCS#12 bags keep their original roles. A `TRUSTED CERTIFICATE` block in a trust location is an anchor whatever its [settings](#openssl-trust-settings), so policies should also check its `cbomkit:openssl*` properties.
 
 ```sh
 cbomkit scan dir ./rootfs --trust-store opt/app/roots.pem --trust-store opt/team/anchors/ -o dir.json

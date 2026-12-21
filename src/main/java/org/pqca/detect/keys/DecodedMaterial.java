@@ -22,16 +22,75 @@ import jakarta.annotation.Nullable;
 
 import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
 
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
 
+import java.util.Comparator;
+import java.util.List;
+
 /** A key or certificate decoded from an {@link EncodedObject}, before it is mapped to nodes. */
 sealed interface DecodedMaterial {
-    /** An X.509 certificate in its file encoding, {@code PEM} or {@code DER}. */
-    record DecodedCertificate(@Nonnull X509CertificateHolder holder, @Nonnull String format)
-            implements DecodedMaterial {}
+    /**
+     * An X.509 certificate in its file encoding, {@code PEM} or {@code DER}.
+     *
+     * @param trust the settings of an OpenSSL {@code TRUSTED CERTIFICATE} block, or {@code null}
+     */
+    record DecodedCertificate(
+            @Nonnull X509CertificateHolder holder,
+            @Nonnull String format,
+            @Nullable OpenSslTrust trust)
+            implements DecodedMaterial {
+        DecodedCertificate(@Nonnull X509CertificateHolder holder, @Nonnull String format) {
+            this(holder, format, null);
+        }
+    }
+
+    /**
+     * The purposes an OpenSSL {@code X509_AUX} structure explicitly trusts or rejects, in file
+     * order. A {@code null} list is absent. An empty list is present but names no purpose.
+     *
+     * @param readable whether the structure could be decoded. Unreadable settings have no lists.
+     */
+    record OpenSslTrust(
+            boolean readable,
+            @Nullable List<ASN1ObjectIdentifier> trusted,
+            @Nullable List<ASN1ObjectIdentifier> rejected) {
+        @Nonnull static final OpenSslTrust UNREADABLE = new OpenSslTrust(false, null, null);
+
+        // OpenSSL tests membership, so neither the order nor repetition of a purpose matters.
+        @Nonnull
+        private static final Comparator<ASN1ObjectIdentifier> OID_ORDER =
+                (a, b) -> {
+                    String[] x = a.getId().split("\\.");
+                    String[] y = b.getId().split("\\.");
+                    for (int i = 0; i < Math.min(x.length, y.length); i++) {
+                        int order = Integer.compare(x[i].length(), y[i].length());
+                        if (order == 0) {
+                            order = x[i].compareTo(y[i]);
+                        }
+                        if (order != 0) {
+                            return order;
+                        }
+                    }
+                    return Integer.compare(x.length, y.length);
+                };
+
+        @Nonnull
+        static OpenSslTrust of(
+                @Nullable List<ASN1ObjectIdentifier> trusted,
+                @Nullable List<ASN1ObjectIdentifier> rejected) {
+            return new OpenSslTrust(true, trusted, rejected);
+        }
+
+        /** The distinct purposes of a list, in OID order. */
+        @Nonnull
+        static ASN1ObjectIdentifier[] sorted(@Nonnull List<ASN1ObjectIdentifier> purposes) {
+            return purposes.stream().distinct().sorted(OID_ORDER).toArray(ASN1ObjectIdentifier[]::new);
+        }
+    }
 
     /** A public key. Its value is always reported as the DER {@code SubjectPublicKeyInfo}. */
     record DecodedPublicKey(@Nonnull SubjectPublicKeyInfo info, @Nullable String role)
