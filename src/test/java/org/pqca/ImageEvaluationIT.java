@@ -42,7 +42,7 @@ import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
-import org.pqca.scan.image.ImageScanner;
+import org.pqca.scan.file.image.ImageScanner;
 
 class ImageEvaluationIT {
     private static final Path KEY = FILE_FIXTURES.resolve("pqc_key/mlkem768_public.pem");

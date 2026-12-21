@@ -128,7 +128,7 @@ When changing runtime dependencies, check `mvn dependency:list -DincludeScope=ru
 
 ### Betterleaks conformance tests
 
-The build downloads the pinned [Betterleaks rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) and license, checks their SHA-256 digests, and packages them in `cbomkit.jar`. The CLI runs the rules in Java: [RE2J](https://github.com/google/re2j) matches RE2 expressions, [JTokkit](https://github.com/knuddelsgmbh/jtokkit) counts `cl100k_base` tokens for the `tokenRatio` filter, and `detect.credentials` evaluates Expr filters.
+The build downloads the pinned [Betterleaks rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) and license, checks their SHA-256 digests, and packages them in `cbomkit.jar`. The CLI runs the rules in Java: [RE2J](https://github.com/google/re2j) matches RE2 expressions, [JTokkit](https://github.com/knuddelsgmbh/jtokkit) counts `cl100k_base` tokens for the `tokenRatio` filter, and `scan.file.detect.credentials` evaluates Expr filters.
 
 On pushes to `main`, the workflow exports Betterleaks’ rule tests from the pinned Go sources. They contain realistic-looking tokens, so they stay outside the repository. To run them locally with Go installed:
 
@@ -149,16 +149,17 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | --- | --- |
 | `command` | Picocli commands, targets, and options |
 | `eval` | Saved CBOM validation, reference indexing, CEL policy compilation and findings |
+| `files` | File trees, path filters, and ignore patterns |
 | `scan` | Scanner plugin interface, shared scan options, scan request and metadata |
 | `scan.code` | Git metadata, languages, and module assignment for the upstream analyzers |
-| `scan.directory` | Directory scanner |
-| `scan.image` | Image references, manifest selection, layer application, and the final filesystem |
-| `files` | File trees, path filters, ignore patterns, and text or binary classification |
-| `detect` | Detector interface, per-file findings, claimed lines, and analyzer |
-| `detect.keys` | Key and certificate decoding and mapping |
-| `detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
-| `detect.config` | OpenSSL configuration parsing and TLS setting resolution |
-| `detect.mapping` | Shared algorithm identifier mapping |
+| `scan.file` | Options shared by the directory and image scanners |
+| `scan.file.directory` | Directory scanner |
+| `scan.file.image` | Image references, manifest selection, layer application, and the final filesystem |
+| `scan.file.detect` | File analysis, text or binary classification, detector interface, per-file findings, and claimed lines |
+| `scan.file.detect.keys` | Key and certificate decoding and mapping |
+| `scan.file.detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
+| `scan.file.detect.config` | OpenSSL configuration parsing and TLS setting resolution |
+| `scan.file.detect.mapping` | Shared algorithm identifier mapping |
 | `output` | CBOM generation and JSON publication in the selected CycloneDX version |
 
 ### Scan messages
@@ -219,7 +220,7 @@ public void configure(ScanOptions options) {
 }
 ```
 
-Keep each `OptionSpec` on the scanner instance. In `scan`, read its resolved value with `String label = prefix.getValue();`. Picocli applies conversions and defaults on each invocation. Directory and image scanners share the definitions for `--confidence`, `--ccadb` and `--trust-store` through [`FileScanOptions`](src/main/java/org/pqca/scan/FileScanOptions.java).
+Keep each `OptionSpec` on the scanner instance. In `scan`, read its resolved value with `String label = prefix.getValue();`. Picocli applies conversions and defaults on each invocation. Directory and image scanners share the definitions for `--confidence`, `--ccadb` and `--trust-store` through [`FileScanOptions`](src/main/java/org/pqca/scan/file/FileScanOptions.java).
 
 If you're updating a plugin that used the old capability flags or scanner-specific `ScanRequest` accessors, move those options into `configure` and rebuild the plugin. `--phase` is now available to every scanner.
 

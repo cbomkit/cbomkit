@@ -27,10 +27,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.pqca.detect.Findings;
-import org.pqca.detect.credentials.Confidence;
-import org.pqca.detect.credentials.CredentialDetector;
-import org.pqca.files.FileContent;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.Findings;
+import org.pqca.scan.file.detect.credentials.Confidence;
+import org.pqca.scan.file.detect.credentials.CredentialDetector;
 
 class CredentialsIT {
     @Nonnull private static final Path SECRETS = PackagedCli.FILE_FIXTURES.resolve("secrets");

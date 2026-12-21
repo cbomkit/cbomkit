@@ -48,7 +48,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
-import org.pqca.scan.image.ImageScanner;
+import org.pqca.scan.file.image.ImageScanner;
 
 class ImageScannerTest {
     @Nonnull @TempDir Path temp;

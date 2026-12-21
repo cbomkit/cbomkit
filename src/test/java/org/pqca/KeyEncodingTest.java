@@ -51,7 +51,7 @@ import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pqca.fixture.Pkcs7Bundles;
-import org.pqca.scan.image.ImageScanner;
+import org.pqca.scan.file.image.ImageScanner;
 
 class KeyEncodingTest {
     @Test

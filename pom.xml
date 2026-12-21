@@ -23,7 +23,7 @@
         <bouncycastle.version>1.87</bouncycastle.version>
         <slf4j.version>2.0.18</slf4j.version>
         <sshd.version>2.21.0</sshd.version>
-        <!-- Betterleaks' default rules, run by detect/credentials -->
+        <!-- Betterleaks' default rules, run by scan/file/detect/credentials -->
         <betterleaks.version>2.0.2</betterleaks.version>
         <betterleaks.baseUrl>https://raw.githubusercontent.com/betterleaks/betterleaks/v${betterleaks.version}</betterleaks.baseUrl>
         <betterleaks.rules.sha256>91436b80f6853affaaa25000cfae9babe1e2f4ed1696314d0157893803e7d7da</betterleaks.rules.sha256>

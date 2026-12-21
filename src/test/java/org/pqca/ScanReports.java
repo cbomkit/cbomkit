@@ -34,7 +34,7 @@ import org.cyclonedx.Version;
 import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
-import org.pqca.scan.directory.DirectoryScanner;
+import org.pqca.scan.file.directory.DirectoryScanner;
 
 /** Inspect the scanner's version-specific JSON without starting the CLI. */
 final class ScanReports {
