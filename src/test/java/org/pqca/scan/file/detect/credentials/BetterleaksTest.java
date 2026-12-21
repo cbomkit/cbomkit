@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.Findings;
+import org.pqca.scan.file.detect.FileContext;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.Betterleaks.Finding;
 
@@ -166,12 +166,13 @@ class BetterleaksTest {
         // Suppressing the generic hit must not expose its value to the next detector.
         FileContent config =
                 FileContent.ofText("openssl.cnf", token + "\nCipherString = " + secret);
-        Findings findings = new Findings();
-        new CredentialDetector(Confidence.LOW).detect(config, findings);
-        new OpenSslConfigDetector().detect(config, findings);
-        assertTrue(findings.claimed(2));
-        assertEquals(1, findings.nodes().size());
-        assertEquals("aws-access-token", findings.nodes().getFirst().asString());
+        FileContext context = new FileContext(config);
+        new OpenSslConfigDetector().detect(context);
+        new CredentialDetector(Confidence.LOW).detect(context);
+        var nodes = context.evaluate();
+        assertTrue(context.claimed(2));
+        assertEquals(1, nodes.size());
+        assertEquals("aws-access-token", nodes.getFirst().asString());
     }
 
     @Test

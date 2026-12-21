@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.Configuration;
+import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.Oid;
@@ -34,6 +35,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.security.spec.ECGenParameterSpec;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HexFormat;
@@ -70,8 +72,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
+import org.pqca.scan.file.FileDetectors;
+import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.Findings;
+import org.pqca.scan.file.detect.FileContext;
 
 class MaterialDetectorTest {
     private static final byte[] EC_PUBLIC_KEY = ecPublicKey();
@@ -97,10 +101,37 @@ class MaterialDetectorTest {
                 + "-----\n";
     }
 
+    private record Findings(List<INode> nodes, FileContext context) {
+        boolean claimed(int line) {
+            return context.claimed(line);
+        }
+    }
+
     private static Findings detect(FileContent file) {
-        Findings findings = new Findings();
-        new MaterialDetector().detect(file, findings);
-        return findings;
+        // Treat each fixture as a complete scan with default trust settings.
+        var nodes = new ArrayList<INode>();
+        var analyzer = FileDetectors.create(new FileScanOptions(), null, nodes::addAll);
+        FileContext context = assertDoesNotThrow(() -> analyzer.analyze(file));
+
+        // Collect deferred certificates after the file's immediate findings.
+        assertDoesNotThrow(analyzer::finish);
+        return new Findings(nodes, context);
+    }
+
+    @Test
+    void formatChecksUseContentEvenWhenFileNamesAreMisleading() {
+        // A binary public key is a DER candidate, but it does not have a key store header.
+        var der = new FileContext(FileContent.ofBytes("store.jks", EC_PUBLIC_KEY));
+        assertTrue(new DerDetector().supports(der));
+        assertFalse(new KeyStoreDetector().supports(der));
+
+        // OpenPGP armor has its own detector even though it shares the BEGIN prefix with PEM.
+        var pgp =
+                new FileContext(
+                        FileContent.ofText("key.pem", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n"));
+        assertTrue(new OpenPgpDetector().supports(pgp));
+        assertFalse(new PemDetector().supports(pgp));
+        assertFalse(detect(pgp.file()).context().hasClaims());
     }
 
     @Test
@@ -139,6 +170,60 @@ class MaterialDetectorTest {
         assertFalse(findings.claimed(1));
         assertTrue(findings.claimed(2));
         assertFalse(findings.claimed(3));
+    }
+
+    @Test
+    void mixedKeyFormatsKeepTheirSourceOrderAndLocations() throws Exception {
+        // Place an SSH key between two PEM keys so registration order differs from file order.
+        String pem = pem("PUBLIC KEY", EC_PUBLIC_KEY);
+        byte[] blob = OpenSshKeys.publicBlob(OpenSshKeys.ed25519().getPublic());
+        String ssh = "ssh-ed25519 " + Base64.getEncoder().encodeToString(blob) + "\n";
+        Findings findings = detect(FileContent.ofText("keys", pem + ssh + pem));
+
+        // Both detectors should see the same boundaries and report each key once.
+        int sshLine = (int) pem.lines().count() + 1;
+        assertEquals(
+                List.of(1, sshLine, sshLine + 1),
+                findings.nodes().stream()
+                        .map(node -> ((PublicKey) node).getDetectionContext().lineNumber())
+                        .toList());
+        assertTrue(findings.claimed(sshLine));
+        assertTrue(findings.claimed(sshLine + 1));
+    }
+
+    @Test
+    void kubernetesDecodesOnlyOneLayerOfMaterial() {
+        // A manifest inside a Secret is data and must not trigger another Kubernetes pass.
+        String key = Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);
+        String nested = "kind: Secret\ndata:\n  key: " + key + "\n";
+        String encoded =
+                Base64.getEncoder().encodeToString(nested.getBytes(StandardCharsets.UTF_8));
+        String manifest = "kind: Secret\ndata:\n  nested: " + encoded + "\n  key: " + key + "\n";
+
+        // The independent key still maps to its own field in the outer document.
+        Findings findings = detect(FileContent.ofText("manifest", manifest));
+        assertEquals(1, findings.nodes().size());
+        var found = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        assertEquals(4, found.getDetectionContext().lineNumber());
+        assertFalse(findings.claimed(3));
+        assertTrue(findings.claimed(4));
+    }
+
+    @Test
+    void kubernetesLeavesCredentialDetectionToTheOuterFile() {
+        // Put the same synthetic token inside a decoded value and in the original document.
+        String token = "AK" + "IA" + "BCDEFGHIJK7253QZ";
+        String encoded =
+                Base64.getEncoder().encodeToString(token.getBytes(StandardCharsets.US_ASCII));
+        String yaml =
+                "kind: Secret\ndata:\n  encoded: " + encoded + "\nstringData:\n  plain: " + token;
+
+        // Only the visible credential belongs to the scan.
+        Findings findings = detect(FileContent.ofText("manifest.yaml", yaml));
+        assertEquals(1, findings.nodes().size());
+        assertInstanceOf(Credential.class, findings.nodes().getFirst());
+        assertFalse(findings.claimed(3));
+        assertTrue(findings.claimed(5));
     }
 
     @Test
@@ -219,8 +304,8 @@ class MaterialDetectorTest {
         // Check the decoded objects and their original field locations.
         Findings findings = detect(FileContent.ofText("manifest.yaml", yaml));
         assertEquals(3, findings.nodes().size());
-        var ca = assertInstanceOf(Certificate.class, findings.nodes().getFirst());
-        var key = assertInstanceOf(PublicKey.class, findings.nodes().get(1));
+        var key = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        var ca = assertInstanceOf(Certificate.class, findings.nodes().get(1));
         var copy = assertInstanceOf(Certificate.class, findings.nodes().getLast());
         assertEquals(ca.getIdentity(), copy.getIdentity());
         assertEquals(5, ca.getDetectionContext().lineNumber());
@@ -288,8 +373,8 @@ class MaterialDetectorTest {
         FileContent file = FileContent.ofText("manifest", manifest);
         Findings findings = detect(file);
         assertEquals(2, findings.nodes().size());
-        var certificate = assertInstanceOf(Certificate.class, findings.nodes().getFirst());
-        var privateKey = assertInstanceOf(PrivateKey.class, findings.nodes().getLast());
+        var privateKey = assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
+        var certificate = assertInstanceOf(Certificate.class, findings.nodes().getLast());
 
         // Compare the evidence with the physical lines of the encoded fields.
         int certLine = file.lineAt(manifest.indexOf(cert));
@@ -434,10 +519,10 @@ class MaterialDetectorTest {
         Findings findings = detect(FileContent.ofText(".kube/config", config));
         assertEquals(3, findings.nodes().size());
         assertEquals(
-                3, ((Certificate) findings.nodes().getFirst()).getDetectionContext().lineNumber());
-        assertEquals(6, ((Certificate) findings.nodes().get(1)).getDetectionContext().lineNumber());
+                7, ((PrivateKey) findings.nodes().getFirst()).getDetectionContext().lineNumber());
+        assertEquals(3, ((Certificate) findings.nodes().get(1)).getDetectionContext().lineNumber());
         assertEquals(
-                7, ((PrivateKey) findings.nodes().getLast()).getDetectionContext().lineNumber());
+                6, ((Certificate) findings.nodes().getLast()).getDetectionContext().lineNumber());
         assertFalse(findings.claimed(8));
     }
 
@@ -762,7 +847,13 @@ class MaterialDetectorTest {
         String broken = bytes.toString(StandardCharsets.US_ASCII);
         String block = key.toAsciiArmoredString();
 
-        Findings findings = detect(FileContent.ofText("keys.asc", broken + block + "after\n"));
+        // Inspect the OpenPGP claims before the credential detector sees the broken block.
+        FileContent file = FileContent.ofText("keys.asc", broken + block + "after\n");
+        var detector = new OpenPgpDetector();
+        FileContext context = new FileContext(file);
+        assertTrue(detector.supports(context));
+        detector.detect(context);
+        Findings findings = new Findings(context.evaluate(), context);
         assertEquals(1, findings.nodes().size());
         var secret = assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
         assertTrue(secret.getSecuredBy().isEmpty());
@@ -775,6 +866,13 @@ class MaterialDetectorTest {
         assertTrue(findings.claimed(first));
         assertTrue(findings.claimed(last));
         assertFalse(findings.claimed(last + 1));
+
+        // In the complete scan the broken block is still reportable as a credential.
+        Findings scan = detect(file);
+        assertEquals(2, scan.nodes().size());
+        assertInstanceOf(PrivateKey.class, scan.nodes().getFirst());
+        assertInstanceOf(Credential.class, scan.nodes().getLast());
+        assertTrue(scan.claimed(1));
     }
 
     @Test

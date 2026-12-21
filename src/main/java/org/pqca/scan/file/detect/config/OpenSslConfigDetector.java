@@ -23,10 +23,12 @@ import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.Findings;
+import org.pqca.scan.file.detect.FileContext;
 
 /** Reports the TLS and digest settings of an OpenSSL configuration file. */
 public final class OpenSslConfigDetector implements Detector {
@@ -35,28 +37,31 @@ public final class OpenSslConfigDetector implements Detector {
     @Nonnull private static final Set<String> NAMES = Set.of("openssl.cnf", "openssl.cnf.dist");
 
     @Override
-    public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
-        // Limit parsing to text files with a recognized OpenSSL configuration name.
+    public boolean supports(@Nonnull FileContext context) {
+        FileContent file = context.file();
         String name = file.lowerCaseName();
-        if (file.text().isEmpty() || !(NAMES.contains(name) || name.endsWith(".openssl.cnf"))) {
-            return;
+        return file.text().isPresent() && (NAMES.contains(name) || name.endsWith(".openssl.cnf"));
+    }
+
+    @Override
+    public void detect(@Nonnull FileContext context) {
+        context.addConfiguration(OpenSslConfigDetector::read);
+    }
+
+    @Nonnull
+    private static Optional<Configuration> read(
+            @Nonnull FileContent file, @Nonnull IntPredicate sensitive) {
+        // Defer reading values until all sensitive lines in the file are known.
+        List<Setting> settings = OpenSslConfigParser.settings(file.lines(), sensitive);
+        if (settings.isEmpty()) {
+            return Optional.empty();
         }
 
-        // A setting's value is copied into the report, so a line another detector reported as a
-        // credential is never a setting.
-        List<Setting> settings = new ArrayList<>();
+        // Derive assets only from settings safe to include in the report.
         List<INode> assets = new ArrayList<>();
-        for (Setting setting : OpenSslConfigParser.settings(file.lines())) {
-            Integer line = setting.line();
-            if (line != null && !findings.claimed(line)) {
-                settings.add(setting);
-                assets.addAll(TlsSettingResolver.resolve(setting, setting.locationIn(file.path())));
-            }
+        for (Setting setting : settings) {
+            assets.addAll(TlsSettingResolver.resolve(setting, setting.locationIn(file.path())));
         }
-
-        // Skip configurations with no reportable settings.
-        if (!settings.isEmpty()) {
-            findings.add(new Configuration(FORMAT, file.path(), settings, assets));
-        }
+        return Optional.of(new Configuration(FORMAT, file.path(), settings, assets));
     }
 }

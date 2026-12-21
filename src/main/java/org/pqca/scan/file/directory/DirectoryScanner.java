@@ -30,7 +30,6 @@ import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
-import org.pqca.scan.file.detect.FileAnalyzer;
 
 public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull private final FileScanOptions files = new FileScanOptions();
@@ -64,8 +63,7 @@ public final class DirectoryScanner implements ScannerPlugin {
             throws IOException {
         // Configure the detectors against the same root used for traversal.
         final DirectoryTree directory = request.targetDirectory(PathFilter.ALL);
-        var detectors = FileDetectors.create(files, directory.root());
-        var analyzer = new FileAnalyzer(detectors, findings);
+        var analyzer = FileDetectors.create(files, directory.root(), findings);
 
         // Finish only after every included file has been visited.
         directory.forEach(analyzer);

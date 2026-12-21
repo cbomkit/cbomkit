@@ -18,11 +18,8 @@
 package org.pqca.scan.file.detect;
 
 import com.ibm.mapper.model.INode;
-import com.ibm.output.cyclondx.CBOMOptions;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -36,16 +33,21 @@ import org.pqca.scan.ScanMetadata;
  */
 public final class FileAnalyzer implements FileTree.Visitor {
     @Nonnull private final List<Detector> detectors;
-    @Nonnull private final Consumer<List<INode>> findings;
+    @Nonnull private final List<Resolver> resolvers;
+    @Nonnull private final ScanContext scan;
 
     /**
-     * @param detectors detectors for this scan, in the order they claim lines
-     * @param findings receives batches of nodes as they become available
+     * @param detectors visitors for individual files
+     * @param resolvers visitors for the completed scan, in dependency order
+     * @param output receives batches of nodes as they become available
      */
     public FileAnalyzer(
-            @Nonnull List<Detector> detectors, @Nonnull Consumer<List<INode>> findings) {
+            @Nonnull List<Detector> detectors,
+            @Nonnull List<Resolver> resolvers,
+            @Nonnull Consumer<List<INode>> output) {
         this.detectors = List.copyOf(detectors);
-        this.findings = findings;
+        this.resolvers = List.copyOf(resolvers);
+        this.scan = new ScanContext(output);
     }
 
     @Override
@@ -53,37 +55,41 @@ public final class FileAnalyzer implements FileTree.Visitor {
         // Read once for all detectors, skipping empty and oversized files.
         Optional<FileContent> content = FileContent.read(file);
         if (content.isPresent()) {
-            detect(content.get());
+            analyze(content.get());
         }
     }
 
-    private void detect(@Nonnull FileContent file) throws IOException {
-        // Share line claims between detectors only for this file.
-        Findings local = new Findings();
+    /** Evaluate one in-memory input and pass its contributions to the scan. */
+    @Nonnull
+    public FileContext analyze(@Nonnull FileContent file) throws IOException {
+        // Let all applicable detectors contribute before evaluating overlaps.
+        var context = new FileContext(file);
+        detect(detectors, context);
+
+        // The scan retains only discoveries needed by its resolvers.
+        scan.accept(context);
+        return context;
+    }
+
+    /** Apply the same selection and precedence rules to files and embedded content. */
+    public static void detect(@Nonnull List<Detector> detectors, @Nonnull FileContext context)
+            throws IOException {
         for (Detector detector : detectors) {
-            detector.detect(file, local);
-        }
-
-        // Stream the file's findings before visiting the next file.
-        List<INode> nodes = local.nodes();
-        if (!nodes.isEmpty()) {
-            findings.accept(nodes);
+            if (context.fileClaimed()) {
+                break;
+            }
+            if (detector.supports(context)) {
+                detector.detect(context);
+            }
         }
     }
 
-    /** Publishes deferred findings and combines metadata in detector order. */
+    /** Resolve cross-file relationships before publishing any deferred findings. */
     @Nonnull
     public ScanMetadata finish() throws IOException {
-        // Keep tools in registration order. Later detectors can override a property.
-        var properties = new LinkedHashMap<String, String>();
-        var tools = new ArrayList<CBOMOptions.Tool>();
-        for (Detector detector : detectors) {
-            ScanMetadata metadata = detector.finish(findings);
-            properties.putAll(metadata.properties());
-            tools.addAll(metadata.tools());
+        for (Resolver resolver : resolvers) {
+            resolver.resolve(scan);
         }
-
-        // Capture the combined metadata for the report writer.
-        return ScanMetadata.of(properties, tools);
+        return scan.publish();
     }
 }

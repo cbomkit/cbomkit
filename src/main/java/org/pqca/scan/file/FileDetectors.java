@@ -17,16 +17,29 @@
  */
 package org.pqca.scan.file;
 
+import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import org.pqca.scan.file.detect.Detector;
+import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
-import org.pqca.scan.file.detect.material.MaterialDetector;
+import org.pqca.scan.file.detect.material.CcadbResolver;
+import org.pqca.scan.file.detect.material.CertificateIssuerResolver;
+import org.pqca.scan.file.detect.material.DebianTrustConfigDetector;
+import org.pqca.scan.file.detect.material.DerDetector;
+import org.pqca.scan.file.detect.material.KeyStoreDetector;
+import org.pqca.scan.file.detect.material.KubernetesDetector;
+import org.pqca.scan.file.detect.material.OpenPgpDetector;
+import org.pqca.scan.file.detect.material.OpenSshDetector;
+import org.pqca.scan.file.detect.material.PemDetector;
+import org.pqca.scan.file.detect.material.TrustAnchorResolver;
 
-/** Creates a fresh, ordered set of detectors for each directory or image scan. */
+/** Configures the detectors and resolvers for one directory or image scan. */
 public final class FileDetectors {
     private FileDetectors() {}
 
@@ -34,12 +47,33 @@ public final class FileDetectors {
      * @param directoryRoot the local scan root, or {@code null} for an image filesystem
      */
     @Nonnull
-    public static List<Detector> create(
-            @Nonnull FileScanOptions options, @Nullable Path directoryRoot) {
-        // Claim key material before credentials, and credentials before reporting settings.
-        return List.of(
-                new MaterialDetector(options.ccadb(), options.trustStores(), directoryRoot),
-                new CredentialDetector(options.confidence()),
-                new OpenSslConfigDetector());
+    public static FileAnalyzer create(
+            @Nonnull FileScanOptions options,
+            @Nullable Path directoryRoot,
+            @Nonnull Consumer<List<INode>> output) {
+        // Probe stores before binary key formats since their headers can overlap.
+        var detectors = new ArrayList<Detector>();
+        detectors.add(new KeyStoreDetector());
+        detectors.add(new DerDetector());
+        detectors.add(new OpenPgpDetector());
+        detectors.add(new OpenSshDetector());
+        detectors.add(new PemDetector());
+
+        // Kubernetes snapshots only the formats above, so decoded values cannot recurse.
+        detectors.add(new KubernetesDetector(detectors));
+
+        // Only the outer file supplies trust settings, credentials and OpenSSL configuration.
+        detectors.add(new DebianTrustConfigDetector());
+        detectors.add(new CredentialDetector(options.confidence()));
+        detectors.add(new OpenSslConfigDetector());
+
+        // Verify local issuers before consulting the public CA snapshot for missing ones.
+        return new FileAnalyzer(
+                detectors,
+                List.of(
+                        new CertificateIssuerResolver(),
+                        new TrustAnchorResolver(options.trustStores(), directoryRoot),
+                        new CcadbResolver(options.ccadb())),
+                output);
     }
 }

@@ -17,14 +17,11 @@
  */
 package org.pqca.scan.file.detect.credentials;
 
-import com.ibm.mapper.model.Credential;
 import jakarta.annotation.Nonnull;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.Findings;
+import org.pqca.scan.file.detect.FileContext;
 import org.pqca.scan.file.detect.credentials.Betterleaks.Finding;
 
 /**
@@ -42,35 +39,28 @@ public final class CredentialDetector implements Detector {
     }
 
     @Override
-    public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
-        // Match credentials only in files decoded as text.
-        Optional<String> text = file.text();
-        if (text.isEmpty()) {
-            return;
-        }
-        List<Finding> matches = Betterleaks.defaultRules().scan(file.path(), text.get(), minimum);
+    public boolean supports(@Nonnull FileContext context) {
+        return context.file().text().isPresent();
+    }
+
+    @Override
+    public void detect(@Nonnull FileContext context) {
+        // Scan the full text so matches retain their original line numbers.
+        FileContent file = context.file();
+        List<Finding> matches =
+                Betterleaks.defaultRules().scan(file.path(), file.text().orElseThrow(), minimum);
 
         // Vendor patterns can also match inside the base64 body of a private key.
         List<Finding> privateKeys =
                 matches.stream().filter(m -> m.ruleId().equals(PRIVATE_KEY)).toList();
 
-        // A line another detector reported, e.g. a decoded key block, is not reported again. A
-        // line can hold several credentials, so claim the lines only after every match.
-        List<Integer> claimed = new ArrayList<>();
+        // Preserve the locations of optional parts for redaction without retaining secret values.
         for (Finding match : matches) {
             if (!match.ruleId().equals(PRIVATE_KEY) && within(match, privateKeys)) {
                 continue;
             }
-            if (!findings.claimed(match.line())) {
-                findings.add(new Credential(match.ruleId(), file.path(), match.line()));
-                claimed.add(match.line());
-
-                // An optional part may have suppressed a generic finding on a configuration line.
-                claimed.addAll(match.partLines());
-            }
+            context.addCredential(match.ruleId(), match.line(), match.partLines());
         }
-
-        claimed.forEach(line -> findings.claim(line, line));
     }
 
     private static boolean within(@Nonnull Finding match, @Nonnull List<Finding> keys) {

@@ -19,6 +19,7 @@ package org.pqca.scan.file.detect.material;
 
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
+import org.pqca.scan.file.detect.FileContent;
 
 /**
  * An encoded key or certificate found in a file, before it is decoded.
@@ -31,6 +32,11 @@ record EncodedObject(
         @Nonnull byte[] body,
         @Nonnull DetectionLocation location,
         int lastLine) {
+
+    @Nonnull
+    static EncodedObject wholeFile(@Nonnull FileContent file, @Nonnull Encoding encoding) {
+        return new EncodedObject(encoding, "", file.bytes(), file.location(), 0);
+    }
 
     enum Encoding {
         /** A complete PEM block, including its header lines. */

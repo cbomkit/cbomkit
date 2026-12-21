@@ -21,13 +21,13 @@ import com.ibm.mapper.model.Certificate;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.nio.file.Path;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.Resolver;
+import org.pqca.scan.file.detect.ScanContext;
 
 /** Trust sources in one scanned filesystem. Only files that survive the scan filters contribute. */
-final class TrustStoreLocations {
+public final class TrustAnchorResolver implements Resolver {
     // Match generated bundles by name. Their siblings can be server certificates or extended
     // OpenSSL bundles (ca-bundle.trust.crt) containing both trusted and rejected certificates.
     @Nonnull
@@ -62,35 +62,26 @@ final class TrustStoreLocations {
 
     @Nonnull private final List<String> custom;
     @Nullable private final Path directoryRoot;
-    @Nonnull private final Set<String> debianCertificates = new HashSet<>();
 
     /** A directory scan can start inside a system trust directory. Images use only target paths. */
-    TrustStoreLocations(@Nonnull List<String> custom, @Nullable Path directoryRoot) {
+    public TrustAnchorResolver(@Nonnull List<String> custom, @Nullable Path directoryRoot) {
         this.custom = List.copyOf(custom);
         this.directoryRoot = directoryRoot;
     }
 
-    /** Debian's packaged certificates are opt-in. The configuration may follow them in the walk. */
-    void readConfiguration(@Nonnull FileContent file) {
-        if (!file.path().equals("etc/ca-certificates.conf")) {
-            return;
-        }
-
-        // Collect the enabled certificate paths relative to Debian's shared CA directory.
-        for (String line : file.lines()) {
-            String name = line.strip();
-            if (name.endsWith(".crt")
-                    && !name.startsWith("#")
-                    && !name.startsWith("!")
-                    && !name.startsWith("trust-source/")) {
-                debianCertificates.add("usr/share/ca-certificates/" + name);
+    @Override
+    public void resolve(@Nonnull ScanContext context) {
+        // One trusted occurrence is sufficient for the merged component.
+        for (var entry : context.certificates()) {
+            if (entry.trustedEntry()
+                    || entry.occurrences().stream().anyMatch(copy -> contains(copy, context))) {
+                entry.first().addProperty("cbomkit:trustAnchor", "true");
             }
         }
     }
 
-    boolean contains(@Nonnull Certificate certificate) {
-        // KeyStores handles trusted entries explicitly. Neither a private-key chain nor an
-        // unclassified PKCS#12 bag inherits trust from the container's location.
+    private boolean contains(@Nonnull Certificate certificate, @Nonnull ScanContext context) {
+        // Neither a private-key chain nor an unclassified PKCS#12 bag inherits the store's trust.
         var source = certificate.getDetectionContext();
         if (!source.keywords().isEmpty()) {
             return false;
@@ -106,7 +97,7 @@ final class TrustStoreLocations {
 
         // Apply the distribution's format and location rules to the remaining certificates.
         boolean pem = certificate.getCertificateFormat().filter("PEM"::equals).isPresent();
-        if (pem && debianCertificates.contains(path)) {
+        if (pem && context.isTrustAnchor(path)) {
             return true;
         }
 

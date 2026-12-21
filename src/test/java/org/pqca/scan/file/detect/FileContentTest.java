@@ -25,6 +25,22 @@ import org.junit.jupiter.api.Test;
 
 class FileContentTest {
     @Test
+    void parserResultsAreSharedOnlyWithinOneInput() {
+        // A manifest and its decoded values can have the same source path.
+        record Parsed(String text) {}
+        FileContent first = FileContent.ofText("manifest", "first");
+        FileContent second = FileContent.ofText("manifest", "second");
+
+        // Reuse a parsed result only when the input and result type both match.
+        var parsed = first.parse(Parsed.class, file -> new Parsed(file.text().orElseThrow()));
+        assertSame(parsed, first.parse(Parsed.class, file -> fail("already parsed")));
+        assertEquals("manifest", first.parse(String.class, FileContent::path));
+        assertEquals(
+                new Parsed("second"),
+                second.parse(Parsed.class, file -> new Parsed(file.text().orElseThrow())));
+    }
+
+    @Test
     void textLocationsCarryALineAndBinaryLocationsOnlyAPath() {
         FileContent text = FileContent.ofText("etc/a.pem", "x\n");
         assertEquals(3, text.location(3).lineNumber());

@@ -28,7 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.Findings;
+import org.pqca.scan.file.detect.FileContext;
 import org.pqca.scan.file.detect.credentials.Confidence;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
 
@@ -36,13 +36,13 @@ class CredentialsIT {
     @Nonnull private static final Path SECRETS = PackagedCli.FILE_FIXTURES.resolve("secrets");
 
     @Nonnull
-    private static List<Credential> credentials(
-            @Nonnull String path, @Nonnull String text, @Nonnull Findings findings) {
-        new CredentialDetector(Confidence.DEFAULT).detect(FileContent.ofText(path, text), findings);
+    private static List<Credential> credentials(@Nonnull FileContext context) {
+        // Collect credential candidates for the fixture.
+        new CredentialDetector(Confidence.DEFAULT).detect(context);
 
         // Keep only credential findings for comparison with the fixture baseline.
         List<Credential> credentials = new ArrayList<>();
-        for (INode node : findings.nodes()) {
+        for (INode node : context.evaluate()) {
             if (node instanceof Credential credential) {
                 credentials.add(credential);
             }
@@ -63,7 +63,8 @@ class CredentialsIT {
                         SECRETS.relativize(file)
                                 .toString()
                                 .replace(file.getFileSystem().getSeparator(), "/");
-                for (Credential hit : credentials(path, Files.readString(file), new Findings())) {
+                var context = new FileContext(FileContent.ofText(path, Files.readString(file)));
+                for (Credential hit : credentials(context)) {
                     hits.add(
                             path
                                     + ":"
@@ -88,9 +89,9 @@ class CredentialsIT {
     @Test
     void decodedKeyLinesAreNotReportedAgain() throws Exception {
         // The key detector owns lines 1 through 39 of the OpenSSH private key.
-        Findings claimed = new Findings();
-        claimed.claim(1, 39);
         String key = Files.readString(SECRETS.resolve("rsa/ssh_rsa"));
-        assertEquals(List.of(), credentials("rsa/ssh_rsa", key, claimed));
+        var context = new FileContext(FileContent.ofText("rsa/ssh_rsa", key));
+        context.claimMaterial(1, 39);
+        assertEquals(List.of(), credentials(context));
     }
 }

@@ -64,13 +64,8 @@ final class KubernetesData {
 
     @Nonnull
     static List<Value> in(@Nonnull FileContent file) {
-        // Kubeconfigs often have no extension. Skip unrelated files before loading YAML.
-        String text = file.text().orElse("");
-        if (!looksLikeKubernetesData(text)) {
-            return List.of();
-        }
-
         // Match parsed field values back to their original YAML locations.
+        String text = file.text().orElseThrow();
         var sources = new SourceLocations(loaderOptions(file));
         List<Value> values = new ArrayList<>();
         try {
@@ -84,13 +79,6 @@ final class KubernetesData {
         }
 
         return values;
-    }
-
-    private static boolean looksLikeKubernetesData(@Nonnull String text) {
-        return (text.contains("Secret") && text.contains("data"))
-                || text.contains("binaryData")
-                || (text.contains("-data")
-                        && (text.contains("clusters") || text.contains("users")));
     }
 
     @Nonnull

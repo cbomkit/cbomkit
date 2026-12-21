@@ -17,27 +17,13 @@
  */
 package org.pqca.scan.file.detect;
 
-import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
-import java.util.List;
-import java.util.function.Consumer;
-import org.pqca.scan.ScanMetadata;
 
-/**
- * Inspects each file in one scan and optionally reports findings across files.
- *
- * <p>Detectors run in a fixed order over the same {@link Findings}. A detector claims the lines of
- * each finding it reports, and a later detector leaves claimed lines alone. That single rule keeps
- * a decoded key from being reported again as a credential, and a credential from being copied into
- * a configuration setting.
- */
+/** Contributes discoveries to one file. The completed context decides what can be reported. */
 public interface Detector {
-    void detect(@Nonnull FileContent file, @Nonnull Findings findings) throws IOException;
+    /** Check whether the file is a candidate without parsing it or claiming any input. */
+    boolean supports(@Nonnull FileContext context);
 
-    /** Called once after a successful walk, including an empty one, in registration order. */
-    @Nonnull
-    default ScanMetadata finish(@Nonnull Consumer<List<INode>> findings) throws IOException {
-        return ScanMetadata.EMPTY;
-    }
+    void detect(@Nonnull FileContext context) throws IOException;
 }

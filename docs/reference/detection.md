@@ -108,7 +108,7 @@ CCADB matches exact certificates by whole-DER SHA-256. An offline issuer lookup 
 
 ### Trust store locations
 
-The scanner recognizes bundles such as `/etc/ssl/certs/ca-certificates.crt` and dedicated directories such as `/etc/pki/ca-trust/source/anchors/`. [Built-in locations](../../src/main/java/org/pqca/scan/file/detect/material/TrustStoreLocations.java) exclude `/etc/ssl/certs/server.crt`, blocklists and mixed trust/distrust bundles such as `ca-bundle.trust.crt`, whose entries keep their [OpenSSL trust settings](#openssl-trust-settings) instead.
+The scanner recognizes bundles such as `/etc/ssl/certs/ca-certificates.crt` and dedicated directories such as `/etc/pki/ca-trust/source/anchors/`. [Built-in locations](../../src/main/java/org/pqca/scan/file/detect/material/TrustAnchorResolver.java) exclude `/etc/ssl/certs/server.crt`, blocklists and mixed trust/distrust bundles such as `ca-bundle.trust.crt`, whose entries keep their [OpenSSL trust settings](#openssl-trust-settings) instead.
 
 On Debian and Ubuntu, local PEM `.crt` files under `/usr/local/share/ca-certificates/` qualify. Packaged ones under `/usr/share/ca-certificates/` must be enabled in the scanned `/etc/ca-certificates.conf`.
 
@@ -139,4 +139,4 @@ The scanner applies [Betterleaks rules](https://github.com/betterleaks/betterlea
 
 ## OpenSSL configuration
 
-The scanner reads `openssl.cnf`, `openssl.cnf.dist` and files ending in `.openssl.cnf`. It groups TLS and digest settings by section and skips lines already reported as credentials. `Groups = X25519MLKEM768` links both algorithms. `CipherString = DEFAULT` stays literal because the scanner does not expand host OpenSSL defaults.
+The scanner reads `openssl.cnf`, `openssl.cnf.dist` and files ending in `.openssl.cnf`. It groups TLS and digest settings by section. It omits a setting if its section header or any line of the directive contains a detected credential or decoded key material. `Groups = X25519MLKEM768` links both algorithms. `CipherString = DEFAULT` stays literal because the scanner does not expand host OpenSSL defaults.

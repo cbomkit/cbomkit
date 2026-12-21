@@ -37,7 +37,8 @@ class OpenSslConfigParserTest {
                                 "CipherString = \"ECDHE-RSA-AES128-GCM-SHA256:\\",
                                 "  AES256-SHA\"",
                                 "Unrelated = value",
-                                "Options ="));
+                                "Options ="),
+                        line -> false);
 
         // Compare the parsed scope and the first physical line of each setting.
         assertEquals(
@@ -56,7 +57,8 @@ class OpenSslConfigParserTest {
     void keepsTheSameDirectiveInEachSection() {
         List<Setting> settings =
                 OpenSslConfigParser.settings(
-                        List.of("[a]", "MinProtocol = TLSv1.2", "[b]", "MinProtocol = TLSv1"));
+                        List.of("[a]", "MinProtocol = TLSv1.2", "[b]", "MinProtocol = TLSv1"),
+                        line -> false);
 
         assertEquals(
                 List.of("a:MinProtocol=TLSv1.2", "b:MinProtocol=TLSv1"),
@@ -66,8 +68,18 @@ class OpenSslConfigParserTest {
     @Test
     void anEscapedHashIsNotAComment() {
         List<Setting> settings =
-                OpenSslConfigParser.settings(List.of("CAfile = /etc/ssl/a\\#b.pem # comment"));
+                OpenSslConfigParser.settings(
+                        List.of("CAfile = /etc/ssl/a\\#b.pem # comment"), line -> false);
 
         assertEquals("/etc/ssl/a\\#b.pem", settings.getFirst().value());
+    }
+
+    @Test
+    void aSensitiveSectionNameIsNeverCopiedIntoSettings() {
+        var settings =
+                OpenSslConfigParser.settings(
+                        List.of("[hidden]", "MinProtocol = TLSv1", "[safe]", "Groups = X25519"),
+                        line -> line == 1);
+        assertEquals(List.of(new Setting(List.of("safe"), "Groups", "X25519", 4)), settings);
     }
 }

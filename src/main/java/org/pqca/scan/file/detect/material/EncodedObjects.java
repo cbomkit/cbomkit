@@ -24,7 +24,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.sshd.common.config.keys.loader.KeyPairResourceParser;
@@ -32,8 +31,8 @@ import org.apache.sshd.common.config.keys.loader.ssh2.Ssh2PublicKeyEntryDecoder;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.material.EncodedObject.Encoding;
 
-/** Locates armored blocks, OpenSSH public-key lines and whole-file binary key material. */
-final class EncodedObjects {
+/** Finds the boundaries of interleaved armored blocks and SSH keys in a single pass. */
+record EncodedObjects(@Nonnull List<EncodedObject> blocks) {
     @Nonnull private static final JsonFactory JSON = new JsonFactory();
 
     @Nonnull
@@ -47,22 +46,6 @@ final class EncodedObjects {
     private static final List<String> SSH2_MARKERS =
             List.of(Ssh2PublicKeyEntryDecoder.BEGIN_MARKER, Ssh2PublicKeyEntryDecoder.END_MARKER);
 
-    private EncodedObjects() {}
-
-    /** A candidate binary file. The decoder validates the entire structure before claiming it. */
-    @Nonnull
-    static Optional<EncodedObject> wholeFile(@Nonnull FileContent file) {
-        // Both OpenPGP packet header formats set the high bit of the first octet.
-        byte[] bytes = file.bytes();
-        if (bytes.length > 0 && bytes[0] < 0) {
-            return Optional.of(new EncodedObject(Encoding.OPENPGP, "", bytes, file.location(), 0));
-        }
-
-        return spansWholeFile(bytes)
-                ? Optional.of(new EncodedObject(Encoding.DER, "", bytes, file.location(), 0))
-                : Optional.empty();
-    }
-
     @Nonnull
     private static Encoding encoding(@Nonnull String label) {
         return label.endsWith(" KEY BLOCK") ? Encoding.OPENPGP : Encoding.PEM;
@@ -71,6 +54,16 @@ final class EncodedObjects {
     /** The armored blocks and OpenSSH public-key lines of a text file, in file order. */
     @Nonnull
     static List<EncodedObject> inText(@Nonnull FileContent file) {
+        return file.parse(EncodedObjects.class, EncodedObjects::parse).blocks();
+    }
+
+    static boolean looksLikeSshKey(@Nonnull String text) {
+        // SSH key blobs start with the base64-encoded length of the key type.
+        return text.contains("AAAA") && (text.contains("ssh-") || text.contains("ecdsa-"));
+    }
+
+    @Nonnull
+    private static EncodedObjects parse(@Nonnull FileContent file) {
         // Keep the opening location until a matching footer closes the block.
         List<EncodedObject> objects = new ArrayList<>();
         StringBuilder block = new StringBuilder();
@@ -102,8 +95,7 @@ final class EncodedObjects {
                 continue;
             }
 
-            // SSH key blobs start with the base64-encoded length of the key type.
-            if (text.contains("AAAA") && (text.contains("ssh-") || text.contains("ecdsa-"))) {
+            if (looksLikeSshKey(text)) {
                 objects.add(
                         new EncodedObject(
                                 Encoding.OPENSSH_PUBLIC,
@@ -147,7 +139,7 @@ final class EncodedObjects {
             }
         }
 
-        return objects;
+        return new EncodedObjects(List.copyOf(objects));
     }
 
     /** Decode escapes only inside a complete block, keeping the original marker coordinates. */
@@ -188,40 +180,5 @@ final class EncodedObjects {
                 // Skip this literal without logging its contents or hiding a later block.
             }
         }
-    }
-
-    /**
-     * Whether the bytes are one ASN.1 sequence spanning the entire file. An indefinite length,
-     * which BER allows for a streamed CMS container, is checked when the structure is parsed.
-     */
-    private static boolean spansWholeFile(@Nonnull byte[] bytes) {
-        // Only an ASN.1 sequence can represent a supported whole-file object here.
-        if (bytes.length < 2 || bytes[0] != 0x30) {
-            return false;
-        }
-
-        // Indefinite lengths require an end marker. Short lengths fit in the first octet.
-        int length = Byte.toUnsignedInt(bytes[1]);
-        if (length == 0x80) {
-            return bytes.length >= 4
-                    && bytes[bytes.length - 2] == 0
-                    && bytes[bytes.length - 1] == 0;
-        }
-        if (length < 128) {
-            return length + 2 == bytes.length;
-        }
-
-        // Bound the long-form length before reading its octets.
-        int octets = length & 127;
-        if (octets > 4 || bytes.length < 2 + octets) {
-            return false;
-        }
-
-        long payload = 0;
-        for (int i = 0; i < octets; i++) {
-            payload = (payload << 8) | Byte.toUnsignedInt(bytes[2 + i]);
-        }
-
-        return 2 + octets + payload == bytes.length;
     }
 }

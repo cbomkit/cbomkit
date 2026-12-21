@@ -33,6 +33,8 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.security.GeneralSecurityException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import javax.security.auth.x500.X500Principal;
@@ -49,6 +51,7 @@ import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.file.detect.FileContext;
 import org.pqca.scan.file.detect.mapping.AlgorithmIdentifiers;
 import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedCertificate;
 import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedPrivateKey;
@@ -74,6 +77,41 @@ final class MaterialMapper {
                     "0.9.2342.19200300.100.1.1", "UID");
 
     private MaterialMapper() {}
+
+    /** Contribute a block atomically so a malformed object never hides a credential. */
+    static void collect(@Nonnull EncodedObject object, @Nonnull FileContext context) {
+        // Decode and map the complete object before adding any of its nodes.
+        List<DecodedMaterial> materials;
+        List<INode> nodes = new ArrayList<>();
+        try {
+            materials = MaterialDecoder.decode(object);
+            var source = context.source(object.location());
+            for (DecodedMaterial material : materials) {
+                nodes.add(map(material, source));
+            }
+        } catch (IOException | GeneralSecurityException | RuntimeException unreadable) {
+            return;
+        }
+        if (nodes.isEmpty()) {
+            return;
+        }
+
+        // Keep the signed certificate for issuer resolution and the local position for key order.
+        for (int i = 0; i < nodes.size(); i++) {
+            if (nodes.get(i) instanceof Key key) {
+                context.addKey(key, object.location());
+            } else if (materials.get(i) instanceof DecodedCertificate certificate) {
+                context.addCertificate((Certificate) nodes.get(i), certificate.holder());
+            }
+        }
+
+        // Binary objects consume the whole input, text blocks only their source lines.
+        if (object.lastLine() == 0) {
+            context.claimFile();
+        } else {
+            context.claimMaterial(object.location().lineNumber(), object.lastLine());
+        }
+    }
 
     @Nonnull
     static INode map(@Nonnull DecodedMaterial material, @Nonnull DetectionLocation location)

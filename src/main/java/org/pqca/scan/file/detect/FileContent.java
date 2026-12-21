@@ -28,8 +28,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import org.pqca.files.ScanFile;
 
 /**
@@ -49,6 +52,7 @@ public final class FileContent {
     @Nonnull private final byte[] bytes;
     @Nullable private final String text;
     @Nullable private int[] lineStarts;
+    @Nullable private Map<Class<?>, Object> parsed;
 
     private FileContent(@Nonnull String path, @Nonnull byte[] bytes, @Nullable String text) {
         this.path = path;
@@ -116,6 +120,15 @@ public final class FileContent {
     @Nonnull
     public Optional<String> text() {
         return Optional.ofNullable(text);
+    }
+
+    /** Cache one result per parser result type. Each decoded value has its own cache. */
+    @Nonnull
+    public <T> T parse(@Nonnull Class<T> type, @Nonnull Function<FileContent, T> parser) {
+        if (parsed == null) {
+            parsed = new HashMap<>();
+        }
+        return type.cast(parsed.computeIfAbsent(type, ignored -> parser.apply(this)));
     }
 
     /** The file name in lower case, for detectors that select files by name. */

@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.IntPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -58,24 +59,31 @@ final class OpenSslConfigParser {
 
     /** The reported directives with a value, in file order, each at the line that starts it. */
     @Nonnull
-    static List<Setting> settings(@Nonnull List<String> lines) {
+    static List<Setting> settings(@Nonnull List<String> lines, @Nonnull IntPredicate sensitive) {
         // Carry the current section across statements until the next header.
         List<Setting> settings = new ArrayList<>();
         @Nullable String section = null;
+        boolean sensitiveSection = false;
         for (int index = 0; index < lines.size(); index++) {
             // Join a trailing backslash continuation and keep the line that starts the statement.
             int line = index + 1;
+            boolean hidden = sensitive.test(line);
             StringBuilder statement = new StringBuilder(lines.get(index));
             while (statement.toString().endsWith("\\") && index + 1 < lines.size()) {
                 statement.setLength(statement.length() - 1);
                 statement.append(lines.get(++index));
+                hidden |= sensitive.test(index + 1);
             }
             String text = stripComment(statement.toString()).strip();
 
-            // A header changes the scope of subsequent directives.
+            // A section name is copied into every setting until the next section.
             Matcher header = SECTION.matcher(text);
             if (header.matches()) {
-                section = header.group(1);
+                sensitiveSection = hidden;
+                section = hidden ? null : header.group(1);
+                continue;
+            }
+            if (hidden || sensitiveSection) {
                 continue;
             }
 

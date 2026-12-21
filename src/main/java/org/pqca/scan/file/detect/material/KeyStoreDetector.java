@@ -37,8 +37,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.file.detect.Detector;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.FileContext;
 import org.pqca.scan.file.detect.material.Pkcs12Contents.CertificateBag;
 
 /**
@@ -46,42 +50,49 @@ import org.pqca.scan.file.detect.material.Pkcs12Contents.CertificateBag;
  * contributes one certificate. A private key entry contributes one key and its certificate chain.
  * Each finding keeps the alias and entry type as evidence.
  */
-final class KeyStores {
+public final class KeyStoreDetector implements Detector {
     @Nonnull private static final Set<String> FORMATS = Set.of("JKS", "JCEKS", "PKCS12");
     @Nonnull private static final List<Provider.Service> STORE_SERVICES = keyStoreServices();
 
-    private KeyStores() {}
+    /** Retain the selected provider between the header probe and the actual load. */
+    private record Probe(@Nullable KeyStore store) {}
+
+    @Nullable private static KeyStore probe(@Nonnull FileContent file) {
+        return file.parse(Probe.class, input -> new Probe(identifyStore(input.bytes()))).store();
+    }
+
+    @Override
+    public boolean supports(@Nonnull FileContext context) {
+        return context.file().text().isEmpty() && probe(context.file()) != null;
+    }
 
     /** A recognized store belongs to this detector even when it cannot be opened. */
-    static boolean detect(
-            @Nonnull byte[] bytes,
-            @Nonnull DetectionLocation source,
-            @Nonnull MaterialFindings findings) {
-        // Probe the content before attempting a provider-specific load.
-        KeyStore store = identifyStore(bytes);
-        if (store == null) {
-            return false;
-        }
+    @Override
+    public void detect(@Nonnull FileContext context) {
+        // JKS and JCEKS resemble OpenPGP packets, and PKCS#12 resembles DER.
+        FileContent file = context.file();
+        KeyStore store = Objects.requireNonNull(probe(file));
+        context.claimFile();
+        DetectionLocation source = context.source(file.location());
 
+        // A null password skips integrity checks and leaves encrypted PKCS#12 contents locked.
+        byte[] bytes = file.bytes();
         try {
-            // A null password skips integrity checks and leaves encrypted PKCS#12 contents locked.
             store.load(new ByteArrayInputStream(bytes), null);
-            reportEntries(store, source, findings);
+            reportEntries(store, source, context);
             if (store.getType().equals("PKCS12")) {
-                reportPkcs12Contents(new Pkcs12Contents(bytes), store.size(), source, findings);
+                reportPkcs12Contents(new Pkcs12Contents(bytes), store.size(), source, context);
             }
         } catch (GeneralSecurityException | IOException | RuntimeException unreadable) {
-            findings.add(unreadableStore(store, source));
+            context.addUnreadableStore(unreadableStore(store, source));
         }
-
-        return true;
     }
 
     private static void reportPkcs12Contents(
             @Nonnull Pkcs12Contents contents,
             int entryCount,
             @Nonnull DetectionLocation source,
-            @Nonnull MaterialFindings findings)
+            @Nonnull FileContext context)
             throws IOException {
         // Point the warning at the containing field for embedded stores.
         if (contents.hasEncryptedData()) {
@@ -97,7 +108,7 @@ final class KeyStores {
         // Read standalone bags only when the provider exposed no entries.
         if (entryCount == 0) {
             for (CertificateBag bag : contents.certificates()) {
-                reportStandaloneCertificate(bag, source, findings);
+                reportStandaloneCertificate(bag, source, context);
             }
         }
     }
@@ -105,7 +116,7 @@ final class KeyStores {
     private static void reportEntries(
             @Nonnull KeyStore store,
             @Nonnull DetectionLocation source,
-            @Nonnull MaterialFindings findings)
+            @Nonnull FileContext context)
             throws GeneralSecurityException, IOException {
         // The entry type determines whether the certificate is trusted or part of a key chain.
         String format = store.getType();
@@ -114,11 +125,10 @@ final class KeyStores {
                 var location = entryLocation(source, format + " trustedCertEntry: " + alias);
                 var holder = new X509CertificateHolder(store.getCertificate(alias).getEncoded());
                 var certificate = MaterialMapper.certificate(holder, "DER", location);
-                certificate.addProperty("cbomkit:trustAnchor", "true");
-                findings.addCertificate(certificate, holder);
+                context.addTrustedEntry(certificate, holder);
             } else if (store.entryInstanceOf(alias, KeyStore.PrivateKeyEntry.class)) {
                 var location = entryLocation(source, format + " PrivateKeyEntry: " + alias);
-                reportPrivateKeyEntry(format, store.getCertificateChain(alias), location, findings);
+                reportPrivateKeyEntry(format, store.getCertificateChain(alias), location, context);
             }
         }
     }
@@ -127,22 +137,22 @@ final class KeyStores {
             @Nonnull String format,
             @Nullable Certificate[] chain,
             @Nonnull DetectionLocation location,
-            @Nonnull MaterialFindings findings)
+            @Nonnull FileContext context)
             throws GeneralSecurityException, IOException {
         // Preserve the key occurrence even when the store exposes no certificate chain.
         if (chain == null || chain.length == 0) {
-            findings.add(new PrivateKey(location, format));
+            context.addKey(new PrivateKey(location, format));
             return;
         }
 
         // The leaf's public key tells us the private key's algorithm without unlocking the key.
-        var leaf = reportCertificate(chain[0], location, findings);
-        findings.add(
+        var leaf = reportCertificate(chain[0], location, context);
+        context.addKey(
                 MaterialMapper.privateKey(leaf.getSubjectPublicKeyInfo(), format, null, location));
 
         // Report the remaining certificates at the same alias.
         for (int i = 1; i < chain.length; i++) {
-            reportCertificate(chain[i], location, findings);
+            reportCertificate(chain[i], location, context);
         }
     }
 
@@ -150,26 +160,27 @@ final class KeyStores {
     private static X509CertificateHolder reportCertificate(
             @Nonnull Certificate certificate,
             @Nonnull DetectionLocation location,
-            @Nonnull MaterialFindings findings)
+            @Nonnull FileContext context)
             throws GeneralSecurityException, IOException {
         var holder = new X509CertificateHolder(certificate.getEncoded());
-        findings.addCertificate(MaterialMapper.certificate(holder, "DER", location), holder);
+        context.addCertificate(MaterialMapper.certificate(holder, "DER", location), holder);
         return holder;
     }
 
     private static void reportStandaloneCertificate(
             @Nonnull CertificateBag bag,
             @Nonnull DetectionLocation source,
-            @Nonnull MaterialFindings findings)
+            @Nonnull FileContext context)
             throws IOException {
         // Keep a bag's optional friendly name in the detection context.
-        String context = "PKCS12 certBag";
+        String description = "PKCS12 certBag";
         if (bag.alias() != null) {
-            context += ": " + bag.alias();
+            description += ": " + bag.alias();
         }
 
-        var location = entryLocation(source, context);
-        findings.addCertificate(
+        // A standalone bag has no explicit trust designation.
+        var location = entryLocation(source, description);
+        context.addCertificate(
                 MaterialMapper.certificate(bag.certificate(), "DER", location), bag.certificate());
     }
 
