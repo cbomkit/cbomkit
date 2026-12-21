@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import org.pqca.scan.file.detect.Detector;
+import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
@@ -52,15 +53,17 @@ public final class FileDetectors {
             @Nullable Path directoryRoot,
             @Nonnull Consumer<List<INode>> output) {
         // Probe stores before binary key formats since their headers can overlap.
-        var detectors = new ArrayList<Detector>();
-        detectors.add(new KeyStoreDetector());
-        detectors.add(new DerDetector());
-        detectors.add(new OpenPgpDetector());
-        detectors.add(new OpenSshDetector());
-        detectors.add(new PemDetector());
+        List<Detector> formats =
+                List.of(
+                        new KeyStoreDetector(),
+                        new DerDetector(),
+                        new OpenPgpDetector(),
+                        new OpenSshDetector(),
+                        new PemDetector());
 
-        // Kubernetes snapshots only the formats above, so decoded values cannot recurse.
-        detectors.add(new KubernetesDetector(detectors));
+        // Only run format detectors on decoded values to prevent recursive Kubernetes scans.
+        var detectors = new ArrayList<>(formats);
+        detectors.add(new KubernetesDetector(new DetectorChain(formats)));
 
         // Only the outer file supplies trust settings, credentials and OpenSSL configuration.
         detectors.add(new DebianTrustConfigDetector());
@@ -69,7 +72,7 @@ public final class FileDetectors {
 
         // Verify local issuers before consulting the public CA snapshot for missing ones.
         return new FileAnalyzer(
-                detectors,
+                new DetectorChain(detectors),
                 List.of(
                         new CertificateIssuerResolver(),
                         new TrustAnchorResolver(options.trustStores(), directoryRoot),

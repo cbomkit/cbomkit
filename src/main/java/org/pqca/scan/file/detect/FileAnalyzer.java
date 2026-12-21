@@ -32,20 +32,20 @@ import org.pqca.scan.ScanMetadata;
  * once after the walk succeeds.
  */
 public final class FileAnalyzer implements FileTree.Visitor {
-    @Nonnull private final List<Detector> detectors;
+    @Nonnull private final DetectorChain detectors;
     @Nonnull private final List<Resolver> resolvers;
     @Nonnull private final ScanContext scan;
 
     /**
-     * @param detectors visitors for individual files
+     * @param detectors detector chain for individual files
      * @param resolvers visitors for the completed scan, in dependency order
      * @param output receives batches of nodes as they become available
      */
     public FileAnalyzer(
-            @Nonnull List<Detector> detectors,
+            @Nonnull DetectorChain detectors,
             @Nonnull List<Resolver> resolvers,
             @Nonnull Consumer<List<INode>> output) {
-        this.detectors = List.copyOf(detectors);
+        this.detectors = detectors;
         this.resolvers = List.copyOf(resolvers);
         this.scan = new ScanContext(output);
     }
@@ -64,24 +64,11 @@ public final class FileAnalyzer implements FileTree.Visitor {
     public FileContext analyze(@Nonnull FileContent file) throws IOException {
         // Let all applicable detectors contribute before evaluating overlaps.
         var context = new FileContext(file);
-        detect(detectors, context);
+        detectors.detect(context);
 
         // The scan retains only discoveries needed by its resolvers.
         scan.accept(context);
         return context;
-    }
-
-    /** Apply the same selection and precedence rules to files and embedded content. */
-    public static void detect(@Nonnull List<Detector> detectors, @Nonnull FileContext context)
-            throws IOException {
-        for (Detector detector : detectors) {
-            if (context.fileClaimed()) {
-                break;
-            }
-            if (detector.supports(context)) {
-                detector.detect(context);
-            }
-        }
     }
 
     /** Resolve cross-file relationships before publishing any deferred findings. */

@@ -19,17 +19,16 @@ package org.pqca.scan.file.detect.material;
 
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
-import java.util.List;
 import org.pqca.scan.file.detect.Detector;
-import org.pqca.scan.file.detect.FileAnalyzer;
+import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.FileContext;
 
 /** Inspects one layer of base64 values in Kubernetes manifests and kubeconfigs. */
 public final class KubernetesDetector implements Detector {
-    @Nonnull private final List<Detector> formats;
+    @Nonnull private final DetectorChain formats;
 
-    public KubernetesDetector(@Nonnull List<Detector> formats) {
-        this.formats = List.copyOf(formats);
+    public KubernetesDetector(@Nonnull DetectorChain formats) {
+        this.formats = formats;
     }
 
     @Override
@@ -47,7 +46,7 @@ public final class KubernetesDetector implements Detector {
         for (KubernetesData.Value value : KubernetesData.in(context.file())) {
             // Treat a decoded value as an independent input with the original field as evidence.
             var embedded = new FileContext(value.content(), value.location());
-            FileAnalyzer.detect(formats, embedded);
+            formats.detect(embedded);
             context.addEmbedded(embedded, value.location().lineNumber(), value.lastLine());
         }
     }

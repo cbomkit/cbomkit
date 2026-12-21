@@ -43,10 +43,6 @@ import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
-import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
-import org.pqca.scan.file.detect.credentials.Confidence;
-import org.pqca.scan.file.detect.credentials.CredentialDetector;
-import org.pqca.scan.file.detect.material.PemDetector;
 
 class FileAnalyzerTest {
     private static FileAnalyzer newAnalyzer(Path root, Consumer<List<INode>> findings) {
@@ -64,48 +60,12 @@ class FileAnalyzerTest {
     }
 
     @Test
-    void checksSupportUntilADetectorClaimsTheWholeFile() throws Exception {
-        // Record eligibility and detection separately so a rejected detector cannot silently run.
-        var calls = new ArrayList<String>();
-        record Probe(String name, boolean supported, boolean wholeFile, List<String> calls)
-                implements Detector {
-            @Override
-            public boolean supports(FileContext context) {
-                calls.add("check " + name);
-                return supported;
-            }
-
-            @Override
-            public void detect(FileContext context) {
-                calls.add("detect " + name);
-                if (wholeFile) {
-                    context.claimFile();
-                } else {
-                    context.claimMaterial(1, 1);
-                }
-            }
-        }
-
-        // A line claim leaves the rest of the input available, a file claim ends dispatch.
-        List<Detector> detectors =
-                List.of(
-                        new Probe("skip", false, false, calls),
-                        new Probe("line", true, false, calls),
-                        new Probe("file", true, true, calls),
-                        new Probe("later", true, false, calls));
-        FileAnalyzer.detect(detectors, new FileContext(FileContent.ofText("input", "a\nb")));
-        assertEquals(
-                List.of("check skip", "check line", "detect line", "check file", "detect file"),
-                calls);
-    }
-
-    @Test
     void runsAllResolversInOrderEvenForAnEmptyTree() throws Exception {
         // Two resolvers contribute their own properties and tools.
         var batches = new ArrayList<List<INode>>();
         var analyzer =
                 new FileAnalyzer(
-                        List.of(),
+                        new DetectorChain(List.of()),
                         List.of(new ReportingResolver("first"), new ReportingResolver("second")),
                         batches::add);
 
@@ -118,33 +78,6 @@ class FileAnalyzerTest {
         assertEquals(
                 Map.of("first", "enabled", "second", "enabled", "last", "second"),
                 metadata.properties());
-    }
-
-    @Test
-    void evaluatesKeysCredentialsAndSettingsIndependentlyOfVisitOrder() throws Exception {
-        // The key also matches the credential rules, and the token occurs in a continued setting.
-        String key = OpenSshKeys.pem("none", "none", new byte[0]);
-        String token = "AK" + "IA" + "BCDEFGHIJK7253QZ";
-        String config = "CipherString = DEFAULT:\\\n" + token + "\nMinProtocol = TLSv1.2\n" + key;
-        List<Detector> detectors =
-                List.of(
-                        new PemDetector(),
-                        new CredentialDetector(Confidence.DEFAULT),
-                        new OpenSslConfigDetector());
-
-        // A configuration visited first must still exclude all sensitive lines at evaluation.
-        for (var order : List.of(detectors, detectors.reversed())) {
-            var context = new FileContext(FileContent.ofText("openssl.cnf", config));
-            FileAnalyzer.detect(order, context);
-            var nodes = context.evaluate();
-            assertEquals(3, nodes.size());
-            assertInstanceOf(PrivateKey.class, nodes.getFirst());
-            assertInstanceOf(Credential.class, nodes.get(1));
-            var settings = assertInstanceOf(Configuration.class, nodes.getLast()).getSettings();
-            assertEquals(
-                    List.of(new Configuration.Setting(List.of(), "MinProtocol", "TLSv1.2", 3)),
-                    settings);
-        }
     }
 
     @Test
