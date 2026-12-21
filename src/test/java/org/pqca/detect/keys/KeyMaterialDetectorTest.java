@@ -29,10 +29,15 @@ import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.PublicKeyEncryption;
 
+import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1Integer;
+import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.DERBMPString;
 import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.DERTaggedObject;
 import org.bouncycastle.asn1.oiw.OIWObjectIdentifiers;
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
+import org.bouncycastle.asn1.sec.ECPrivateKey;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
@@ -57,6 +62,7 @@ import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 
 import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
@@ -525,6 +531,61 @@ class KeyMaterialDetectorTest {
         assertEquals(List.of(), detect(FileContent.ofBytes("sig.bin", digestInfo)).nodes());
         assertFalse(detect(FileContent.ofBytes("sig.bin", digestInfo)).claimed(1));
         assertEquals(List.of(), detect(FileContent.ofBytes("x", new byte[] {0x30, 0x00})).nodes());
+    }
+
+    @Test
+    void integerPairsAndMalformedPkcs1KeysAreNotClaimed() throws Exception {
+        var rsa = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+        var info = PrivateKeyInfo.getInstance(rsa.getPrivate().getEncoded());
+        var fields = ASN1Sequence.getInstance(info.parsePrivateKey()).toArray();
+        var modulus = (ASN1Integer) fields[1];
+        // Signatures and DH parameters can also consist of two positive integers.
+        assertIgnored(new DERSequence(ASN1Integer.FIVE, ASN1Integer.THREE));
+        var large = new ASN1Integer(modulus.getValue().subtract(BigInteger.TWO));
+        assertIgnored(new DERSequence(modulus, large));
+        var prime = new ASN1Integer(DHStandardGroups.rfc7919_ffdhe2048.getP());
+        assertIgnored(new DERSequence(prime, ASN1Integer.FIVE));
+        assertIgnored(new DERSequence(modulus, ASN1Integer.ONE));
+        assertIgnored(new DERSequence(modulus, ASN1Integer.TWO));
+        assertIgnored(new DERSequence(new ASN1Integer(modulus.getValue().negate()), fields[2]));
+
+        fields[0] = ASN1Integer.ONE; // Multi-prime version without otherPrimeInfos.
+        assertIgnored(new DERSequence(fields));
+        var multi = java.util.Arrays.copyOf(fields, 10);
+        multi[9] = new DERSequence();
+        assertIgnored(new DERSequence(multi));
+        multi[9] = new DERSequence(new DERSequence(ASN1Integer.ONE, ASN1Integer.TWO));
+        assertIgnored(new DERSequence(multi));
+        fields[0] = ASN1Integer.ZERO;
+        fields[8] = ASN1Integer.ZERO;
+        assertIgnored(new DERSequence(fields));
+    }
+
+    @Test
+    void sec1RequiresVersionOneAndACurveButThePublicPointIsOptional() throws Exception {
+        var curve = X9ObjectIdentifiers.prime256v1;
+        var key = new ECPrivateKey(256, BigInteger.ONE, curve);
+        var findings = detect(FileContent.ofBytes("key", key.getEncoded()));
+        assertTrue(findings.claimed(1));
+        assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
+
+        assertIgnored(new ECPrivateKey(256, BigInteger.ONE));
+        assertIgnored(new ECPrivateKey(256, BigInteger.ZERO, curve));
+        assertIgnored(new ECPrivateKey(8, BigInteger.ONE, curve));
+        assertIgnored(new ECPrivateKey(256, BigInteger.ONE, ASN1Integer.ONE));
+        var parameters = new DERTaggedObject(0, curve);
+        assertIgnored(new DERSequence(new ASN1Encodable[] {
+                ASN1Integer.ZERO, key.getPrivateKey(), parameters
+        }));
+        assertIgnored(new DERSequence(new ASN1Encodable[] {
+                ASN1Integer.ONE, key.getPrivateKey(), parameters, new DERTaggedObject(1, ASN1Integer.ONE)
+        }));
+    }
+
+    private static void assertIgnored(ASN1Encodable object) throws Exception {
+        Findings findings = detect(FileContent.ofBytes("invalid.der", object.toASN1Primitive().getEncoded()));
+        assertTrue(findings.nodes().isEmpty());
+        assertFalse(findings.claimed(1));
     }
 
     @Test

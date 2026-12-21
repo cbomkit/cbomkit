@@ -19,6 +19,8 @@ Each X.509 certificate links to its subject key, signature algorithm and [verifi
 
 Escaped quotes in `authorized_keys` options or empty SSH2 header values can prevent detection.
 
+**Binary DER keys.** In addition to PKCS#8 private keys and `SubjectPublicKeyInfo` public keys, the scanner recognizes PKCS#1 RSA public and private keys and SEC1 EC private keys. Each file must contain one complete key. Standalone SEC1 keys must include named or explicit curve parameters. To distinguish unlabeled PKCS#1 keys from other integer sequences, the scanner requires a modulus of at least 512 bits and limits the exponent of a standalone public key to 256 bits.
+
 **Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker. In Kubernetes, it decodes one layer of base64 in `Secret.data`, `ConfigMap.binaryData` and the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates and stores point to the start of the encoded value.
 
 **Fingerprints.** The certificate component name hashes the full DER certificate with SHA-256. The CycloneDX 1.7 `fingerprint` covers only `TBSCertificate`, excluding the signature. Public key fingerprints cover DER `SubjectPublicKeyInfo`. Version 1.7 also records the serial number and available constraints, usages, alternative names and key identifiers.
