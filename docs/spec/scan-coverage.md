@@ -1,14 +1,13 @@
 <!-- Copyright (C) 2026 PQCA -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# ADR — Report file coverage for directory and image scans
+# Reporting file coverage for directory and image scans
 
-**Status** — Proposed
+**Status:** Proposed for the [scan coverage issue](https://github.com/cbomkit/cbomkit/issues/425). The [coverage pull request](https://github.com/cbomkit/cbomkit/pull/464) is a candidate implementation.
 
-## Why report file coverage?
+## Context
 
-In `3.0.0-beta.3`, all three scans below exit `0` and write a cryptography
-bill of materials (CBOM) with no components. Only the last scan reads `file.txt`.
+In `3.0.0-beta.3`, each scan below exits `0` with an empty cryptography bill of materials (CBOM), although only the last one reads a file:
 
 ```sh
 mkdir empty plain
@@ -18,224 +17,262 @@ cbomkit scan dir plain --ignore '**' -o filtered.json
 cbomkit scan dir plain -o clean.json
 ```
 
-The same ambiguity arises when the last layer of an image deletes the only
-file. A single unreadable file can also prevent the CLI from reporting a
-certificate it found in a readable file.
-[#425](https://github.com/cbomkit/cbomkit/issues/425) ·
-[#464](https://github.com/cbomkit/cbomkit/pull/464)
+An image whose top layer deletes its only file behaves the same. Conversely, one unreadable file makes a directory scan fail and discard every finding.
 
-Use the same rule for `scan dir` and `scan image`: publish a CBOM when the
-detectors examined at least one file and the scan finished without a fatal
-error. Report gaps even when the CLI can publish useful results. Leave
-`scan code` and `eval` unchanged.
+## Decision
 
-## What counts as an examined file?
+`scan dir` and `scan image` write a CBOM only if they examine at least one file and no fatal error occurs. They report what they left out. The only change for `scan code` is that it [rejects a linked ignore file](#ignore-file-and-report).
 
-File coverage describes which paths reached the [file detectors](../reference/detection.md)
-during one scan. Count each visible non-directory path once, in this order:
+### Outcomes
 
-| Count | When to record it |
+Each entry that is not a directory gets the first outcome below that applies. In a directory scan these are the entries the walk visits. In an image scan they are the paths in the final filesystem.
+
+| Outcome | Rule |
 | --- | --- |
-| Ignored | An exclusion matches the path, or the path is the root `.cbomkitignore` or the directory scan's own output. |
-| Skipped | The remaining entry is a symbolic link, a special file, empty, over 4 MiB, or unreadable because of a recoverable file error. Record one reason. |
-| Examined | The scanner read the entire nonempty regular file within the limit and the detectors finished processing it. |
+| Ignored | An ignore pattern matches, or the entry is the root `.cbomkitignore` or the directory scan's report. |
+| Skipped | The first [skip reason](#skip-reasons) that applies. |
+| Examined | The whole file was read and every detector finished with it. |
 
-Opening a file or reading the first 4 MiB of a larger file does not count
-as examining it. A file of exactly 4 MiB qualifies. Count plain text and
-binary files even when no detector recognizes the format. Changing the
-credential confidence threshold can change the findings without changing
-the number of files examined.
+In directory scans, a directory that a pattern excludes counts once as pruned, and its contents are not counted. Image scans count each path below such a directory as ignored. Findings, file format and `--confidence` do not affect outcomes.
 
-`FileContent.read` already leaves zero-byte files out of detection. Keep that
-behavior and count them as skipped so a lone empty `.gitkeep` cannot turn
-an empty scan into a success. The [Theia proposal](https://github.com/cbomkit/cbomkit-theia/pull/281#issuecomment-7693860002)
-counts a completed zero-byte read as examined.
+### Skip reasons
 
-### Directory exclusions and image layers
-
-Apply the [ignore rules](../scanning.md#ignoring-files-and-directories) before
-reporting skips. When `DirectoryTree` prunes `vendor/`, record one pruned
-directory separately. Its file count is unknown. Recognize the output and
-root ignore file using the host filesystem's naming rules. On a case-insensitive
-volume, `-o report.json` must exclude an existing `REPORT.json` in the same
-directory. Preserve distinct names on case-sensitive volumes.
-
-For images, count the paths in `LayerFilesystem` after all replacements,
-whiteouts and opaque directories have taken effect. Count excluded entries
-in that final list as ignored. Exclude the root `.cbomkitignore` itself and
-use only `--ignore` to select image files. Count each surviving regular-file
-hard link by its own path because a name such as `openssl.cnf` can select
-a detector. [OCI layer changes](https://github.com/opencontainers/image-spec/blob/main/layer.md)
-
-### What can the counts tell us?
-
-Suppose a directory contains a readable README and a 5 MiB certificate bundle.
-The summary reports one file examined and one skipped for size. A coverage
-figure of 50% would give both files equal weight even though the skipped file
-may contain every certificate of interest. Pruned directories also leave the
-total number of files unknown. Report counts and reasons without a percentage.
-
-Even when every file was examined, an encrypted PKCS#12 store can hide
-certificates. Keep the [key store warning](../reference/detection.md#key-stores)
-alongside the file summary. A policy can evaluate only the assets in the CBOM.
-
-## When does the CLI replace the report?
-
-Use the existing [exit codes](../../README.md#output-and-exit-codes). Apply the
-first matching row, regardless of how many components the detectors found.
-
-| Outcome | Exit | Effect on `-o` |
+| Reason | Condition | Partial |
 | --- | --- | --- |
-| Invalid arguments or ignore patterns | `2` | Leave the destination untouched. |
-| Fatal scan or publication failure | `1` | Preserve the previous report and explain the failure once. |
-| Zero files examined | `1` | Leave the destination untouched. Explain whether the target was empty, excluded or skipped. |
-| At least one file examined, with unreadable or oversized files | `0` | Write the CBOM and warn that the scan was partial. |
-| At least one file examined, with no such gaps | `0` | Write the CBOM and summarize the counts. |
+| `symlink` | Symbolic link. Links are never followed. | No |
+| `special file` | Not a regular file, directory or symbolic link. | No |
+| `empty` | Size 0. | No |
+| `over 4 MiB` | Size over 4,194,304 bytes. | No |
+| `unreadable` | Directory scans only: a [recoverable error](#errors). | Yes |
 
-Recover when access to an individual regular file in a directory is denied
-or the file disappears between listing and reading it. Continue with the next
-file. Empty files, symlinks and special files are routine skips. List them in
-the summary without issuing a warning for every link in an image.
+Size is checked twice: first the size listed in the walk's attributes or the tar header, then the number of bytes read. A scan with at least one `unreadable` file is partial.
 
-Fail if the root, an included directory or the ignore configuration cannot
-be read. Propagate unexpected I/O errors, detector failures and image errors.
-For example, `ImageScanner` stores extracted files in a temporary directory.
-Losing one of those files is an internal failure even if another file was
-examined successfully.
+### Ignore file and report
 
-### Diagnostics and CI
+- Directory scans apply `--ignore` and the root `.cbomkitignore`. Image scans apply only `--ignore` and count the image's root `.cbomkitignore` as ignored.
+- In directory and code scans, a root `.cbomkitignore` that is a symbolic link exits `2` without being read.
+- Before the walk, `DirectoryScanner` reads the `fileKey()` of the report and of the root ignore file, if they exist. `DirectoryTree` ignores every entry that has one of these keys. This also covers case aliases, Unicode normalization variants and hard links. A distinct `REPORT.json` on a case-sensitive volume is still examined. Where file keys are unavailable, as on Windows, `Files.isSameFile` compares entries in the same directory.
 
-Send one coverage summary to stderr through the command's error writer.
-These are examples from three separate invocations:
+### Images
+
+- Count the `LayerFilesystem` paths after replacements, whiteouts and opaque directories.
+- Apply `--ignore` after hard links resolve, so a hard link under an included name still reads an ignored original.
+- Classify `empty` and `over 4 MiB` from the tar header, and store no contents for those entries.
+- Store a symbolic link's kind, never its target.
+- A hard link keeps its own path and takes its target's kind and size. A target that is missing, a directory or part of a cycle invalidates the layer.
+- Report a layer error as `<layer digest>: <message>`, and escape any image path in the message.
+
+### Exit codes
+
+The first matching row applies. Only exit `0` replaces the report. A failed write also preserves the report, because `CbomWriter` moves a temporary file into place.
+
+| Condition | Exit | stderr |
+| --- | --- | --- |
+| Invalid arguments or ignore patterns, or a linked root `.cbomkitignore` | `2` | Usage error |
+| Fatal error | `1` | `[ERROR] <path>: <cause>`, `[ERROR] <layer digest>: <message>` or the existing message |
+| Zero files examined | `1` | `[ERROR] No files examined: …` |
+| Partial with `--fail-on-partial` | `1` | `[ERROR] Partial scan: …` |
+| Partial | `0` | `[WARN] Partial scan: …` |
+| Otherwise | `0` | `[INFO] Examined …` |
+
+Partial results are accepted by default, as the issue requests. `--show-skipped` and `--fail-on-partial` exist only for scanners whose `reportsFileCoverage()` returns `true`. Image scans accept `--fail-on-partial` even though they are never partial, so the same CI command works for both scanners.
+
+### Errors
+
+Each error gets the first cause below that applies:
+
+| Cause | Condition |
+| --- | --- |
+| `detection failed` | A detector throws. |
+| `permission denied` | `AccessDeniedException`. |
+| `disappeared` | `NoSuchFileException`. |
+| `replaced` | Opening or reading a file fails, and a second check without following links finds no regular file. |
+| `cannot read` | Any other `IOException`. |
+
+A directory scan records a listed regular file as `unreadable` and continues if the cause is `permission denied`, `disappeared` or `replaced`.
+
+`Files.walkFileTree` calls `DirectoryTree.visitFileFailed` when it cannot open a directory or read an entry's attributes. That method has no attributes to work with:
+
+1. An entry that the directory filter rejects counts as pruned.
+2. An entry that the file filter rejects counts as ignored.
+3. Otherwise, `disappeared` counts as one `unreadable` file, and every other cause is fatal.
+
+All other errors are fatal, including an unreadable root, included directory or root `.cbomkitignore`. In image scans every error is fatal, and failing to read an extracted file has the cause `cannot read the extracted file`. A fatal error takes precedence over zero examined.
+
+The target must not change during a scan. Reads do not follow links and stop at 4 MiB + 1 byte, so a replaced file can neither redirect a read outside the root nor exhaust memory. However, a FIFO swapped in can still block the open, and a replaced parent directory can still redirect it.
+
+### Messages
+
+Diagnostics go to stderr through the command's error writer. Stdout stays empty.
+
+**Counts.** `examined N file(s)` comes first. Each nonzero `ignored N`, `skipped N (R)` and `pruned N director(y|ies)` follows, separated by `; `. `R` lists each nonzero reason as `N <reason>` in table order, separated by `, `. `file`, `directory`, `symlink` and `special file` are pluralized.
+
+| Message | Text |
+| --- | --- |
+| Summary | The counts, capitalized, then `.` |
+| Partial | `Partial scan: `, the counts, `.` and the hints |
+| Zero examined | `No files examined: `, the counts without `examined 0 files`, `.` and the hints. When all counts are zero, the counts are replaced by `the directory has no files` or `the image has no files`. |
+
+Hints follow in this order:
+
+1. `Check --ignore and .cbomkitignore.` for a directory, or `Check --ignore.` for an image. It appears on a zero-examined error when an ignore pattern matched.
+2. `Use --show-skipped for paths.` It appears on a partial or zero-examined message with skips when the option is absent.
 
 ```text
 [INFO] Examined 8 files; ignored 2; skipped 3 (2 symlinks, 1 empty); pruned 1 directory.
-[WARN] Partial scan: examined 1 file; skipped 1 (unreadable). Use --show-skipped for paths.
-[ERROR] No files examined: all 4 files were ignored. Check --ignore and .cbomkitignore.
+[WARN] Partial scan: examined 1 file; skipped 1 (1 unreadable). Use --show-skipped for paths.
+[ERROR] No files examined: ignored 4; pruned 1 directory. Check --ignore and .cbomkitignore.
+[ERROR] No files examined: the image has no files.
 ```
 
-With `--show-skipped`, include each skipped path relative to the scan root and
-its reason, for example `certs/ca.pem: permission denied`. Escape control
-characters so each path occupies one line. Keep credentials, file contents
-and temporary image paths out of messages. Leave stdout empty. Redirect
-diagnostics outside the input tree so the scanner cannot read its own log.
+**Skipped paths.** `--show-skipped` writes `[INFO] Skipped <path>: <cause>` as each skip is recorded, in traversal order. For directories, that order depends on the file system. The cause is the reason, or the [error cause](#errors) for `unreadable`. Ignored files and pruned directories are not listed. These lines are interleaved with progress and [key store warnings](../reference/detection.md#key-stores). The summary or error follows them, then `Wrote CBOM to …`.
 
-CI jobs that accept partial results can run the next command on exit `0`.
-Testing whether the output exists can pick up a previous run's report.
+**Content.** These rules apply to every scan message:
+
+- A scanned file appears as `<path>: <cause>`. The path is relative to the scan or image root and escaped by `DisplayPath`.
+- Exception messages from reading, parsing or detecting a scanned file are never printed. They can contain absolute or temporary paths, and parser messages can quote file contents, which is why `KubernetesData` drops them.
+- File contents and credential values never appear. File names can appear, as they do in report evidence, and the `--show-skipped` help says so.
+
+**Escaping.** `DisplayPath` rewrites the following:
+
+- `\` as `\\`.
+- Each code point in the Unicode categories Cc, Cf, Zl and Zp as `\u{XXXX}`, in uppercase hexadecimal with at least four digits. This covers:
+  - C1 controls such as U+0085, which `\p{Cntrl}` misses;
+  - line and paragraph separators;
+  - bidirectional controls such as U+202E.
+- The first `#` of `##[` and `##vso[` as `\u{0023}`, because GitHub Actions and Azure Pipelines detect these commands anywhere in a line. The level prefix already stops `::` commands from starting a line.
+
+Under the launcher's [UTF-8 locale](https://github.com/cbomkit/cbomkit/pull/471), invalid bytes in a Linux file name decode to U+FFFD, so distinct names can print the same.
+
+### CI
 
 ```sh
-cbomkit scan dir ./rootfs -o inventory.cdx.json &&
-  cbomkit eval inventory.cdx.json --policy policies/no-md5.yaml > findings.json
+set -e
+cbomkit scan dir ./rootfs -o inventory.cdx.json --fail-on-partial
+cbomkit eval inventory.cdx.json --policy policies/no-md5.yaml > findings.json
 ```
 
-In the beta, an empty scan could replace a report and a readable file beside
-an inaccessible one could fail the scan. Document both changes in the
-[scanning guide](../scanning.md) when the CLI adopts this decision.
+Omit `--fail-on-partial` to accept partial results.
 
-## Where does the scanner record coverage?
+- Put each command on its own line. Under `bash -e`, a failure on the left of `&&` fails the script only if the chain is the script's last command.
+- Check the exit code, not whether the report exists.
+- Write logs outside the scanned tree.
 
-Create one `ScanCoverage` per invocation. Count exclusions where the file
-tree still knows why a path was omitted. Count completed analysis in the
-shared `FileAnalyzer`. Keep a counter per reason so the default summary
-needs neither a list of paths nor a second traversal.
+## Implementation
 
-Paths below are relative to `src/main/java/org/pqca/`.
+Paths are relative to `src/main/java/org/pqca/`.
 
 ```text
 .
-├── command/ScanCommand.java            EDIT  expose --show-skipped for scanners that opt in
+├── command/ScanCommand.java            EDIT  options for scanners that opt in
 ├── scan/
-│   ├── ScannerPlugin.java              EDIT  default reportsFileCoverage() to false
-│   ├── ScanRequest.java                EDIT  pass the option and keep existing constructors
-│   ├── directory/DirectoryScanner.java EDIT  exclude the report and identify recoverable local reads
+│   ├── ScannerPlugin.java              EDIT  reportsFileCoverage(), default false
+│   ├── ScanRequest.java                EDIT  CoverageOptions(showSkipped, failOnPartial)
+│   ├── code/CodeScanner.java           KEEP
+│   ├── directory/DirectoryScanner.java EDIT  report and ignore file keys, exit rows
 │   └── image/
-│       ├── ImageScanner.java           EDIT  pass coverage to the final filesystem scan
-│       └── LayerFilesystem.java        EDIT  retain link kinds and count only surviving entries
+│       ├── ImageScanner.java           EDIT  exit rows, layer digest in errors
+│       └── LayerFilesystem.java        EDIT  --ignore, ignored and skip counts, escaped error paths
 ├── files/
-│   ├── DirectoryTree.java              EDIT  record pruned directories, ignored entries and skips
-│   ├── FileContent.java                EDIT  distinguish empty and oversized reads
-│   └── ScanCoverage.java               ADD   count outcomes and summarize reasons
-├── detect/FileAnalyzer.java            EDIT  count each completed file and check coverage
-└── output/CbomWriter.java              KEEP  publish the finished CBOM
+│   ├── DirectoryTree.java              EDIT  key exclusion, ignored, pruned, symlink and special-file counts, visitFileFailed
+│   ├── DisplayPath.java                ADD   escaping
+│   ├── FileContent.java                EDIT  listed-size skip, bounded read without links
+│   ├── FileTree.java                   EDIT  recoverable read errors, default none
+│   ├── IgnorePatterns.java             EDIT  rejects a linked root ignore file
+│   ├── ScanCoverage.java               ADD   counters, skip callback, messages
+│   └── ScanFile.java                   EDIT  listed size
+├── detect/
+│   ├── FileAnalyzer.java               EDIT  remaining skips, examined files, detector wrapping
+│   └── keys/KeyStores.java             EDIT  escaped path
+└── output/CbomWriter.java              KEEP
 ```
 
-### From a file read to a report
+- **One `ScanCoverage` per invocation.** `DirectoryScanner` or `ImageScanner` creates it. It holds one counter per reason and no paths, and it stays on the command thread, as `CliLogger` does. A callback reports skipped paths, so `files` depends on neither `scan` nor `CliLogger`.
+- **Exit rows.** After `FileAnalyzer.analyze` returns, the scanner applies the [exit code](#exit-codes) rows in order and logs the summary.
+- **Detector failures.** `FileAnalyzer` wraps a detector failure as `<path>: detection failed` outside the read's error handler. A package-private overload lets tests inject detectors.
+- **Compatibility.**
+  - The nine-argument `ScanRequest` constructor sets both options to `false`.
+  - The two-argument `ScanFile` and `DirectoryTree` constructors, and the `FileAnalyzer` overloads without coverage, neither count nor recover. They do use the new read and the detector wrapping.
+  - `CodeScanner` uses the two-argument `DirectoryTree` constructor.
+  - `IgnorePatterns.appliedTo(FileTree)` stays for plugins but has no production caller.
+- **Write order.** `ScanCommand` already writes only after the scanner returns, and logs completion only after the write.
+- **`CONTRIBUTING.md`.** Add `reportsFileCoverage()` and the missing `reportsCertificates()` to the opt-in table.
 
-Let `DirectoryScanner` and `ImageScanner` opt in through `reportsFileCoverage()`.
-Keep the option independent of certificate support so existing scanner plugins
-retain their command lines. Pass `showSkipped` in `ScanRequest` and keep the
-writer in `CliLogger`.
+## Alternatives
 
-Let the source decide which read failures it can recover from. Limit the
-exception handler to the read operation so a detector failure reaches the CLI.
-
-```text
-FileAnalyzer.analyze
-  for each selected regular file:
-    read through EOF or the first byte over 4 MiB
-    on an empty file, an oversized file or a recoverable read error:
-      record the skip and continue
-    run the existing detectors in order and collect findings
-    increment examined once
-  finish certificate resolution and build the CBOM
-  if examined is zero: throw with the reason and counts
-  log the coverage summary and return the CBOM
-```
-
-Use `CliLogger.LOG` on the command thread for progress and warnings. Let
-`ScanCommand` call `CbomWriter.write` only after the scanner returns and print
-the completion message only after the write succeeds.
-[#465](https://github.com/cbomkit/cbomkit/pull/465)
-
-## How do other scanners distinguish these outcomes?
-
-[Trivy 0.77.0](https://github.com/aquasecurity/trivy/blob/v0.77.0/pkg/report/table/summary.go#L213-L252)
-uses `-` for an unscanned target and `0` for zero findings in its summary.
-With the default scanners and `--exit-code 7`, `trivy fs` returned `0` for
-an empty directory, a fully filtered directory and a directory containing
-only `hello` in `file.txt`. All three JSON reports omitted `Results`.
-Trivy's [exit option](https://trivy.dev/latest/docs/configuration/others/#exit-code)
-applies to findings. CBOMkit needs a separate signal for work performed.
-
-[Snyk](https://docs.snyk.io/developer-tools/snyk-cli/commands/test) exits `3`
-when it finds no supported project. [CodeQL](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-cli/exit-codes)
-uses `32` when database creation finds no code to analyze. CBOMkit already
-reserves `3` for policy violations, so use the existing scan failure code `1`.
-[Semgrep](https://docs.semgrep.dev/cli-reference) offers verbose diagnostics
-and a separate `--strict` option for warning-level errors.
-
-## What can CI require beyond a successful scan?
-
-Leave two decisions for follow-up work. An opt-in `--fail-on-partial` could
-reject a partial result before publication. For consumers of saved reports,
-CycloneDX 1.6 and 1.7 `metadata.properties` could carry aggregate counts
-such as `cbomkit:scan:examined` and `cbomkit:scan:skipped:unreadable`.
-Treat absent counts in older reports as unknown. Keep paths out of those
-properties. File counts alone cannot establish the [completeness of a
-component inventory](https://cyclonedx.org/use-cases/compositions-components/).
-
-## How do we verify both scanners?
-
-Use `FileAnalyzerTest` for detector completion and read failures. Check option
-visibility and message routing in `ScanCommandTest`. Add `ScanCoverageIT` for
-the packaged CLI and build matching local images with `OciImages`. Run from
-the repository root with JDK 21:
-
-```sh
-mvn clean spotless:check verify
-```
-
-| Fixture | Expected result |
+| Alternative | Reason for rejecting it |
 | --- | --- |
-| Empty target, all files ignored, root ignore file only, symlink cycle only or zero-byte file only | Exit `1` with the corresponding reason. |
-| Plain text or exactly 4 MiB of ordinary text | Exit `0` with one examined file and a valid CBOM even with zero findings. |
-| One file of 4 MiB + 1 byte, alone and then beside a certificate | Exit `1` alone. With the certificate, exit `0`, warn and retain its evidence. |
-| Previous report under the scan root, including a case alias where supported | Ignore it. With only an unreadable sibling, exit `1`. |
-| Readable certificate beside an inaccessible regular file, then an inaccessible directory | Warn and publish the certificate in the first case. Fail in the second. |
-| Upper layer deletes the last candidate, then a variant with a surviving hard link | Exit `1` after deletion. Examine the surviving link in the variant. |
-| Invalid upper layer or failed read of an extracted image file | Exit `1` even with another readable file. |
+| Count zero-byte files as examined, as the [Theia proposal](https://github.com/cbomkit/cbomkit-theia/pull/281#issuecomment-7693860002) does | A lone `.gitkeep` would pass. |
+| Treat `over 4 MiB` as partial | Large files are common, such as `libcrypto.so.3` in `nginx:alpine` and Git pack files. Nearly every scan would be partial. |
+| Report a coverage percentage | One skipped certificate bundle can outweigh every examined file. Pruned directories also leave the total unknown. |
+| Fail on any unreadable file, as the beta does | Readable results would be lost. CI can still get this behavior with `--fail-on-partial`. |
+| A dedicated exit code for no examined files | [Snyk](https://docs.snyk.io/developer-tools/snyk-cli/commands/test) uses `3` and [CodeQL](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-cli/exit-codes) uses `32`. In CBOMkit, `3` already means policy violations and `1` means scan failures. |
 
-Check stderr with and without `--show-skipped`, empty stdout and the absence
-of a completion message on failure. Seed the destination and compare its
-bytes after each failure. Also test a missing destination. Validate successful
-reports with `PackagedCli.readReport()` for both supported CycloneDX versions.
+[Trivy 0.77.0](https://github.com/aquasecurity/trivy/blob/v0.77.0/pkg/report/table/summary.go#L213-L225) exits `0` for all three scans under [Context](#context), even with `--exit-code 7`. Only its summary distinguishes `-` (not scanned) from `0` (clean), and its [exit code option](https://trivy.dev/docs/latest/configuration/others/#exit-code) applies only to findings. `--fail-on-partial` follows [Semgrep](https://docs.semgrep.dev/cli-reference)'s `--strict`.
+
+## Follow-ups
+
+- Document the exit code changes in the README and the [scanning guide](../scanning.md).
+- Add counts such as `cbomkit:examinedFiles` and `cbomkit:unreadableFiles` to `metadata.properties`:
+  - Leave paths out of the properties.
+  - Treat missing counts as unknown.
+  - Counts alone cannot show [inventory completeness](https://cyclonedx.org/use-cases/compositions-components/).
+  - `PackagedCliIT` and `ImageEvaluationIT` assert the current properties and will need updates.
+- Decide whether to raise the 4 MiB limit.
+- Once this decision is accepted, link it from the code layout section of `CONTRIBUTING.md`.
+
+## Verification
+
+Pull requests run `mvn -B clean spotless:check test`, which skips `*IT` classes, so each rule needs a `*Test`. Run commands through `CommandResult.run(expectedExit, …)`, which wraps `Main.commandLine()` as the [development guide](../../CONTRIBUTING.md#development) asks.
+
+| Class | Checks |
+| --- | --- |
+| `ScanCoverageTest` (new) | Message grammar, hints and escaping |
+| `FileContentTest` | Listed-size skip without opening, the 4 MiB boundary, files that grow or shrink after listing, a link at the path |
+| `FileAnalyzerTest` | An injected throwing detector is fatal and uncounted. Each `--confidence` level gives the same examined count. The empty-tree tests stay unchanged. |
+| `DirectoryTreeTest` (new) | Ignored links and empty files, pruning, key exclusion, entries deleted during the walk, the unchanged two-argument constructor |
+| `LayerFilesystemTest` (new, `org.pqca.scan.image`) | A deleted extracted file fails as `<path>: cannot read the extracted file`, with no `cbomkit-image-` in the message. Also: whiteouts, opaque directories, replacements, header-size skips, hard links and escaped names in layer errors |
+| `IgnorePatternsTest` | A linked root ignore file is rejected |
+| `ScanCommandTest`, `ImageScannerTest` | The fixtures below, plus counts in the existing whiteout test |
+| `PackagedCliIT` (pushes to `main`) | The launcher exits `1` for an empty directory, with empty stdout |
+
+| Fixture | Scanner | Expected |
+| --- | --- | --- |
+| No files, zero layers or a top layer that deletes the last file | Both | `1`, `… has no files.` |
+| `--ignore '**'` over a nested tree | Directory | `1`, ignored and pruned counts and the ignore hint |
+| Only the root ignore file, or only the previous report under its own name or a case alias | Directory | `1`, `ignored 1`. On a case-sensitive volume, a distinct `REPORT.json` is examined and the scan exits `0`. |
+| Only the previous report and a hard link to it in a subdirectory | Directory | `1`, `ignored 2` |
+| A root `.cbomkitignore` that names `a.pem` | Image | `0`, `a.pem` examined |
+| Only a symlink, a self-referencing symlink, a FIFO or a zero-byte file | Both | `1`, the reason and the `--show-skipped` hint |
+| Only a file of 4 MiB + 1 byte | Both | `1`, `1 over 4 MiB` |
+| Plain text, exactly 4 MiB of text or a binary file | Both | `0`, `Examined 1 file.` and a valid CBOM without components |
+| A certificate beside a file of 4 MiB + 1 byte | Both | `0`, `INFO`, the certificate |
+| A certificate beside an inaccessible file | Directory | `0`, `WARN`, the certificate. With `--fail-on-partial`, `1`. |
+| A readable file with `--fail-on-partial` | Image | `0` |
+| Only an inaccessible file | Directory | `1`, `1 unreadable` |
+| An inaccessible directory, first included, then ignored beside a readable file | Directory | Included: `1`, `<path>: permission denied`. Ignored: `0`, `pruned 1 directory`. |
+| A linked root `.cbomkitignore` | Directory, code | `2` |
+| A hard link that survives deletion of its original, then a hard link to a symlink | Image | The first is examined, the second is skipped as `symlink` |
+| An invalid upper layer | Image | `1` |
+| Empty files whose names contain a newline, ESC, U+0085, U+202E or `##[` | Both | One escaped skip line each |
+| An encrypted PKCS#12 store whose name contains ESC | Both | `0`, escaped path in the key store warning |
+| An empty directory with an unreadable `--ccadb` snapshot | Directory | `1`, the snapshot error |
+| An empty checkout, first without options, then with `--show-skipped` or `--fail-on-partial` | Code | `0` without options, `2` with either option |
+
+For every directory or image failure, check stderr with and without `--show-skipped`, comparing directory skip lines as a set. Also check that stdout is empty, that no completion message appears and that the destination either keeps its bytes or stays missing. Validate successful reports in CycloneDX 1.6 and 1.7.
+
+**Test setup.**
+
+- Guard permission fixtures with `assumeTrue` for POSIX and a non-root user, and restore permissions in `finally`.
+- Create FIFOs with `mkfifo` under `@Timeout`.
+- Probe case sensitivity at runtime. Linux CI covers only the case-sensitive branch.
+- `OciImages` needs typed entries for symlinks, hard links and FIFOs.
+- `PackagedCli` needs an overload that takes the expected exit code and writes stderr to its own file outside the working directory.
+
+**Affected tests.**
+
+- `ScanCommandTest.parentHelpPreservesTheScannerErrorWriter`: add a file and expect the summary.
+- `ScanCommandTest.progressWarningsAndCompletionUseTheCommandErrorWriter`: expect the summary before `Wrote CBOM to …`.
+- `ScanCommandTest.emptyScansExcludeTheOutputAndFailuresPreserveIt`: add a readable sibling, so the test still checks that the report is excluded.
+- `RegistryAuthIT`: serve a one-file layer through a new blob handler.
+- `CertificateIssuersTest.unreadableOverrideDoesNotFallBackOrOverwriteTheReport` stays unchanged, because a fatal error takes precedence over zero examined.
