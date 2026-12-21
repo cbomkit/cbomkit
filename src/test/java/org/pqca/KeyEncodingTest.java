@@ -58,27 +58,33 @@ class KeyEncodingTest {
         Files.writeString(root.resolve("list.yaml"), """
                 apiVersion: v1
                 items:
-                - kind: Secret
+                - apiVersion: v1
+                  kind: Secret
                   data:
                     tls.crt: %1$s
                     tls.key: %2$s
-                - kind: ConfigMap
+                - apiVersion: v1
+                  kind: ConfigMap
                   binaryData:
                     ca.crt: %1$s
                 kind: List
                 """.formatted(cert, key));
         Files.writeString(root.resolve("list.json"), """
-                {"kind": "List", "items": [
-                  {"kind": "Secret", "data": {
+                {"apiVersion": "v1", "kind": "List", "items": [
+                  {"apiVersion": "v1", "kind": "Secret", "data": {
                     "tls.crt": "%1$s",
                     "tls.key": "%2$s"
                   }},
-                  {"kind": "ConfigMap", "binaryData": {
+                  {"apiVersion": "v1", "kind": "ConfigMap", "binaryData": {
                     "ca.crt": "%1$s"
-                  }},
-                  {"kind": "Secret", "data": ["%2$s"]}
+                  }}
                 ]}
                 """.formatted(cert, key));
+        Files.writeString(root.resolve("malformed.json"), """
+                {"apiVersion": "v1", "kind": "List", "items": [
+                  {"apiVersion": "v1", "kind": "Secret", "data": ["%s"]}
+                ]}
+                """.formatted(key));
 
         Path output = temp.resolve("report.json");
         var result = CommandResult.run(0, "scan", "dir", root.toString(), "-o", output.toString());
@@ -110,9 +116,9 @@ class KeyEncodingTest {
                         + hit.path("line").asText() + ":" + hit.path("offset").asText());
             }
         }
-        assertEquals(List.of("list.json:3:15", "list.json:7:14", "list.yaml:5:13", "list.yaml:9:12"),
+        assertEquals(List.of("list.json:3:15", "list.json:7:14", "list.yaml:11:12", "list.yaml:6:13"),
                 certificates.stream().sorted().toList());
-        assertEquals(List.of("list.json:4:15", "list.yaml:6:13"), keys.stream().sorted().toList());
+        assertEquals(List.of("list.json:4:15", "list.yaml:7:13"), keys.stream().sorted().toList());
     }
 
     @Test

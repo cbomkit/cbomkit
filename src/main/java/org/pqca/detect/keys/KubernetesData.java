@@ -26,7 +26,11 @@ import com.ibm.mapper.utils.DetectionLocation;
 
 import io.fabric8.kubernetes.api.model.Config;
 import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.api.model.ConfigMapList;
+import io.fabric8.kubernetes.api.model.KubernetesList;
+import io.fabric8.kubernetes.api.model.KubernetesResourceList;
 import io.fabric8.kubernetes.api.model.Secret;
+import io.fabric8.kubernetes.api.model.SecretList;
 
 import org.pqca.files.FileContent;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -96,51 +100,37 @@ final class KubernetesData {
             return List.of();
         }
         String kind = resource.get("kind") instanceof String name ? name : "";
-        return switch (kind) {
-            case "List" -> listFields(resource.get("items"), null);
-            case "SecretList" -> listFields(resource.get("items"), "Secret");
-            case "ConfigMapList" -> listFields(resource.get("items"), "ConfigMap");
-            default -> resourceFields(resource, kind);
-        };
-    }
-
-    @Nonnull
-    private static List<String> listFields(@Nullable Object items, @Nullable String requiredKind) {
-        if (!(items instanceof List<?> list)) {
-            return List.of();
-        }
-        List<String> fields = new ArrayList<>();
-        for (Object item : list) {
-            if (!(item instanceof Map<?, ?> resource)) {
-                continue;
-            }
-            // Typed lists can omit kind on each item. Never override an explicit kind.
-            Object kind = resource.containsKey("kind") ? resource.get("kind") : requiredKind;
-            if (requiredKind != null && !requiredKind.equals(kind)) {
-                continue;
-            }
-            if (kind instanceof String name && (name.equals("Secret") || name.equals("ConfigMap"))) {
-                fields.addAll(resourceFields(resource, name));
-            }
-        }
-        return fields;
-    }
-
-    @Nonnull
-    private static Collection<String> resourceFields(@Nonnull Map<?, ?> resource, @Nonnull String kind) {
         try {
             return switch (kind) {
                 case "Secret" -> MODELS.convertValue(resource, Secret.class).getData().values();
                 case "ConfigMap" ->
                         MODELS.convertValue(resource, ConfigMap.class).getBinaryData().values();
+                case "List" -> listValues(MODELS.convertValue(resource, KubernetesList.class));
+                case "SecretList" -> listValues(MODELS.convertValue(resource, SecretList.class));
+                case "ConfigMapList" -> listValues(MODELS.convertValue(resource, ConfigMapList.class));
                 // A kubeconfig may omit kind and apiVersion.
                 case "Config", "" -> kubeconfigValues(MODELS.convertValue(resource, Config.class));
                 default -> List.of();
             };
         } catch (JacksonException | IllegalArgumentException malformed) {
-            // A malformed resource does not invalidate later items or documents.
+            // A malformed resource or list does not invalidate later documents in the same file.
             return List.of();
         }
+    }
+
+    @Nonnull
+    private static List<String> listValues(@Nonnull KubernetesResourceList<?> list) {
+        List<String> values = new ArrayList<>();
+        // Fabric8 can return RawExtension for untyped items. In typed lists it supplies
+        // a missing kind but retains an explicitly conflicting one.
+        for (Object item : list.getItems()) {
+            if (item instanceof Secret secret && "Secret".equals(secret.getKind())) {
+                values.addAll(secret.getData().values());
+            } else if (item instanceof ConfigMap config && "ConfigMap".equals(config.getKind())) {
+                values.addAll(config.getBinaryData().values());
+            }
+        }
+        return values;
     }
 
     @Nonnull

@@ -51,6 +51,8 @@ import org.bouncycastle.pkcs.PKCS12SafeBag;
 import org.bouncycastle.pkcs.PKCS12SafeBagBuilder;
 import org.bouncycastle.util.Arrays;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.pqca.detect.Findings;
 import org.pqca.files.FileContent;
 import org.pqca.fixture.OpenSshKeys;
@@ -191,61 +193,87 @@ class KeyMaterialDetectorTest {
         }
     }
 
-    @Test
-    void kubernetesListsReadSecretsWithExplicitOrInheritedKinds() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            """
+            apiVersion: v1
+            kind: List
+            items:
+            - apiVersion: v1
+              kind: Secret
+              data:
+                tls.crt: %s
+                tls.key: %s
+            """,
+            """
+            apiVersion: v1
+            kind: SecretList
+            items:
+            - data:
+                tls.crt: %s
+                tls.key: %s
+            """,
+            """
+            {"apiVersion": "v1", "kind": "List", "items": [
+              {"apiVersion": "v1", "kind": "Secret", "data": {
+                "tls.crt": "%s",
+                "tls.key": "%s"
+              }}
+            ]}
+            """,
+            """
+            {"apiVersion": "v1", "kind": "SecretList", "items": [
+              {"data": {
+                "tls.crt": "%s",
+                "tls.key": "%s"
+              }}
+            ]}
+            """
+    })
+    void kubernetesListsReadSecretsWithExplicitOrInheritedKinds(String template) throws Exception {
         String cert = Base64.getEncoder().encodeToString(Pkcs7Bundles.certificate("tls").getEncoded());
         String key = Base64.getEncoder().encodeToString(
                 KeyPairGenerator.getInstance("EC").generateKeyPair().getPrivate().getEncoded());
-        String yaml = """
-                items:
-                - data:
-                    tls.crt: %s
-                    tls.key: %s
-                """.formatted(cert, key);
-        String data = """
-                "data": {
-                    "tls.crt": "%s",
-                    "tls.key": "%s"
-                }
-                """.formatted(cert, key);
-        for (String manifest : List.of(
-                yaml + "  kind: Secret\nkind: List\n",
-                yaml + "kind: SecretList\n",
-                "{\"kind\":\"List\",\"items\":[{\"kind\":\"Secret\",\n" + data + "}]}",
-                "{\"kind\":\"SecretList\",\"items\":[{\n" + data + "}]}")) {
-            Findings findings = detect(FileContent.ofText("manifest", manifest));
-            assertEquals(2, findings.nodes().size());
-            var certificate = assertInstanceOf(Certificate.class, findings.nodes().getFirst());
-            var privateKey = assertInstanceOf(PrivateKey.class, findings.nodes().getLast());
-            assertEquals(3, certificate.getDetectionContext().lineNumber());
-            assertEquals(4, privateKey.getDetectionContext().lineNumber());
-            assertTrue(findings.claimed(3));
-            assertTrue(findings.claimed(4));
-        }
+        String manifest = template.formatted(cert, key);
+        FileContent file = FileContent.ofText("manifest", manifest);
+        Findings findings = detect(file);
+        assertEquals(2, findings.nodes().size());
+        var certificate = assertInstanceOf(Certificate.class, findings.nodes().getFirst());
+        var privateKey = assertInstanceOf(PrivateKey.class, findings.nodes().getLast());
+        int certLine = file.lineAt(manifest.indexOf(cert));
+        int keyLine = file.lineAt(manifest.indexOf(key));
+        assertEquals(certLine, certificate.getDetectionContext().lineNumber());
+        assertEquals(keyLine, privateKey.getDetectionContext().lineNumber());
+        assertTrue(findings.claimed(certLine));
+        assertTrue(findings.claimed(keyLine));
     }
 
     @Test
-    void kubernetesListsSkipMalformedAndUnrelatedItemsAndResolveAliasesOnce() {
+    void kubernetesListsIgnoreUnrelatedDataAndResolveAliasesOnce() {
         String yaml = """
+                apiVersion: v1
                 kind: List
                 items:
-                - kind: Secret
+                - apiVersion: v1
+                  kind: Secret
                   data: {first: &key %1$s}
-                - null
                 - kind: Secret
-                  data: [invalid]
-                - data: {ignored: %1$s}
-                - kind: Other
                   data: {ignored: %1$s}
-                - kind: ConfigMap
+                - apiVersion: example.org/v1
+                  kind: Secret
+                  data: {ignored: %1$s}
+                - apiVersion: v1
+                  kind: ConfigMap
                   data: {ignored: %1$s}
                   binaryData: {alias: *key, second: %1$s}
                 ---
+                apiVersion: v1
                 kind: SecretList
                 items:
                 - kind: ConfigMap
                   data: {ignored: %1$s}
                 ---
+                apiVersion: v1
                 kind: ConfigMapList
                 items:
                 - data: {ignored: %1$s}
@@ -254,8 +282,27 @@ class KeyMaterialDetectorTest {
         Findings findings = detect(FileContent.ofText("lists.yaml", yaml));
         assertEquals(3, findings.nodes().size());
         for (int line = 1; line <= yaml.lines().count(); line++) {
-            assertEquals(line == 4 || line == 13 || line == 23, findings.claimed(line), "line " + line);
+            assertEquals(line == 6 || line == 15 || line == 27, findings.claimed(line), "line " + line);
         }
+    }
+
+    @Test
+    void malformedKubernetesListDoesNotHideTheNextDocument() {
+        String yaml = """
+                apiVersion: v1
+                kind: List
+                items:
+                - {apiVersion: v1, kind: Secret, data: {key: %1$s}}
+                - {apiVersion: v1, kind: Secret, data: [invalid]}
+                ---
+                apiVersion: v1
+                kind: Secret
+                data: {key: %1$s}
+                """.formatted(Base64.getEncoder().encodeToString(EC_PUBLIC_KEY));
+        Findings findings = detect(FileContent.ofText("lists.yaml", yaml));
+        assertEquals(1, findings.nodes().size());
+        assertFalse(findings.claimed(4));
+        assertTrue(findings.claimed(9));
     }
 
     @Test
