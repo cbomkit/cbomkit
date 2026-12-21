@@ -35,12 +35,10 @@ Every report lists CBOMkit as the first tool. Source scans also list the Sonar C
 
 ## Git metadata
 
-Only `scan code` looks for a Git worktree in the checkout and its parents. It reads local data without fetching and omits unknown values from `metadata.properties`.
+Only `scan code` looks for a Git worktree in the checkout and its parents. It reads local data without fetching and omits unknown values from `metadata.properties`. If it finds no worktree, it omits Git metadata, even in GitHub Actions.
 
 | Property | Source |
 | --- | --- |
-| `gitUrl` | `origin` without user info, query or fragment. For GitHub, GitLab and Bitbucket public hosts without an explicit port, HTTP(S), SSH and Git URLs become HTTPS repository links. |
-| `revision` | Current branch. For a detached `HEAD`, a matching GitHub Actions ref takes priority over a single tag pointing at the commit. |
+| `gitUrl` | `origin` without user info, query or fragment. SCP-style remotes use `ssh://`. Any `.git` suffix is preserved. |
+| `revision` | Current branch. Omitted for a detached `HEAD`, even when a tag points to the commit. |
 | `commit` | Full commit ID at `HEAD` |
-
-In GitHub Actions, `GITHUB_SERVER_URL` and `GITHUB_REPOSITORY` supply the URL and `GITHUB_REF_NAME` supplies the detached revision. `GITHUB_SHA` must match `HEAD` and any `origin` must identify the same repository. Otherwise only local data applies. For an archive without Git data, workflow metadata applies only when scanning `GITHUB_WORKSPACE` itself.

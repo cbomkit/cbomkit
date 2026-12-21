@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.cyclonedx.Version;
+import org.eclipse.jgit.api.Git;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -84,6 +85,21 @@ class PackagedCliIT {
     }
 
     @Test
+    void aNewBranchReportsOnlyItsNameInGitHubActions() throws Exception {
+        // The local checkout has a branch but no commit or remote yet.
+        Path root = temp.resolve("checkout");
+        try (Git git = Git.init().setDirectory(root.toFile()).setInitialBranch("main").call()) {
+            run(temp, action(root), "scan", "code", root.toString(), "-o", "code.json");
+        }
+
+        // Workflow variables must not fill in missing Git properties.
+        var report = readReport(temp.resolve("code.json"), Version.VERSION_17);
+        var properties = report.at("/metadata/properties");
+        assertEquals(List.of("revision"), properties.findValuesAsText("name"));
+        assertEquals("main", properties.at("/0/value").asText());
+    }
+
+    @Test
     void allModulesAndLanguagesShareOneReport() throws Exception {
         // Run the packaged CLI against a writable copy of the multi-module checkout.
         Path root = Checkout.copy(temp.resolve("checkout"));
@@ -102,21 +118,8 @@ class PackagedCliIT {
         assertTrue(report.findValuesAsText("algorithmFamily").contains("SHA-2"));
         Checkout.assertFindings(report, Checkout.bundledLanguages());
 
-        // Verify that the simulated workflow supplied the checkout metadata.
-        var properties = new HashMap<String, String>();
-        for (var property : report.at("/metadata/properties")) {
-            assertNull(
-                    properties.put(property.get("name").asText(), property.get("value").asText()));
-        }
-        assertEquals(
-                Map.of(
-                        "gitUrl",
-                        "https://git.example.org/team/project",
-                        "revision",
-                        "v1.2.3",
-                        "commit",
-                        "a".repeat(40)),
-                properties);
+        // The copied sources have no Git worktree, even in the simulated Actions workspace.
+        assertTrue(report.at("/metadata/properties").isEmpty());
 
         // Check the working directory for unexpected output files.
         try (var files = Files.list(temp)) {

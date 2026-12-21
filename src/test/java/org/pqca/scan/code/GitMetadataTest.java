@@ -18,10 +18,9 @@
 package org.pqca.scan.code;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.pqca.scan.code.GitMetadata.discover;
+import static org.pqca.scan.code.GitMetadata.properties;
 
 import jakarta.annotation.Nonnull;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -35,35 +34,22 @@ class GitMetadataTest {
     @Nonnull private static final PersonIdent AUTHOR = new PersonIdent("Test", "test@example.org");
 
     @Test
-    void reportPropertiesOmitUnknownFields() {
-        var commit = "a".repeat(40);
-        assertEquals(Map.of("commit", commit), new GitMetadata(null, null, commit).properties());
-        assertTrue(new GitMetadata(null, null, null).properties().isEmpty());
-    }
-
-    @Test
-    void branchAndDetachedActionIdentifyTheScannedCheckout() throws Exception {
+    void aSubdirectoryReportsTheBranchCommitAndSanitizedOrigin() throws Exception {
         Path root = temp.resolve("checkout");
         try (Git git = checkout(root)) {
-            // Check that branch discovery strips credentials and private URL suffixes.
-            String sha = git.getRepository().resolve("HEAD").name();
+            // Credentials and private URL suffixes must stay out of the report.
             origin(
                     git,
                     "https://private-user:private-token@git.example.org/team/project.git"
                             + "?private-query#private-fragment");
-            assertEquals(
-                    new GitMetadata(
-                            URI.create("https://git.example.org/team/project.git"),
-                            "feature/source",
-                            sha),
-                    discover(root, Map.of()));
 
-            // A matching workflow can supply the ref for a detached checkout.
-            git.checkout().setName(sha).call();
+            // Scans can start below the repository root.
             assertEquals(
-                    new GitMetadata(
-                            URI.create("https://git.example.org/team/project"), "v1.2.3", sha),
-                    discover(root, action(root, sha)));
+                    Map.of(
+                            "gitUrl", "https://git.example.org/team/project.git",
+                            "revision", "feature/source",
+                            "commit", git.getRepository().resolve("HEAD").name()),
+                    properties(root.resolve("src")));
         }
     }
 
@@ -73,73 +59,37 @@ class GitMetadataTest {
         try (Git git = checkout(root)) {
             // Keep the repository path but drop the SSH user.
             origin(git, "private-user@git.example.org:project.git");
-            assertEquals(
-                    URI.create("ssh://git.example.org/project.git"),
-                    discover(root, Map.of()).url());
+            assertEquals("ssh://git.example.org/project.git", properties(root).get("gitUrl"));
 
             // Reject an ambiguous path that could expose a token.
             origin(git, "user:private-token@git.example.org/team/project.git");
-            assertNull(discover(root, Map.of()).url());
+            assertFalse(properties(root).containsKey("gitUrl"));
         }
     }
 
     @Test
-    void unrelatedWorkflowCannotSupplyTheRevisionEvenAtTheSameCommit() throws Exception {
-        Path root = temp.resolve("other");
+    void aTaggedDetachedHeadHasNoRevision() throws Exception {
+        Path root = temp.resolve("checkout");
         try (Git git = checkout(root)) {
-            // The same commit can be present in a different repository.
+            // A tag does not tell us how the commit was checked out.
             String sha = git.getRepository().resolve("HEAD").name();
+            git.tag().setName("v2").setAnnotated(false).setSigned(false).call();
             git.checkout().setName(sha).call();
+            assertEquals(Map.of("commit", sha), properties(root));
+
+            // Keep the SSH scheme and repository path on public hosts too.
             origin(git, "git@github.com:fork/project.git");
             assertEquals(
-                    new GitMetadata(URI.create("https://github.com/fork/project"), null, sha),
-                    discover(root.resolve("src"), action(temp, sha)));
-
-            // A matching repository with a different commit is also insufficient.
-            origin(git, "ssh://user@git.example.org/team/project.git");
-            assertEquals(
-                    new GitMetadata(
-                            URI.create("ssh://git.example.org/team/project.git"), null, sha),
-                    discover(root, action(root, "a".repeat(40))));
+                    Map.of("gitUrl", "ssh://github.com/fork/project.git", "commit", sha),
+                    properties(root));
         }
     }
 
     @Test
-    void withoutAnOriginOnlyAnUnambiguousTagNamesDetachedHead() throws Exception {
-        Path root = temp.resolve("local");
-        try (Git git = checkout(root)) {
-            // Start with a single annotated tag pointing at the detached commit.
-            String sha = git.getRepository().resolve("HEAD").name();
-            git.checkout().setName(sha).call();
-            git.tag().setName("v2").setTagger(AUTHOR).setSigned(false).setMessage("release").call();
-            assertEquals(new GitMetadata(null, "v2", sha), discover(root, Map.of()));
-
-            // A second tag makes the revision ambiguous.
-            git.tag().setName("other").setAnnotated(false).setSigned(false).call();
-            assertEquals(new GitMetadata(null, null, sha), discover(root, Map.of()));
+    void aBareRepositoryHasNoCheckoutMetadata() throws Exception {
+        try (Git git = Git.init().setDirectory(temp.toFile()).setBare(true).call()) {
+            assertTrue(properties(temp).isEmpty());
         }
-    }
-
-    @Test
-    void anArchiveMustBeTheActionsWorkspaceItself() throws Exception {
-        // Compare an archive with a parent directory that merely contains it.
-        Path root = Files.createDirectory(temp.resolve("archive"));
-        String sha = "b".repeat(40);
-
-        assertEquals(new GitMetadata(null, null, null), discover(root, action(temp, sha)));
-        assertEquals(
-                new GitMetadata(URI.create("https://git.example.org/team/project"), "v1.2.3", sha),
-                discover(root, action(root, sha)));
-    }
-
-    @Nonnull
-    private static Map<String, String> action(@Nonnull Path workspace, @Nonnull String sha) {
-        return Map.of(
-                "GITHUB_SERVER_URL", "https://git.example.org/",
-                "GITHUB_REPOSITORY", "team/project",
-                "GITHUB_REF_NAME", "v1.2.3",
-                "GITHUB_SHA", sha,
-                "GITHUB_WORKSPACE", workspace.toString());
     }
 
     @Nonnull

@@ -134,11 +134,13 @@ public final class CodeScanner implements ScannerPlugin {
             throw new IllegalStateException("No source languages are bundled with this CLI");
         }
 
-        // Group the selected sources by module in a single walk of the checkout.
+        // Read Git metadata once for the whole checkout.
         final DirectoryTree sources =
                 request.targetDirectory(PathFilter.ALL.withoutDirectoriesNamed(".git"));
         final Path root = sources.root();
-        final GitMetadata git = GitMetadata.discover(root, System.getenv());
+        final Map<String, String> git = GitMetadata.properties(root);
+
+        // Group the selected sources by module in a single walk of the checkout.
         final File checkout = root.toFile();
         final Map<Language, Map<Path, List<InputFile>>> modules = modules(sources, selected);
 
@@ -159,7 +161,7 @@ public final class CodeScanner implements ScannerPlugin {
         }
 
         // All language analyzers belong to the same Sonar Cryptography distribution.
-        return ScanMetadata.of(git.properties(), List.of(SONAR));
+        return ScanMetadata.of(git, List.of(SONAR));
     }
 
     /**
