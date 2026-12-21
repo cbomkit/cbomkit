@@ -25,7 +25,6 @@ import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
 import org.pqca.scan.file.detect.material.MaterialDetector;
-import org.pqca.scan.file.detect.material.TrustStoreLocations;
 
 /** Creates a fresh, ordered set of detectors for each directory or image scan. */
 public final class FileDetectors {
@@ -37,12 +36,9 @@ public final class FileDetectors {
     @Nonnull
     public static List<Detector> create(
             @Nonnull FileScanOptions options, @Nullable Path directoryRoot) {
-        // Resolve trust locations in the target's filesystem.
-        var trustStores = new TrustStoreLocations(options.trustStores(), directoryRoot);
-
         // Claim key material before credentials, and credentials before reporting settings.
         return List.of(
-                new MaterialDetector(options.ccadb(), trustStores),
+                new MaterialDetector(options.ccadb(), options.trustStores(), directoryRoot),
                 new CredentialDetector(options.confidence()),
                 new OpenSslConfigDetector());
     }

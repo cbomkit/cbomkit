@@ -47,9 +47,16 @@ public final class MaterialDetector implements Detector {
         certificates = null;
     }
 
-    /** Collects certificates and trust settings across a tree for resolution in {@link #finish}. */
-    public MaterialDetector(@Nullable Path ccadb, @Nonnull TrustStoreLocations trustStores) {
-        certificates = new CertificateInventory(ccadb, trustStores);
+    /**
+     * Collects certificates and trust settings across a tree for resolution in {@link #finish}.
+     *
+     * @param directoryRoot the local scan root, or {@code null} for an image filesystem
+     */
+    public MaterialDetector(
+            @Nullable Path ccadb, @Nonnull List<String> trustStores, @Nullable Path directoryRoot) {
+        certificates =
+                new CertificateInventory(
+                        ccadb, new TrustStoreLocations(trustStores, directoryRoot));
     }
 
     @Override

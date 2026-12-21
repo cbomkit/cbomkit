@@ -27,7 +27,7 @@ import java.util.Set;
 import org.pqca.scan.file.detect.FileContent;
 
 /** Trust sources in one scanned filesystem. Only files that survive the scan filters contribute. */
-public final class TrustStoreLocations {
+final class TrustStoreLocations {
     // Match generated bundles by name. Their siblings can be server certificates or extended
     // OpenSSL bundles (ca-bundle.trust.crt) containing both trusted and rejected certificates.
     @Nonnull
@@ -65,13 +65,13 @@ public final class TrustStoreLocations {
     @Nonnull private final Set<String> debianCertificates = new HashSet<>();
 
     /** A directory scan can start inside a system trust directory. Images use only target paths. */
-    public TrustStoreLocations(@Nonnull List<String> custom, @Nullable Path directoryRoot) {
+    TrustStoreLocations(@Nonnull List<String> custom, @Nullable Path directoryRoot) {
         this.custom = List.copyOf(custom);
         this.directoryRoot = directoryRoot;
     }
 
     /** Debian's packaged certificates are opt-in. The configuration may follow them in the walk. */
-    public void readConfiguration(@Nonnull FileContent file) {
+    void readConfiguration(@Nonnull FileContent file) {
         if (!file.path().equals("etc/ca-certificates.conf")) {
             return;
         }
