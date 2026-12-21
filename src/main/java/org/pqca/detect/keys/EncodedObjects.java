@@ -17,16 +17,9 @@
  */
 package org.pqca.detect.keys;
 
+import com.fasterxml.jackson.core.JsonFactory;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import com.fasterxml.jackson.core.JsonFactory;
-
-import org.apache.sshd.common.config.keys.loader.KeyPairResourceParser;
-import org.apache.sshd.common.config.keys.loader.ssh2.Ssh2PublicKeyEntryDecoder;
-import org.pqca.detect.keys.EncodedObject.Encoding;
-import org.pqca.files.FileContent;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -34,6 +27,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.apache.sshd.common.config.keys.loader.KeyPairResourceParser;
+import org.apache.sshd.common.config.keys.loader.ssh2.Ssh2PublicKeyEntryDecoder;
+import org.pqca.detect.keys.EncodedObject.Encoding;
+import org.pqca.files.FileContent;
 
 /** Locates armored blocks, OpenSSH public-key lines and whole-file binary key material. */
 final class EncodedObjects {
@@ -55,11 +52,12 @@ final class EncodedObjects {
     /** A candidate binary file. The decoder validates the entire structure before claiming it. */
     @Nonnull
     static Optional<EncodedObject> wholeFile(@Nonnull FileContent file) {
-        byte[] bytes = file.bytes();
         // Both OpenPGP packet header formats set the high bit of the first octet.
+        byte[] bytes = file.bytes();
         if (bytes.length > 0 && bytes[0] < 0) {
             return Optional.of(new EncodedObject(Encoding.OPENPGP, "", bytes, file.location(), 0));
         }
+
         return spansWholeFile(bytes)
                 ? Optional.of(new EncodedObject(Encoding.DER, "", bytes, file.location(), 0))
                 : Optional.empty();
@@ -73,12 +71,14 @@ final class EncodedObjects {
     /** The armored blocks and OpenSSH public-key lines of a text file, in file order. */
     @Nonnull
     static List<EncodedObject> inText(@Nonnull FileContent file) {
+        // Keep the opening location until a matching footer closes the block.
         List<EncodedObject> objects = new ArrayList<>();
         StringBuilder block = new StringBuilder();
         @Nullable String label = null;
         int begin = 0;
         int column = 0;
         List<String> lines = file.lines();
+
         for (int index = 0; index < lines.size(); index++) {
             int line = index + 1;
             String text = lines.get(index);
@@ -129,6 +129,8 @@ final class EncodedObjects {
                 label = null;
                 continue;
             }
+
+            // Accumulate only lines belonging to an open block.
             if (label == null) {
                 continue;
             }
@@ -144,6 +146,7 @@ final class EncodedObjects {
                 label = null;
             }
         }
+
         return objects;
     }
 
@@ -153,11 +156,13 @@ final class EncodedObjects {
             @Nonnull FileContent file,
             int line,
             @Nonnull String text) {
+        // Look for encoded line breaks immediately after each header.
         Matcher header = BLOCK_START.matcher(text);
         while (header.find()) {
             if (!text.startsWith("\\n", header.end()) && !text.startsWith("\\r\\n", header.end())) {
                 continue;
             }
+
             // Stop at the next boundary so an incomplete block cannot swallow a later key.
             int end = text.indexOf("-----", header.end());
             String label = header.group(1);
@@ -165,6 +170,7 @@ final class EncodedObjects {
             if (end < 0 || !text.startsWith("\\n", end - 2) || !text.startsWith(footer, end)) {
                 continue;
             }
+
             // JSON writers can escape base64 characters as well as the line breaks.
             String literal = '"' + text.substring(header.start(), end + footer.length()) + '"';
             try (var parser = JSON.createParser(literal)) {
@@ -185,13 +191,16 @@ final class EncodedObjects {
     }
 
     /**
-     * Whether the bytes are one ASN.1 sequence spanning the entire file. An indefinite length, which
-     * BER allows for a streamed CMS container, is checked when the structure is parsed.
+     * Whether the bytes are one ASN.1 sequence spanning the entire file. An indefinite length,
+     * which BER allows for a streamed CMS container, is checked when the structure is parsed.
      */
     private static boolean spansWholeFile(@Nonnull byte[] bytes) {
+        // Only an ASN.1 sequence can represent a supported whole-file object here.
         if (bytes.length < 2 || bytes[0] != 0x30) {
             return false;
         }
+
+        // Indefinite lengths require an end marker. Short lengths fit in the first octet.
         int length = Byte.toUnsignedInt(bytes[1]);
         if (length == 0x80) {
             return bytes.length >= 4
@@ -201,14 +210,18 @@ final class EncodedObjects {
         if (length < 128) {
             return length + 2 == bytes.length;
         }
+
+        // Bound the long-form length before reading its octets.
         int octets = length & 127;
         if (octets > 4 || bytes.length < 2 + octets) {
             return false;
         }
+
         long payload = 0;
         for (int i = 0; i < octets; i++) {
             payload = (payload << 8) | Byte.toUnsignedInt(bytes[2 + i]);
         }
+
         return 2 + octets + payload == bytes.length;
     }
 }

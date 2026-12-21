@@ -19,11 +19,6 @@ package org.pqca.scan.image;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import land.oras.Index;
-import land.oras.ManifestDescriptor;
-import land.oras.utils.Const;
-
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
@@ -31,11 +26,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import land.oras.Index;
+import land.oras.ManifestDescriptor;
+import land.oras.utils.Const;
 
 /** Chooses one image manifest from an image index, following nested indexes. */
 final class ManifestSelector {
     @Nonnull
-    private static final Pattern DIGEST = Pattern.compile("sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}");
+    private static final Pattern DIGEST =
+            Pattern.compile("sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}");
 
     @FunctionalInterface
     interface IndexReader {
@@ -53,6 +52,7 @@ final class ManifestSelector {
         while (isIndex(selected.getMediaType())) {
             selected = select(reader.read(next(selected)));
         }
+
         return selected;
     }
 
@@ -63,6 +63,7 @@ final class ManifestSelector {
         if (!seen.add(digest)) {
             throw new IOException("Cycle in OCI image index");
         }
+
         return digest;
     }
 
@@ -78,24 +79,27 @@ final class ManifestSelector {
                 return manifest;
             }
         }
+
         throw new IOException("Unknown OCI layout tag or digest: " + selector);
     }
 
     /** A sole manifest, or else the unique Linux manifest for the host CPU. */
     @Nonnull
     static ManifestDescriptor select(@Nonnull Index index) throws IOException {
+        // A single manifest needs no platform selection.
         List<ManifestDescriptor> manifests = index.getManifests();
         if (manifests.size() == 1) {
             return manifests.getFirst();
         }
+
+        // For a multi-platform index, require exactly one Linux image for this host.
         String arch = hostArchitecture();
         List<ManifestDescriptor> matches =
                 manifests.stream()
-                        .filter(
-                                m ->
-                                        m.getPlatformOrNull() != null
-                                                && "linux".equals(m.getPlatform().os())
-                                                && arch.equals(m.getPlatform().architecture()))
+                        .filter(m ->
+                                m.getPlatformOrNull() != null
+                                        && "linux".equals(m.getPlatform().os())
+                                        && arch.equals(m.getPlatform().architecture()))
                         .toList();
         if (matches.size() != 1) {
             throw new IOException(
@@ -103,6 +107,7 @@ final class ManifestSelector {
                             + arch
                             + " manifest. Select an image by digest.");
         }
+
         return matches.getFirst();
     }
 
@@ -121,7 +126,8 @@ final class ManifestSelector {
     static String digest(@Nullable String value) throws IOException {
         return Optional.ofNullable(value)
                 .filter(digest -> DIGEST.matcher(digest).matches())
-                .orElseThrow(() -> new IOException("Invalid or unsupported image descriptor digest"));
+                .orElseThrow(
+                        () -> new IOException("Invalid or unsupported image descriptor digest"));
     }
 
     @Nonnull

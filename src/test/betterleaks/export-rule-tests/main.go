@@ -44,10 +44,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: export-rule-tests OUT.json")
 		os.Exit(2)
 	}
+
+	// Load the rule definitions registered by the imported rules package.
 	cfg, err := rulebuilder.Config()
 	if err != nil {
 		panic(err)
 	}
+
+	// Keep the test inputs and expected secrets used by the Java conformance test.
 	out := make([]rule, 0, len(cfg.Rules))
 	for _, r := range cfg.Rules {
 		e := rule{ID: r.ID, Tests: []test{}}
@@ -56,22 +60,27 @@ func main() {
 			for _, f := range t.Expect {
 				x.Expect = append(x.Expect, expect{Secret: f.Secret})
 			}
+
+			// encoding/json would replace invalid UTF-8 and change the input.
 			for _, s := range []string{t.Name, t.Input, t.Attributes["path"]} {
-				// encoding/json would replace invalid UTF-8 and change the input.
 				if !utf8.ValidString(s) {
 					panic(fmt.Sprintf("rule %q test %q: invalid UTF-8", r.ID, t.Name))
 				}
 			}
+
 			e.Tests = append(e.Tests, x)
 		}
 		out = append(out, e)
 	}
+
+	// Finish encoding the entire suite before opening the output file.
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(out); err != nil {
 		panic(err)
 	}
+
 	if err := os.WriteFile(os.Args[1], buf.Bytes(), 0o644); err != nil {
 		panic(err)
 	}

@@ -10,6 +10,7 @@ if [ "$(uname -s)" = Linux ]; then
         export LC_ALL=C.UTF-8
     fi
 
+    # A valid C or POSIX locale can still make Java decode filenames as ASCII.
     case ${LC_ALL:-${LC_CTYPE:-${LANG:-C}}} in
         C|POSIX)
             if [ -n "${LC_ALL:-}" ]; then
@@ -30,4 +31,5 @@ else
     dist=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 fi
 
+# The archive distribution uses the caller's JDK.
 exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$dist/cbomkit.jar:$dist/lib/*" org.pqca.Main "$@"

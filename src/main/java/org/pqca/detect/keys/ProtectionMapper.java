@@ -17,9 +17,6 @@
  */
 package org.pqca.detect.keys;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.ibm.mapper.mapper.openpgp.OpenPgpCipherMapper;
 import com.ibm.mapper.mapper.openssh.OpenSshCipherMapper;
 import com.ibm.mapper.mapper.openssl.OpenSslCipherMapper;
@@ -35,7 +32,8 @@ import com.ibm.mapper.model.algorithms.BCryptPBKDF;
 import com.ibm.mapper.model.algorithms.PBES2;
 import com.ibm.mapper.model.algorithms.PBKDF2;
 import com.ibm.mapper.utils.DetectionLocation;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers;
 import org.bouncycastle.asn1.pkcs.KeyDerivationFunc;
@@ -50,8 +48,8 @@ import org.pqca.detect.keys.DecodedMaterial.Pkcs8Scheme;
 import org.pqca.detect.keys.DecodedMaterial.Protection;
 
 /**
- * Maps an envelope's encryption to the key's securedBy, never to the key's own algorithm.
- * Unknown schemes and ciphers keep their name or OID without guessed parameters.
+ * Maps an envelope's encryption to the key's securedBy, never to the key's own algorithm. Unknown
+ * schemes and ciphers keep their name or OID without guessed parameters.
  */
 final class ProtectionMapper {
     @Nonnull private static final String PBKDF2_OID = PKCSObjectIdentifiers.id_PBKDF2.getId();
@@ -87,12 +85,16 @@ final class ProtectionMapper {
     }
 
     @Nonnull
-    private static SecuredBy openSsh(@Nonnull OpenSshCipher ssh, @Nonnull DetectionLocation location) {
+    private static SecuredBy openSsh(
+            @Nonnull OpenSshCipher ssh, @Nonnull DetectionLocation location) {
+        // Preserve the cipher even when the key uses an unfamiliar KDF.
         Algorithm cipher =
-                OPENSSH.parse(ssh.cipher(), location).orElseGet(() -> unknown(ssh.cipher(), location));
+                OPENSSH.parse(ssh.cipher(), location)
+                        .orElseGet(() -> unknown(ssh.cipher(), location));
         if (!ssh.kdf().equals("bcrypt")) {
             return new SecuredBy(cipher);
         }
+
         // The key owns the KDF dependency: keys sharing a cipher can use different round counts.
         BCryptPBKDF kdf =
                 ssh.rounds() == null
@@ -108,6 +110,7 @@ final class ProtectionMapper {
         if (PBES2.OID.equals(oid)) {
             return pbes2(scheme.getParameters(), location);
         }
+
         return PKCS8.parse(oid, location).orElseGet(() -> unknownOid(oid, location));
     }
 
@@ -117,6 +120,8 @@ final class ProtectionMapper {
         if (encoded == null) {
             return new PBES2(location);
         }
+
+        // Extract the cipher and KDF identifiers before resolving either algorithm.
         String kdfOid;
         @Nullable String prfOid;
         String cipherOid;
@@ -125,6 +130,8 @@ final class ProtectionMapper {
             KeyDerivationFunc kdf = parameters.getKeyDerivationFunc();
             kdfOid = kdf.getAlgorithm().getId();
             cipherOid = parameters.getEncryptionScheme().getAlgorithm().getId();
+
+            // Only an explicit PBKDF2 PRF supplies an additional identifier.
             if (PBKDF2_OID.equals(kdfOid)) {
                 PBKDF2Params pbkdf2 = PBKDF2Params.getInstance(kdf.getParameters());
                 prfOid = pbkdf2.isDefaultPrf() ? null : pbkdf2.getPrf().getAlgorithm().getId();
@@ -134,14 +141,18 @@ final class ProtectionMapper {
         } catch (RuntimeException malformed) {
             return new PBES2(location);
         }
+
+        // Fall back to the individual algorithms when the mapper cannot resolve the pair.
         Algorithm scheme =
                 PKCS8.parse(PBES2.OID, kdfOid, prfOid, cipherOid, location)
                         .orElseGet(() -> partialPbes2(kdfOid, prfOid, cipherOid, location));
+
         // Preserve the CLI's OIDs for the scheme, KDF and cipher. The shared mapper also
         // attaches one to PBKDF2's nested HMAC, even when the PRF was implicit.
         scheme.hasChildOfType(PasswordBasedKeyDerivationFunction.class)
                 .flatMap(kdf -> kdf.hasChildOfType(Mac.class))
                 .ifPresent(mac -> mac.removeChildOfType(Oid.class));
+
         return scheme;
     }
 
@@ -157,12 +168,15 @@ final class ProtectionMapper {
         String knownCipher = NISTObjectIdentifiers.id_aes128_CBC.getId();
         scheme.put(
                 PKCS8.parse(PBES2.OID, kdfOid, prfOid, knownCipher, location)
-                        .flatMap(pair -> pair.hasChildOfType(PasswordBasedKeyDerivationFunction.class))
+                        .flatMap(pair ->
+                                pair.hasChildOfType(PasswordBasedKeyDerivationFunction.class))
                         .orElseGet(() -> unmappedKdf(kdfOid, location)));
+
         scheme.put(
                 PKCS8.parse(PBES2.OID, PBKDF2_OID, null, cipherOid, location)
                         .flatMap(pair -> pair.hasChildOfType(BlockCipher.class))
                         .orElseGet(() -> unknownOid(cipherOid, location)));
+
         return scheme;
     }
 
@@ -176,6 +190,7 @@ final class ProtectionMapper {
             algorithm = new Algorithm(oid, PasswordBasedKeyDerivationFunction.class, location);
             algorithm.put(new Unknown(location));
         }
+
         algorithm.put(new Oid(oid, location));
         return algorithm;
     }

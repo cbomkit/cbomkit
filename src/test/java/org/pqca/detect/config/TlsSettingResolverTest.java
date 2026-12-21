@@ -25,12 +25,10 @@ import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.NamedGroup;
 import com.ibm.mapper.model.collections.CipherSuiteCollection;
 import com.ibm.mapper.model.protocol.TLS;
-
-import org.junit.jupiter.api.Test;
-
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
 
 class TlsSettingResolverTest {
     private static List<INode> resolve(String key, String value) {
@@ -40,9 +38,7 @@ class TlsSettingResolverTest {
 
     private static List<String> suites(INode protocol) {
         return ((CipherSuiteCollection) protocol.getChildren().get(CipherSuiteCollection.class))
-                .getCollection().stream()
-                .map(CipherSuite::asString)
-                .toList();
+                .getCollection().stream().map(CipherSuite::asString).toList();
     }
 
     @Test
@@ -69,10 +65,13 @@ class TlsSettingResolverTest {
 
     @Test
     void groupsKeepTheirSpellingAndHybridsBothAlgorithms() {
+        // Mix a hybrid group with other named groups in the same directive.
         List<INode> groups = resolve("Groups", "X25519MLKEM768:X25519:P-256:?secp384r1:unknown");
         assertEquals(
                 List.of("X25519MLKEM768", "X25519", "P-256", "secp384r1"),
                 groups.stream().map(INode::asString).toList());
+
+        // Check the group nodes separately from the algorithms they contain.
         groups.forEach(group -> assertInstanceOf(NamedGroup.class, group));
         assertEquals(
                 Set.of("x25519", "ML-KEM-768"),
@@ -92,7 +91,8 @@ class TlsSettingResolverTest {
                 resolve("Groups", "*X25519MLKEM768 / X25519:?*secp256r1").stream()
                         .map(INode::asString)
                         .toList());
-        assertEquals(List.of("X448"), resolve("Curves", "X448").stream().map(INode::asString).toList());
+        assertEquals(
+                List.of("X448"), resolve("Curves", "X448").stream().map(INode::asString).toList());
     }
 
     @Test

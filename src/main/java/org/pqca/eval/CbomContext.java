@@ -17,24 +17,21 @@
  */
 package org.pqca.eval;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
-
-import org.cyclonedx.Version;
-import org.cyclonedx.parsers.JsonParser;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.cyclonedx.Version;
+import org.cyclonedx.parsers.JsonParser;
 
 /** Index the original JSON once. A round trip through Bom can change optional fields and links. */
 final class CbomContext {
@@ -58,8 +55,7 @@ final class CbomContext {
             this.fields = fields;
         }
 
-        @Nullable
-        String ref() {
+        @Nullable String ref() {
             return (String) fields.get("bom-ref");
         }
 
@@ -77,6 +73,7 @@ final class CbomContext {
     @Nonnull
     static CbomContext read(@Nonnull Path file) throws IOException {
         try {
+            // Choose the schema from the report's declared CycloneDX version.
             JsonNode root = JSON.readTree(file.toFile());
             Version version =
                     switch (root.path("specVersion").asText()) {
@@ -86,10 +83,13 @@ final class CbomContext {
                                 throw new IllegalArgumentException(
                                         "Expected CycloneDX specVersion 1.6 or 1.7");
                     };
+
+            // Validate the document before exposing its fields to CEL.
             var errors = new JsonParser().validate(root, version);
             if (!errors.isEmpty()) {
                 throw new IllegalArgumentException(errors.getFirst().getMessage());
             }
+
             return new CbomContext(root);
         } catch (IOException | IllegalArgumentException error) {
             throw new IOException("Invalid CBOM " + file + ": " + error.getMessage(), error);
@@ -97,12 +97,15 @@ final class CbomContext {
     }
 
     private CbomContext(@Nonnull JsonNode root) {
+        // Visit the subject before the components listed at the top level.
         bom = JSON.convertValue(root, new TypeReference<>() {});
         var subject = objectAt(bom, "metadata", "component");
         if (!subject.isEmpty()) {
             add(subject);
         }
         objects(bom, "components").forEach(this::add);
+
+        // Collect direct dependencies from every edge for the same source.
         for (JsonNode edge : root.path("dependencies")) {
             String ref = edge.path("ref").asText();
             var targets = dependencies.computeIfAbsent(ref, ignored -> new ArrayList<>());
@@ -130,12 +133,16 @@ final class CbomContext {
     }
 
     private void add(@Nonnull Map<String, Object> fields) {
+        // Keep traversal order even for components without a reference.
         var component = new Component(fields);
         components.add(component);
+
+        // A policy lookup by reference must identify a single component.
         String ref = component.ref();
         if (ref != null && byRef.putIfAbsent(ref, fields) != null) {
             throw new IllegalArgumentException("Duplicate component bom-ref '" + ref + "'");
         }
+
         objects(fields, "components").forEach(this::add);
     }
 

@@ -17,11 +17,9 @@
  */
 package org.pqca.detect.config;
 
+import com.ibm.mapper.model.Configuration.Setting;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import com.ibm.mapper.model.Configuration.Setting;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -53,13 +51,15 @@ final class OpenSslConfigParser {
     @Nonnull private static final Pattern SECTION = Pattern.compile("\\[\\s*([^]]+?)\\s*]");
 
     @Nonnull
-    private static final Pattern DIRECTIVE = Pattern.compile("([A-Za-z0-9_.;$]+)\\s*=\\s*(.*?)\\s*");
+    private static final Pattern DIRECTIVE =
+            Pattern.compile("([A-Za-z0-9_.;$]+)\\s*=\\s*(.*?)\\s*");
 
     private OpenSslConfigParser() {}
 
     /** The reported directives with a value, in file order, each at the line that starts it. */
     @Nonnull
     static List<Setting> settings(@Nonnull List<String> lines) {
+        // Carry the current section across statements until the next header.
         List<Setting> settings = new ArrayList<>();
         @Nullable String section = null;
         for (int index = 0; index < lines.size(); index++) {
@@ -72,11 +72,14 @@ final class OpenSslConfigParser {
             }
             String text = stripComment(statement.toString()).strip();
 
+            // A header changes the scope of subsequent directives.
             Matcher header = SECTION.matcher(text);
             if (header.matches()) {
                 section = header.group(1);
                 continue;
             }
+
+            // Keep only recognized directives with a nonempty value.
             Matcher directive = DIRECTIVE.matcher(text);
             if (!directive.matches()) {
                 continue;
@@ -85,9 +88,11 @@ final class OpenSslConfigParser {
             String value = unquote(directive.group(2));
             if (key != null && !value.isEmpty()) {
                 settings.add(
-                        new Setting(section == null ? List.of() : List.of(section), key, value, line));
+                        new Setting(
+                                section == null ? List.of() : List.of(section), key, value, line));
             }
         }
+
         return settings;
     }
 
@@ -97,6 +102,8 @@ final class OpenSslConfigParser {
         if (line.stripLeading().startsWith(";")) {
             return "";
         }
+
+        // Skip escaped characters when looking for an inline comment.
         for (int i = 0; i < line.length(); i++) {
             if (line.charAt(i) == '\\') {
                 i++;
@@ -104,6 +111,7 @@ final class OpenSslConfigParser {
                 return line.substring(0, i);
             }
         }
+
         return line;
     }
 

@@ -19,22 +19,19 @@ package org.pqca.output;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import jakarta.annotation.Nonnull;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ibm.output.cyclondx.CBOMOptions;
 import com.ibm.output.cyclondx.CBOMOutputFileFactory;
-
-import org.cyclonedx.Version;
-import org.cyclonedx.model.Bom;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
+import jakarta.annotation.Nonnull;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.cyclonedx.Version;
+import org.cyclonedx.model.Bom;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class CbomWriterTest {
     @TempDir Path temp;
@@ -48,8 +45,11 @@ class CbomWriterTest {
 
     @Test
     void mismatchedScannerVersionPreservesThePreviousReport() throws Exception {
+        // Start with a report that must survive a schema mismatch.
         Path output = Files.writeString(temp.resolve("report.json"), "previous");
         Bom bom = scannerReport();
+
+        // Check the failure before comparing the saved contents.
         assertThrows(
                 IllegalArgumentException.class,
                 () -> CbomWriter.write(bom, output, Version.VERSION_16));

@@ -19,17 +19,15 @@ package org.pqca.scan.image;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import land.oras.Index;
-import land.oras.ManifestDescriptor;
-
-import org.pqca.scan.image.ImageReference.Layout;
-import org.pqca.scan.image.ImageReference.Remote;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import land.oras.Index;
+import land.oras.ManifestDescriptor;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.pqca.scan.image.ImageReference.Layout;
+import org.pqca.scan.image.ImageReference.Remote;
 
 class ImageReferenceTest {
     @TempDir Path temp;
@@ -44,13 +42,15 @@ class ImageReferenceTest {
     @Test
     void aMissingLocalPathFailsInsteadOfQueryingARegistry() {
         assertThrows(IOException.class, () -> ImageReference.parse("./missing"));
-        assertThrows(IOException.class, () -> ImageReference.parse(temp.resolve("missing").toString()));
+        assertThrows(
+                IOException.class, () -> ImageReference.parse(temp.resolve("missing").toString()));
     }
 
     @Test
     void onlyPlainHttpIsInsecure() throws Exception {
         assertFalse(((Remote) ImageReference.parse("nginx:1.27")).insecure());
         assertFalse(((Remote) ImageReference.parse("https://example.org/app:1")).insecure());
+
         Remote http = (Remote) ImageReference.parse("http://127.0.0.1:5000/app:1");
         assertTrue(http.insecure());
         assertEquals("127.0.0.1:5000", http.ref().getRegistry());
@@ -58,6 +58,7 @@ class ImageReferenceTest {
 
     @Test
     void selectsTheTaggedManifestOrTheSoleOne() throws Exception {
+        // Give the sole manifest both a tag and a digest.
         String digest = "sha256:" + "a".repeat(64);
         Index index =
                 Index.fromJson(
@@ -67,6 +68,8 @@ class ImageReferenceTest {
                            "digest":"%s","annotations":{"org.opencontainers.image.ref.name":"v1"}}]}
                         """
                                 .formatted(digest));
+
+        // Check that implicit and explicit selection agree.
         ManifestDescriptor sole = ManifestSelector.select(index);
         assertEquals(digest, sole.getDigest());
         assertEquals(digest, ManifestSelector.tagged(index, "v1").getDigest());
@@ -76,8 +79,11 @@ class ImageReferenceTest {
 
     @Test
     void rejectsUnsupportedDigestsAndIndexCycles() {
+        // Reject unsupported digest formats before following any index links.
         assertThrows(IOException.class, () -> ManifestSelector.digest("md5:abc"));
         assertThrows(IOException.class, () -> ManifestSelector.digest(null));
+
+        // Build an index that points back to its own descriptor.
         String digest = "sha256:" + "b".repeat(64);
         ManifestDescriptor nested =
                 Index.fromJson(
@@ -89,6 +95,7 @@ class ImageReferenceTest {
                                         .formatted(digest))
                         .getManifests()
                         .getFirst();
+
         Index loop =
                 Index.fromJson(
                         """
@@ -97,6 +104,8 @@ class ImageReferenceTest {
                            "digest":"%s"}]}
                         """
                                 .formatted(digest));
+
+        // Expect the repeated digest to stop traversal.
         IOException cycle =
                 assertThrows(
                         IOException.class,

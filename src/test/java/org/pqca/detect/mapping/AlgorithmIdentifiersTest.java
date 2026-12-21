@@ -27,7 +27,9 @@ import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.ProbabilisticSignatureScheme;
 import com.ibm.mapper.model.Signature;
 import com.ibm.mapper.utils.DetectionLocation;
-
+import java.math.BigInteger;
+import java.util.List;
+import java.util.Map;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.DERSequence;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
@@ -37,15 +39,12 @@ import org.bouncycastle.asn1.x9.X9ECPoint;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.junit.jupiter.api.Test;
 
-import java.math.BigInteger;
-import java.util.List;
-import java.util.Map;
-
 class AlgorithmIdentifiersTest {
     private static final DetectionLocation LOCATION = new DetectionLocation("etc/cert.pem", 1);
 
     @Test
     void keyOnlyIdentifiersKeepTheirOidAndDoNotBecomeIssuerSignatures() {
+        // Cover key identifiers that have no corresponding signature scheme.
         Map<String, String> names =
                 Map.of(
                         "1.2.840.10040.4.1", "DSA",
@@ -53,21 +52,23 @@ class AlgorithmIdentifiersTest {
                         "1.2.840.113549.1.3.1", "FFDH",
                         "1.3.132.1.12", "ECDH",
                         "2.5.8.1.1", "RSA");
-        names.forEach(
-                (oid, name) -> {
-                    IAlgorithm key =
-                            AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
-                    assertEquals(name, key.asString(), oid);
-                    assertEquals(oid, oid(key));
-                    assertTrue(AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).isEmpty());
-                });
+
+        // Check both lookups against the same encoded identifier.
+        names.forEach((oid, name) -> {
+            IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
+            assertEquals(name, key.asString(), oid);
+            assertEquals(oid, oid(key));
+            assertTrue(AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).isEmpty());
+        });
     }
 
     @Test
     void rsaPssKeysAndIssuerSignaturesUseTheSameAlgorithm() {
         String oid = "1.2.840.113549.1.1.10";
         IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
-        Algorithm signature = AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
+        Algorithm signature =
+                AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
+
         assertEquals("RSA-PSS", key.asString());
         assertTrue(key.is(ProbabilisticSignatureScheme.class));
         assertEquals(key.asString(), signature.asString());
@@ -78,10 +79,14 @@ class AlgorithmIdentifiersTest {
 
     @Test
     void explicitP384IsRecognizedWithACompressedGeneratorAndNoSeedOrCofactor() throws Exception {
+        // Vary the encoding of the generator without changing the curve.
         X9ECParameters p384 = ECNamedCurveTable.getByName("secp384r1");
         X9ECParameters explicit =
                 new X9ECParameters(p384.getCurve(), new X9ECPoint(p384.getG(), true), p384.getN());
-        AlgorithmIdentifier id = new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, explicit);
+        AlgorithmIdentifier id =
+                new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, explicit);
+
+        // Resolve the parameters after an ASN.1 round trip.
         AlgorithmIdentifier decoded = AlgorithmIdentifier.getInstance(id.getEncoded());
         IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(decoded, LOCATION).orElseThrow();
         assertEquals("EC-secp384r1", key.asString());
@@ -90,6 +95,7 @@ class AlgorithmIdentifiersTest {
 
     @Test
     void unmatchedOrMalformedParametersLeaveTheCurveUnknown() {
+        // Change the generator and order independently of the curve equation.
         X9ECParameters p256 = ECNamedCurveTable.getByName("secp256r1");
         X9ECParameters otherGenerator =
                 new X9ECParameters(
@@ -98,6 +104,7 @@ class AlgorithmIdentifiersTest {
                 new X9ECParameters(
                         p256.getCurve(), p256.getBaseEntry(), p256.getN().subtract(BigInteger.ONE));
 
+        // Keep the generic EC classification when the parameters cannot identify a named curve.
         for (var parameters : List.of(otherGenerator, otherOrder, new DERSequence())) {
             AlgorithmIdentifier id =
                     new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, parameters);
@@ -148,7 +155,8 @@ class AlgorithmIdentifiersTest {
     @Test
     void anUnmodeledSignatureKeepsItsRegisteredNameAndOid() {
         String oid = "1.2.156.10197.1.501";
-        Algorithm signature = AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
+        Algorithm signature =
+                AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
         assertEquals("SM3WITHSM2", signature.asString());
         assertTrue(signature.is(Signature.class));
         assertEquals(oid, oid(signature));

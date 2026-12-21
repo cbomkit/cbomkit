@@ -17,14 +17,12 @@
  */
 package org.pqca.detect.config;
 
-import jakarta.annotation.Nonnull;
-
 import com.ibm.mapper.mapper.openssl.OpenSslMessageDigestMapper;
 import com.ibm.mapper.mapper.openssl.OpenSslTlsMapper;
 import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.utils.DetectionLocation;
-
+import jakarta.annotation.Nonnull;
 import java.util.List;
 
 /**
@@ -53,7 +51,8 @@ final class TlsSettingResolver {
                     TLS.cipherSuites(value, location).<INode>map(tls -> tls).stream().toList();
             // Curves is the older name of Groups.
             case "Groups", "Curves" -> List.copyOf(TLS.groups(value, location));
-            case "default_md" -> DIGESTS.parse(value, location).<INode>map(d -> d).stream().toList();
+            case "default_md" ->
+                    DIGESTS.parse(value, location).<INode>map(d -> d).stream().toList();
             default -> List.of();
         };
     }

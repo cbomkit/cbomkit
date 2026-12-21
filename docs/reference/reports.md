@@ -23,13 +23,13 @@ Version 1.7 adds typed links in `relatedCryptographicAssets` and registry identi
 
 ## Lifecycle phase
 
-| Scan | `metadata.lifecycles` |
+| Scan | Default `metadata.lifecycles` |
 | --- | --- |
 | `code` | `build` |
-| `dir` | Omitted unless you set `--phase`, for example `--phase operations` |
+| `dir` | Omitted |
 | `image` | `post-build` |
 
-Only `scan dir` accepts `--phase`. It changes the metadata alone. Run `cbomkit scan dir --help` for accepted values.
+All scans accept `--phase` to override the default, for example `--phase operations`. This changes only the report metadata. Each scanner's `--help` lists the accepted values and its default.
 
 Every report lists CBOMkit as the first tool. Source scans also list the Sonar Cryptography Plugin.
 

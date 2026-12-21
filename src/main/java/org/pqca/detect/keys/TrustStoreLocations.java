@@ -17,17 +17,14 @@
  */
 package org.pqca.detect.keys;
 
+import com.ibm.mapper.model.Certificate;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import com.ibm.mapper.model.Certificate;
-
-import org.pqca.files.FileContent;
-
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.pqca.files.FileContent;
 
 /** Trust sources in one scanned filesystem. Only files that survive the scan filters contribute. */
 public final class TrustStoreLocations {
@@ -78,9 +75,13 @@ public final class TrustStoreLocations {
         if (!file.path().equals("etc/ca-certificates.conf")) {
             return;
         }
+
+        // Collect the enabled certificate paths relative to Debian's shared CA directory.
         for (String line : file.lines()) {
             String name = line.strip();
-            if (name.endsWith(".crt") && !name.startsWith("#") && !name.startsWith("!")
+            if (name.endsWith(".crt")
+                    && !name.startsWith("#")
+                    && !name.startsWith("!")
                     && !name.startsWith("trust-source/")) {
                 debianCertificates.add("usr/share/ca-certificates/" + name);
             }
@@ -88,29 +89,38 @@ public final class TrustStoreLocations {
     }
 
     boolean contains(@Nonnull Certificate certificate) {
-        var source = certificate.getDetectionContext();
         // KeyStores handles trusted entries explicitly. Neither a private-key chain nor an
         // unclassified PKCS#12 bag inherits trust from the container's location.
+        var source = certificate.getDetectionContext();
         if (!source.keywords().isEmpty()) {
             return false;
         }
+
+        // Explicit stores can name either a single file or a directory tree.
         String path = source.filePath();
         for (String store : custom) {
             if (path.equals(store) || path.startsWith(store + "/")) {
                 return true;
             }
         }
+
+        // Apply the distribution's format and location rules to the remaining certificates.
         boolean pem = certificate.getCertificateFormat().filter("PEM"::equals).isPresent();
         if (pem && debianCertificates.contains(path)) {
             return true;
         }
+
+        // Directory scans can start at the system store itself or above it.
         return systemStore("/" + path, pem)
-                || (directoryRoot != null && systemStore(directoryRoot.resolve(path).toString(), pem));
+                || (directoryRoot != null
+                        && systemStore(directoryRoot.resolve(path).toString(), pem));
     }
 
     private static boolean systemStore(@Nonnull String path, boolean pem) {
         return BUNDLES.contains(path)
                 || ANCHORS.stream().anyMatch(path::startsWith)
-                || (pem && path.startsWith("/usr/local/share/ca-certificates/") && path.endsWith(".crt"));
+                || (pem
+                        && path.startsWith("/usr/local/share/ca-certificates/")
+                        && path.endsWith(".crt"));
     }
 }

@@ -23,20 +23,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import org.cyclonedx.Version;
-import org.cyclonedx.generators.BomGeneratorFactory;
-import org.pqca.files.IgnorePatterns;
-import org.pqca.scan.ScanRequest;
-import org.pqca.scan.ScannerPlugin;
-import org.pqca.scan.directory.DirectoryScanner;
-
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.cyclonedx.Version;
+import org.cyclonedx.generators.BomGeneratorFactory;
+import org.pqca.files.IgnorePatterns;
+import org.pqca.scan.ScanRequest;
+import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.directory.DirectoryScanner;
 
 /** Inspect the scanner's version-specific JSON without starting the CLI or publishing a file. */
 final class ScanReports {
@@ -53,8 +51,15 @@ final class ScanReports {
     }
 
     static JsonNode scan(ScannerPlugin scanner, Path root, Version version) throws Exception {
-        var request = new ScanRequest(root.toString(), root.resolveSibling("report.json"),
-                IgnorePatterns.NONE, version);
+        // Invoke the scanner directly using the requested report version.
+        var request =
+                new ScanRequest(
+                        root.toString(),
+                        root.resolveSibling("report.json"),
+                        IgnorePatterns.NONE,
+                        version);
+
+        // Check the serialized relationships, including those added by the generator.
         var report = BomGeneratorFactory.createJson(version, scanner.scan(request)).toJsonNode();
         assertReferences(report);
         return report;
@@ -69,6 +74,8 @@ final class ScanReports {
                 assertTrue(components.containsKey(ref.asText()));
             }
         }
+
+        // Check the component-level links in addition to the dependency graph.
         for (JsonNode links : report.findValues("relatedCryptographicAssets")) {
             for (JsonNode link : links) {
                 assertTrue(components.containsKey(link.path("ref").asText()), link::toString);
@@ -79,8 +86,11 @@ final class ScanReports {
     static Map<String, JsonNode> byReference(JsonNode report) {
         Map<String, JsonNode> result = new HashMap<>();
         for (JsonNode component : report.path("components")) {
-            assertNull(result.put(component.required("bom-ref").asText(), component), "Duplicate bom-ref");
+            assertNull(
+                    result.put(component.required("bom-ref").asText(), component),
+                    "Duplicate bom-ref");
         }
+
         return result;
     }
 
@@ -89,10 +99,13 @@ final class ScanReports {
     }
 
     static List<String> locations(JsonNode report) {
-        return report.path("components").valueStream()
+        return report.path("components")
+                .valueStream()
                 .flatMap(c -> c.at("/evidence/occurrences").valueStream())
                 .map(hit -> hit.path("location").asText())
-                .distinct().sorted().toList();
+                .distinct()
+                .sorted()
+                .toList();
     }
 
     static List<String> dependsOn(JsonNode report, JsonNode component) {
@@ -102,33 +115,56 @@ final class ScanReports {
                 edge.path("dependsOn").forEach(ref -> refs.add(ref.asText()));
             }
         }
+
         return refs;
     }
 
     /** Compare directory and image components and relationships without random IDs or ordering. */
     static List<String> graph(JsonNode report) throws Exception {
+        // Replace generated references with names based on the asset and its source paths.
         Map<String, String> refs = new HashMap<>();
-        byReference(report).forEach((ref, component) -> {
-            var paths = component.at("/evidence/occurrences").valueStream()
-                    .map(o -> o.path("location").asText()).sorted().toList();
-            refs.put(ref, component.get("name").asText().replace("@" + ref, "")
-                    + "@" + component.at("/cryptoProperties/assetType").asText()
-                    + "@" + String.join(",", paths));
-        });
+        byReference(report)
+                .forEach((ref, component) -> {
+                    var paths =
+                            component
+                                    .at("/evidence/occurrences")
+                                    .valueStream()
+                                    .map(o -> o.path("location").asText())
+                                    .sorted()
+                                    .toList();
+                    refs.put(
+                            ref,
+                            component.get("name").asText().replace("@" + ref, "")
+                                    + "@"
+                                    + component.at("/cryptoProperties/assetType").asText()
+                                    + "@"
+                                    + String.join(",", paths));
+                });
+
+        // Normalize copies so the original report stays available for evidence assertions.
         List<String> values = new ArrayList<>();
         for (String field : List.of("components", "dependencies")) {
             for (JsonNode node : report.path(field)) {
                 JsonNode copy = node.deepCopy();
                 if (copy.at("/evidence/occurrences").isArray()) {
-                    var occurrences = copy.at("/evidence/occurrences").valueStream()
-                            .map(JsonNode::toString).sorted().toList();
-                    ((ObjectNode) copy.get("evidence")).set("occurrences", JSON.valueToTree(occurrences));
+                    var occurrences =
+                            copy.at("/evidence/occurrences")
+                                    .valueStream()
+                                    .map(JsonNode::toString)
+                                    .sorted()
+                                    .toList();
+                    ((ObjectNode) copy.get("evidence"))
+                            .set("occurrences", JSON.valueToTree(occurrences));
                 }
+
                 if (copy.get("dependsOn") instanceof ArrayNode targets) {
-                    var sorted = targets.valueStream()
-                            .sorted(Comparator.comparing(ref -> refs.get(ref.asText()))).toList();
+                    var sorted =
+                            targets.valueStream()
+                                    .sorted(Comparator.comparing(ref -> refs.get(ref.asText())))
+                                    .toList();
                     targets.removeAll().addAll(sorted);
                 }
+
                 String record = JSON.writeValueAsString(copy);
                 for (var entry : refs.entrySet()) {
                     record = record.replace(entry.getKey(), entry.getValue());
@@ -136,6 +172,7 @@ final class ScanReports {
                 values.add(record);
             }
         }
+
         return values.stream().sorted().toList();
     }
 }

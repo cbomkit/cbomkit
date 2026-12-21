@@ -17,6 +17,7 @@
  */
 package org.pqca.fixture;
 
+import java.util.List;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1EncodableVector;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
@@ -26,11 +27,9 @@ import org.bouncycastle.asn1.DERUTF8String;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.util.Arrays;
 
-import java.util.List;
-
 /**
- * Builds OpenSSL {@code TRUSTED CERTIFICATE} blocks: a certificate followed by {@code X509_AUX},
- * as {@code openssl x509 -trustout} and p11-kit's {@code openssl-bundle} extractor write them.
+ * Builds OpenSSL {@code TRUSTED CERTIFICATE} blocks: a certificate followed by {@code X509_AUX}, as
+ * {@code openssl x509 -trustout} and p11-kit's {@code openssl-bundle} extractor write them.
  */
 public final class TrustedCertificates {
     private TrustedCertificates() {}
@@ -46,6 +45,7 @@ public final class TrustedCertificates {
             List<String> rejected,
             String alias)
             throws Exception {
+        // Preserve the difference between absent and explicitly empty purpose lists.
         ASN1EncodableVector fields = new ASN1EncodableVector();
         if (trusted != null) {
             fields.add(purposes(trusted));
@@ -53,9 +53,12 @@ public final class TrustedCertificates {
         if (rejected != null) {
             fields.add(new DERTaggedObject(false, 0, purposes(rejected)));
         }
+
+        // The optional alias follows both purpose lists in X509_AUX.
         if (alias != null) {
             fields.add(new DERUTF8String(alias));
         }
+
         return pem(certificate, new DERSequence(fields));
     }
 

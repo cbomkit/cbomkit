@@ -20,15 +20,13 @@ package org.pqca.eval;
 import static org.junit.jupiter.api.Assertions.*;
 
 import jakarta.annotation.Nonnull;
-
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 class PolicyLoaderTest {
     @Nonnull @TempDir Path temp;
@@ -50,12 +48,14 @@ class PolicyLoaderTest {
             })
     void invalidPolicyFailsBeforeVisitingComponents(String source) throws IOException {
         var path = Files.writeString(temp.resolve("policy.yaml"), "name: test\n" + source);
+
         var error = assertThrows(IOException.class, () -> PolicyLoader.load(path));
         assertTrue(error.getMessage().contains("policy.yaml"), error::getMessage);
     }
 
     @Test
     void celReportsTheSourceLocationOfANonBooleanCondition() throws IOException {
+        // Keep the invalid condition on a known line in the original YAML.
         var path =
                 Files.writeString(
                         temp.resolve("bad.yaml"),
@@ -66,6 +66,8 @@ class PolicyLoaderTest {
                             - condition: component.name
                               output: "{'rule': 'broken', 'message': 'invalid'}"
                         """);
+
+        // Check that the diagnostic points back to the policy source.
         var error = assertThrows(IOException.class, () -> PolicyLoader.load(path));
         assertTrue(error.getMessage().contains("bad.yaml:4:"), error::getMessage);
         assertTrue(error.getMessage().contains("boolean"), error::getMessage);

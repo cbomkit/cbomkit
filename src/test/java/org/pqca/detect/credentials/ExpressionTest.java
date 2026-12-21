@@ -19,12 +19,11 @@ package org.pqca.detect.credentials;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.pqca.detect.credentials.Expression.EvaluationException;
-import org.pqca.detect.credentials.Expression.SyntaxException;
-import org.junit.jupiter.api.Test;
-
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.pqca.detect.credentials.Expression.EvaluationException;
+import org.pqca.detect.credentials.Expression.SyntaxException;
 
 class ExpressionTest {
     private static boolean test(String source, Map<String, Object> values) {
@@ -75,10 +74,12 @@ class ExpressionTest {
         Map<String, Object> values = Map.of("s", Expression.bytes("éx"));
         assertTrue(test("len(s) == 2 && s[:len(s)] == 'é'", values));
         assertTrue(test("len('a🙂中') == 3"));
+
         // Neither truncated sequence is valid, so each remaining byte counts separately.
         assertTrue(test("len('🙂'[:3]) == 3 && len('🙂'[1:]) == 3"));
         assertTrue(test("s[2:] == \"x\"", values));
         assertTrue(test("s[-1:] == \"x\"", values));
+
         // Expr clamps slice bounds into range.
         assertTrue(test("s[1:100] == s[1:] && s[5:2] == \"\"", values));
         assertTrue(test("s[2] == 120", values));
@@ -103,6 +104,7 @@ class ExpressionTest {
         assertTrue(test("repeat(\"=\", 3) == \"===\""));
         assertTrue(test("max(1, 3, 2) == 3 && min(2.5, 1) == 1"));
         assertTrue(test("fromBase64(\"aGk=\") == \"hi\""));
+
         // Go's standard encoding requires padding.
         assertThrows(EvaluationException.class, () -> test("fromBase64(\"aGk\") == \"hi\""));
         assertTrue(test("\"a-b\" in map([\"a\"], {# + \"-b\"})"));
@@ -121,6 +123,7 @@ class ExpressionTest {
     void literalsUseExprEscapes() {
         assertTrue(test("\"a\\tb\" == 'a\\tb'"));
         assertTrue(test("\"\\x41\\u0042\\101\" == \"ABA\""));
+
         // A raw string keeps backslashes; a doubled backtick stands for one.
         assertTrue(test("len(`a\\b`) == 3 && `a``b` == \"a`b\""));
         assertTrue(test("[1, 2,] == [1, 2]"));
@@ -135,10 +138,10 @@ class ExpressionTest {
     void callerFunctionsReceiveEvaluatedArguments() {
         Expression expression =
                 Expression.parse("twice(\"ab\") == \"abab\"", Set.of("twice"), Set.of());
+
         assertTrue(
                 expression.test(
-                        Map.of(),
-                        Map.of("twice", args -> ((String) args.getFirst()).repeat(2))));
+                        Map.of(), Map.of("twice", args -> ((String) args.getFirst()).repeat(2))));
     }
 
     @Test
@@ -148,6 +151,7 @@ class ExpressionTest {
         assertThrows(SyntaxException.class, () -> Expression.parse("\"x\" matches '['"));
         assertThrows(SyntaxException.class, () -> Expression.parse("\"unterminated"));
         assertThrows(SyntaxException.class, () -> Expression.parse("1 ?? 2 + 3"));
+
         // An unknown function fails when parsing, not when the filter runs.
         assertThrows(SyntaxException.class, () -> Expression.parse("twice(1) == 2"));
         assertThrows(SyntaxException.class, () -> Expression.parse("any([1], {# > 0})"));
@@ -163,6 +167,7 @@ class ExpressionTest {
     void goBytesRoundTripAndInvalidSequencesBecomeReplacementCharacters() {
         String text = "pässwörd ✓";
         assertEquals(text, Expression.text(Expression.bytes(text)));
+
         // A slice can cut a UTF-8 sequence apart, as Go's can.
         String cut = Expression.bytes("ä").substring(0, 1);
         assertEquals("\uFFFD", Expression.text(cut));

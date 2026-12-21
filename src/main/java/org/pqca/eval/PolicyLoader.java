@@ -17,11 +17,8 @@
  */
 package org.pqca.eval;
 
-import jakarta.annotation.Nonnull;
-
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-
 import dev.cel.bundle.Cel;
 import dev.cel.bundle.CelFactory;
 import dev.cel.common.CelOptions;
@@ -41,7 +38,7 @@ import dev.cel.policy.CelPolicyCompilerFactory;
 import dev.cel.policy.CelPolicyParserFactory;
 import dev.cel.policy.CelPolicyValidationException;
 import dev.cel.runtime.CelEvaluationException;
-
+import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -55,6 +52,7 @@ public final class PolicyLoader {
 
     @Nonnull
     public static PolicyEvaluator load(@Nonnull Path file) throws IOException {
+        // Check the original YAML before CEL parses the policy.
         var parser = CelPolicyParserFactory.newYamlParserBuilder().build();
         try {
             String source = Files.readString(file);
@@ -64,8 +62,11 @@ public final class PolicyLoader {
                 throw new IllegalArgumentException(
                         "Expected a name and a non-empty rule.match or rule.aggregate");
             }
+
+            // Compile against the same bindings used for evaluation.
             Cel cel = environment();
             var ast = compiler(cel).compile(policy);
+
             // A match may return no value; aggregate collects all matching outputs in a list.
             var type = ast.getResultType();
             if (type instanceof ListType || type instanceof OptionalType) {
@@ -75,6 +76,7 @@ public final class PolicyLoader {
                 throw new IllegalArgumentException(
                         "Expected a CEL output map with rule and message");
             }
+
             return new PolicyEvaluator(policy.name().value(), cel.createProgram(ast));
         } catch (IOException
                 | CelPolicyValidationException
@@ -131,6 +133,7 @@ public final class PolicyLoader {
                         .iterationLimit(COMPILE_ITERATIONS)
                         .populateMacroCalls(true)
                         .build();
+
         return CelPolicyCompilerFactory.newPolicyCompiler(cel)
                 .setIterationLimit(COMPILE_ITERATIONS)
                 .setOptimizers(

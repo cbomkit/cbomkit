@@ -18,16 +18,14 @@
 package org.pqca;
 
 import jakarta.annotation.Nonnull;
-
+import java.io.PrintWriter;
+import java.util.concurrent.Callable;
 import org.slf4j.event.Level;
 import org.slf4j.helpers.MessageFormatter;
 
-import java.io.PrintWriter;
-import java.util.concurrent.Callable;
-
 /**
- * User-facing progress and warnings for the current scan. Calls are silent on threads
- * without a bound writer, including worker threads started during a scan.
+ * User-facing progress and warnings for the current scan. Calls are silent on threads without a
+ * bound writer, including worker threads started during a scan.
  */
 public final class CliLogger {
     @Nonnull public static final CliLogger LOG = new CliLogger();
@@ -65,11 +63,14 @@ public final class CliLogger {
     /** Use the caller's writer on this thread and restore the previous writer even on failure. */
     public <T> T withWriter(@Nonnull PrintWriter writer, @Nonnull Callable<T> command)
             throws Exception {
+        // A nested command may already have a writer on this thread.
         PrintWriter previous = writers.get();
         writers.set(writer);
+
         try {
             return command.call();
         } finally {
+            // Clear the binding when the outermost command finishes.
             if (previous == null) {
                 writers.remove();
             } else {

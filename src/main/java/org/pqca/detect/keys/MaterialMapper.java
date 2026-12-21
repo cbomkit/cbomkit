@@ -17,9 +17,6 @@
  */
 package org.pqca.detect.keys;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.ibm.mapper.mapper.openpgp.OpenPgpPublicKeyMapper;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
@@ -32,7 +29,13 @@ import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.model.Sha256Fingerprint;
 import com.ibm.mapper.utils.DetectionLocation;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.io.IOException;
+import java.math.BigInteger;
+import java.util.List;
+import java.util.Map;
+import javax.security.auth.x500.X500Principal;
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
@@ -56,13 +59,6 @@ import org.pqca.detect.keys.DecodedMaterial.OpenSslTrust;
 import org.pqca.detect.keys.DecodedMaterial.Protection;
 import org.pqca.detect.mapping.AlgorithmIdentifiers;
 
-import java.io.IOException;
-import java.math.BigInteger;
-import java.util.List;
-import java.util.Map;
-
-import javax.security.auth.x500.X500Principal;
-
 /** Maps decoded keys and certificates to the shared mapper's key and certificate nodes. */
 final class MaterialMapper {
     @Nonnull private static final OpenPgpPublicKeyMapper OPENPGP = new OpenPgpPublicKeyMapper();
@@ -84,7 +80,11 @@ final class MaterialMapper {
             throws IOException {
         return switch (material) {
             case DecodedCertificate certificate ->
-                    certificate(certificate.holder(), certificate.format(), location, certificate.trust());
+                    certificate(
+                            certificate.holder(),
+                            certificate.format(),
+                            location,
+                            certificate.trust());
             case DecodedPublicKey key -> publicKey(key.info(), withRole(location, key.role()));
             case DecodedPrivateKey key -> privateKey(key.info(), key.format(), location);
             // The envelope hides the key algorithm. Never infer it from the encryption scheme.
@@ -133,23 +133,27 @@ final class MaterialMapper {
             @Nonnull DetectionLocation location,
             @Nullable OpenSslTrust trust)
             throws IOException {
-        PublicKey subject = publicKey(holder.getSubjectPublicKeyInfo(), location);
         // CycloneDX fingerprints only the signed portion.
+        PublicKey subject = publicKey(holder.getSubjectPublicKeyInfo(), location);
         byte[] tbs = holder.toASN1Structure().getTBSCertificate().getEncoded(ASN1Encoding.DER);
-        Certificate certificate = Certificate.builder(location)
-                .identity(CertificateIdentity.of(holder, trust))
-                .fingerprint(Sha256Fingerprint.of(tbs))
-                .subjectName(name(holder.getSubject()))
-                .issuerName(name(holder.getIssuer()))
-                .serialNumber(holder.getSerialNumber())
-                .notValidBefore(holder.getNotBefore().toInstant())
-                .notValidAfter(holder.getNotAfter().toInstant())
-                .certificateFormat(format)
-                .certificateFileExtension(CertificateFields.fileExtension(location))
-                .extensions(CertificateFields.extensions(holder))
-                .subjectPublicKey(subject)
-                .signatureAlgorithm(CertificateSignature.algorithm(holder, location))
-                .build();
+
+        // The component identity also accounts for local trust settings.
+        Certificate certificate =
+                Certificate.builder(location)
+                        .identity(CertificateIdentity.of(holder, trust))
+                        .fingerprint(Sha256Fingerprint.of(tbs))
+                        .subjectName(name(holder.getSubject()))
+                        .issuerName(name(holder.getIssuer()))
+                        .serialNumber(holder.getSerialNumber())
+                        .notValidBefore(holder.getNotBefore().toInstant())
+                        .notValidAfter(holder.getNotAfter().toInstant())
+                        .certificateFormat(format)
+                        .certificateFileExtension(CertificateFields.fileExtension(location))
+                        .extensions(CertificateFields.extensions(holder))
+                        .subjectPublicKey(subject)
+                        .signatureAlgorithm(CertificateSignature.algorithm(holder, location))
+                        .build();
+
         OpenSslTrustSettings.describe(certificate, holder, trust);
         return certificate;
     }
@@ -171,6 +175,7 @@ final class MaterialMapper {
                         "DER",
                         AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
                         info.getEncoded(ASN1Encoding.DER));
+
         return withKeyLength(key, id, () -> rsaModulus(info), location);
     }
 
@@ -182,7 +187,10 @@ final class MaterialMapper {
         AlgorithmIdentifier id = info.getPrivateKeyAlgorithm();
         PrivateKey key =
                 new PrivateKey(
-                        location, format, AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null));
+                        location,
+                        format,
+                        AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null));
+
         return withKeyLength(
                 key,
                 id,
@@ -193,22 +201,33 @@ final class MaterialMapper {
     @Nonnull
     private static Key openPgpKey(@Nonnull OpenPgpKey packet, @Nonnull DetectionLocation location)
             throws IOException {
-        @Nullable
-        IAlgorithm algorithm =
-                AlgorithmIdentifiers.keyAlgorithm(packet.info().getAlgorithm(), location).orElse(null);
+        // Refine the public key algorithm with the usage encoded in the OpenPGP packet.
+        @Nullable IAlgorithm algorithm =
+                AlgorithmIdentifiers.keyAlgorithm(packet.info().getAlgorithm(), location)
+                        .orElse(null);
         if (algorithm instanceof Algorithm decoded) {
             algorithm = OPENPGP.resolve(packet.algorithmTag(), decoded);
         }
+
+        // Only secret packets can carry key protection metadata.
         Key key;
         if (packet.secret()) {
-            key = new PrivateKey(location, "OpenPGP", algorithm, securedBy(packet.protection(), location));
+            key =
+                    new PrivateKey(
+                            location,
+                            "OpenPGP",
+                            algorithm,
+                            securedBy(packet.protection(), location));
         } else {
-            key = new PublicKey(
-                    location, "DER", algorithm, packet.info().getEncoded(ASN1Encoding.DER));
+            key =
+                    new PublicKey(
+                            location, "DER", algorithm, packet.info().getEncoded(ASN1Encoding.DER));
         }
+
         if (packet.bits() > 0) {
             key.put(new KeyLength(packet.bits(), location));
         }
+
         return key;
     }
 
@@ -216,7 +235,8 @@ final class MaterialMapper {
     private static PrivateKey openSshPrivateKey(
             @Nonnull OpenSshPrivateKey key, @Nonnull DetectionLocation location) {
         // The container's cipher protects the key, whose algorithm its public half names.
-        return privateKey(key.publicKey(), "OpenSSH", securedBy(key.protection(), location), location);
+        return privateKey(
+                key.publicKey(), "OpenSSH", securedBy(key.protection(), location), location);
     }
 
     /** A private key whose public half is available from its container. */
@@ -226,9 +246,11 @@ final class MaterialMapper {
             @Nonnull String format,
             @Nullable SecuredBy securedBy,
             @Nonnull DetectionLocation location) {
+        // Preserve protection details even when the public half is unavailable.
         if (info == null) {
             return new PrivateKey(location, format, null, securedBy);
         }
+
         AlgorithmIdentifier id = info.getAlgorithm();
         PrivateKey privateKey =
                 new PrivateKey(
@@ -236,11 +258,11 @@ final class MaterialMapper {
                         format,
                         AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
                         securedBy);
+
         return withKeyLength(privateKey, id, () -> rsaModulus(info), location);
     }
 
-    @Nullable
-    private static SecuredBy securedBy(
+    @Nullable private static SecuredBy securedBy(
             @Nullable Protection protection, @Nonnull DetectionLocation location) {
         return protection == null ? null : ProtectionMapper.securedBy(protection, location);
     }
@@ -262,6 +284,7 @@ final class MaterialMapper {
             @Nonnull AlgorithmIdentifier id,
             @Nonnull Modulus rsaModulus,
             @Nonnull DetectionLocation location) {
+        // Read the modulus only for algorithms whose key length is derived from it.
         ASN1ObjectIdentifier oid = id.getAlgorithm();
         try {
             BigInteger modulus;
@@ -275,10 +298,12 @@ final class MaterialMapper {
             } else {
                 return key;
             }
+
             key.put(new KeyLength(modulus.bitLength(), location));
         } catch (IOException | RuntimeException unreadable) {
             // Report the key without a size.
         }
+
         return key;
     }
 }

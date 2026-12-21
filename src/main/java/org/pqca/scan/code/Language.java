@@ -19,18 +19,18 @@ package org.pqca.scan.code;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import org.pqca.indexing.IndexingService;
-import org.pqca.scanning.ScannerService;
-
 import java.io.File;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.pqca.indexing.IndexingService;
+import org.pqca.scanning.ScannerService;
 
-/** Source languages understood by the CLI. A custom Sonar Cryptography build may omit any of them. */
+/**
+ * Source languages understood by the CLI. A custom Sonar Cryptography build may omit any of them.
+ */
 public enum Language {
     JAVA("Java"),
     PYTHON("Python"),
@@ -41,10 +41,11 @@ public enum Language {
     @Nonnull private static final Map<Language, Services> BUNDLED = discover();
 
     // CppIndexService accepts both source and header extensions, regardless of case.
-    @Nonnull private static final Set<String> CPP_EXTENSIONS =
+    @Nonnull
+    private static final Set<String> CPP_EXTENSIONS =
             Set.of(
-                    "c", "cc", "cpp", "cxx", "c++", "h", "hh", "hpp", "hxx", "h++",
-                    "ipp", "inl", "tpp", "cppm", "ixx");
+                    "c", "cc", "cpp", "cxx", "c++", "h", "hh", "hpp", "hxx", "h++", "ipp", "inl",
+                    "tpp", "cppm", "ixx");
 
     @Nonnull private final String optionName;
     @Nonnull private final String implementation;
@@ -80,18 +81,20 @@ public enum Language {
                 bundled.put(
                         language,
                         new Services(
-                                Class.forName(indexer, false, loader).asSubclass(IndexingService.class),
-                                Class.forName(scanner, false, loader).asSubclass(ScannerService.class)));
+                                Class.forName(indexer, false, loader)
+                                        .asSubclass(IndexingService.class),
+                                Class.forName(scanner, false, loader)
+                                        .asSubclass(ScannerService.class)));
             } catch (ClassNotFoundException omitted) {
                 // Only complete pairs can scan a checkout.
             }
         }
+
         return Collections.unmodifiableMap(bundled);
     }
 
     /** Match the upstream indexer's Sonar input key, including Go module metadata. */
-    @Nullable
-    String inputKey(@Nonnull String filename) {
+    @Nullable String inputKey(@Nonnull String filename) {
         return switch (this) {
             case JAVA -> filename.endsWith(".java") ? "java" : null;
             case PYTHON -> filename.endsWith(".py") ? "python" : null;
@@ -126,14 +129,19 @@ public enum Language {
     @Nonnull
     ScannerService scanner(@Nonnull File checkout) {
         try {
+            // Create a fresh scanner for this checkout.
             var type = BUNDLED.get(this).scanner();
             ScannerService scanner = type.getConstructor(File.class).newInstance(checkout);
+
             if (this == JAVA) {
                 // Scan unbuilt sources. Existing bytecode and JARs aid Java type resolution.
                 type.getMethod("setRequireBuild", boolean.class).invoke(scanner, false);
-                type.getMethod("addJavaClassDir", String.class).invoke(scanner, checkout.toString());
-                type.getMethod("addJavaDependencyJar", String.class).invoke(scanner, checkout.toString());
+                type.getMethod("addJavaClassDir", String.class)
+                        .invoke(scanner, checkout.toString());
+                type.getMethod("addJavaDependencyJar", String.class)
+                        .invoke(scanner, checkout.toString());
             }
+
             return scanner;
         } catch (ReflectiveOperationException | LinkageError e) {
             throw new IllegalStateException("Could not start the " + optionName() + " scanner", e);

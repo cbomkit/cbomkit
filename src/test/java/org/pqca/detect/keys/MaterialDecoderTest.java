@@ -20,7 +20,13 @@ package org.pqca.detect.keys;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.ibm.mapper.utils.DetectionLocation;
-
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPairGenerator;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1Integer;
@@ -51,24 +57,19 @@ import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.fixture.TrustedCertificates;
 
-import java.io.StringWriter;
-import java.nio.charset.StandardCharsets;
-import java.security.KeyPairGenerator;
-import java.util.Arrays;
-import java.util.Base64;
-import java.util.List;
-import java.util.Map;
-
 class MaterialDecoderTest {
     private static final DetectionLocation LOCATION = new DetectionLocation("k.pem", 1);
 
     @Test
     void pkcs8EnvelopesKeepTheirEncryptionScheme() throws Exception {
+        // Read the encrypted envelope once for both representations.
         byte[] der;
         try (var input = getClass().getResourceAsStream("/fixtures/encrypted-key.der")) {
             assertNotNull(input, "Missing test fixture: encrypted-key.der");
             der = input.readAllBytes();
         }
+
+        // Check that the PEM wrapper leaves the inner scheme intact.
         for (EncodedObject object :
                 List.of(
                         new EncodedObject(Encoding.DER, "", der, LOCATION, 0),
@@ -81,6 +82,7 @@ class MaterialDecoderTest {
 
     @Test
     void legacyPemKeysKeepTheirDekInfoCipher() throws Exception {
+        // Use a traditional encrypted PEM to put the cipher in the DEK-Info header.
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(1024);
         StringWriter text = new StringWriter();
@@ -91,6 +93,8 @@ class MaterialDecoderTest {
                             .setProvider(new BouncyCastleProvider())
                             .build("secret".toCharArray()));
         }
+
+        // Decode the block without supplying the encryption password.
         EncodedObject object =
                 new EncodedObject(
                         Encoding.PEM,
@@ -98,6 +102,7 @@ class MaterialDecoderTest {
                         text.toString().getBytes(StandardCharsets.US_ASCII),
                         LOCATION,
                         0);
+
         EncryptedPrivateKey key = (EncryptedPrivateKey) single(object);
         assertEquals("RSA", key.keyType());
         assertEquals(new PemCipher("AES-256-CBC"), key.protection());
@@ -105,11 +110,14 @@ class MaterialDecoderTest {
 
     @Test
     void openSshBcryptRoundsAreUnsignedAndSpecificToBcrypt() throws Exception {
+        // Set the high bit so a signed round count would produce a different value.
         byte[] options = OpenSshKeys.bcryptOptions(0x80000001);
         OpenSshPrivateKey encrypted = openSsh("aes256-ctr", "bcrypt", options);
-        assertEquals(new OpenSshCipher("aes256-ctr", "bcrypt", 2147483649L), encrypted.protection());
+        assertEquals(
+                new OpenSshCipher("aes256-ctr", "bcrypt", 2147483649L), encrypted.protection());
         assertNotNull(encrypted.publicKey());
 
+        // The same bytes have no bcrypt meaning under a different KDF.
         OpenSshPrivateKey other = openSsh("aes256-ctr", "other", options);
         assertEquals(new OpenSshCipher("aes256-ctr", "other", null), other.protection());
 
@@ -121,6 +129,7 @@ class MaterialDecoderTest {
     @Test
     void unreadableBcryptOptionsKeepTheKeyWithoutGuessingRounds() throws Exception {
         byte[] options = OpenSshKeys.bcryptOptions(16);
+
         for (byte[] malformed : List.of(new byte[0], Arrays.copyOf(options, options.length - 1))) {
             OpenSshPrivateKey key = openSsh("aes256-ctr", "bcrypt", malformed);
             assertEquals(new OpenSshCipher("aes256-ctr", "bcrypt", null), key.protection());
@@ -130,13 +139,17 @@ class MaterialDecoderTest {
 
     @Test
     void pkcs7BundlesYieldEveryCertificateInTheirSet() throws Exception {
+        // Build a single certificate set to compare across container encodings.
         List<X509CertificateHolder> chain =
                 List.of(
                         Pkcs7Bundles.certificate("one"),
                         Pkcs7Bundles.certificate("two"),
                         Pkcs7Bundles.certificate("three"));
-        List<Certificate> asn1 = chain.stream().map(X509CertificateHolder::toASN1Structure).toList();
+        List<Certificate> asn1 =
+                chain.stream().map(X509CertificateHolder::toASN1Structure).toList();
         byte[] der = Pkcs7Bundles.der(asn1);
+
+        // Wrap the set using the binary and armored forms accepted by the decoder.
         Map<String, EncodedObject> forms =
                 Map.of(
                         "DER", new EncodedObject(Encoding.DER, "", der, LOCATION, 0),
@@ -148,26 +161,25 @@ class MaterialDecoderTest {
                         // Some tools label a bundle CERTIFICATE.
                         "CERTIFICATE",
                                 pemObject("CERTIFICATE", Pkcs7Bundles.pem("CERTIFICATE", der)));
-        forms.forEach(
-                (form, object) -> {
-                    List<DecodedMaterial> decoded = decode(object);
-                    assertEquals(
-                            List.of("CN=one", "CN=three", "CN=two"),
-                            subjects(decoded),
-                            form);
-                    String format = form.equals("DER") || form.equals("BER") ? "DER" : "PEM";
-                    decoded.forEach(
-                            m -> assertEquals(format, ((DecodedCertificate) m).format(), form));
-                });
+
+        // Check the full set independently of its encoded order.
+        forms.forEach((form, object) -> {
+            List<DecodedMaterial> decoded = decode(object);
+            assertEquals(List.of("CN=one", "CN=three", "CN=two"), subjects(decoded), form);
+            String format = form.equals("DER") || form.equals("BER") ? "DER" : "PEM";
+            decoded.forEach(m -> assertEquals(format, ((DecodedCertificate) m).format(), form));
+        });
     }
 
     @Test
     void anUnreadableEntryDoesNotHideTheRestOfTheSet() throws Exception {
         Certificate first = Pkcs7Bundles.certificate("first").toASN1Structure();
         Certificate last = Pkcs7Bundles.certificate("last").toASN1Structure();
+
         // An entry that is a sequence but not a certificate, as an attribute certificate would be.
         DERSequence notACertificate = new DERSequence(new ASN1Integer(7));
         byte[] der = Pkcs7Bundles.der(List.of(first, notACertificate, last));
+
         List<DecodedMaterial> decoded =
                 decode(new EncodedObject(Encoding.DER, "", der, LOCATION, 0));
         assertEquals(List.of("CN=first", "CN=last"), subjects(decoded));
@@ -175,14 +187,20 @@ class MaterialDecoderTest {
 
     @Test
     void trustedCertificateBlocksKeepExplicitPurposesInFileOrder() throws Exception {
+        // Use known and unregistered purpose identifiers in the same fixture.
         X509CertificateHolder root = Pkcs7Bundles.certificate("root");
         String serverAuth = "1.3.6.1.5.5.7.3.1";
         String emailProtection = "1.3.6.1.5.5.7.3.4";
         String unregistered = "1.2.3.4";
+
+        // Exercise the optional fields and encodings of the OpenSSL trust trailer.
         Map<String, OpenSslTrust> cases =
                 Map.of(
                         TrustedCertificates.pem(
-                                root, List.of(unregistered, serverAuth), List.of(emailProtection), "alias"),
+                                root,
+                                List.of(unregistered, serverAuth),
+                                List.of(emailProtection),
+                                "alias"),
                         OpenSslTrust.of(oids(unregistered, serverAuth), oids(emailProtection)),
                         TrustedCertificates.pem(root, null, List.of(serverAuth), null),
                         OpenSslTrust.of(null, oids(serverAuth)),
@@ -195,7 +213,8 @@ class MaterialDecoderTest {
                                 new DERSequence(
                                         new ASN1Encodable[] {
                                             purposes(serverAuth),
-                                            new DERTaggedObject(false, 0, purposes(emailProtection)),
+                                            new DERTaggedObject(
+                                                    false, 0, purposes(emailProtection)),
                                             new DERUTF8String("alias"),
                                             new DEROctetString(new byte[] {1}),
                                             new DERTaggedObject(false, 1, new DERSequence())
@@ -207,19 +226,21 @@ class MaterialDecoderTest {
                         // Newer p11-kit versions also reject anyExtendedKeyUsage, kept as written.
                         TrustedCertificates.pem(root, null, List.of("2.5.29.37.0"), null),
                         OpenSslTrust.of(null, oids("2.5.29.37.0")));
-        cases.forEach(
-                (text, expected) -> {
-                    var decoded = trusted(text);
-                    assertEquals(root, decoded.holder());
-                    assertEquals("PEM", decoded.format());
-                    assertEquals(expected, decoded.trust());
-                });
+
+        // Check purpose order before any sorting done for the report.
+        cases.forEach((text, expected) -> {
+            var decoded = trusted(text);
+            assertEquals(root, decoded.holder());
+            assertEquals("PEM", decoded.format());
+            assertEquals(expected, decoded.trust());
+        });
     }
 
     @Test
     void trustedCertificateBlocksWithoutSettingsOrWithUnreadableSettingsKeepTheCertificate()
             throws Exception {
         X509CertificateHolder root = Pkcs7Bundles.certificate("root");
+
         // openssl x509 -trustout without trust options or after -clrtrust, a p11-kit anchor with
         // only an alias, and blocks with only a key identifier or other algorithms.
         List<String> withoutLists =
@@ -227,9 +248,12 @@ class MaterialDecoderTest {
                         Pkcs7Bundles.pem("TRUSTED CERTIFICATE", root.getEncoded()),
                         TrustedCertificates.pem(root, new DERSequence()),
                         TrustedCertificates.pem(root, null, null, "anchor"),
-                        TrustedCertificates.pem(root, new DERSequence(new DEROctetString(new byte[] {1}))),
                         TrustedCertificates.pem(
-                                root, new DERSequence(new DERTaggedObject(false, 1, new DERSequence()))));
+                                root, new DERSequence(new DEROctetString(new byte[] {1}))),
+                        TrustedCertificates.pem(
+                                root,
+                                new DERSequence(new DERTaggedObject(false, 1, new DERSequence()))));
+
         for (String text : withoutLists) {
             var decoded = trusted(text);
             assertEquals(root, decoded.holder());
@@ -247,6 +271,7 @@ class MaterialDecoderTest {
                         new DERSequence(new ASN1Encodable[] {reject, trust}),
                         new DERSequence(new ASN1Encodable[] {trust, trust}),
                         new DERSequence(new ASN1Encodable[] {trust, new ASN1Integer(1)}));
+
         for (var aux : malformed) {
             var decoded = trusted(TrustedCertificates.pem(root, aux));
             assertEquals(root, decoded.holder());
@@ -280,6 +305,7 @@ class MaterialDecoderTest {
     void signedDataWithoutCertificatesYieldsNothing() throws Exception {
         byte[] der = Pkcs7Bundles.der(List.of());
         assertEquals(List.of(), decode(new EncodedObject(Encoding.DER, "", der, LOCATION, 0)));
+
         // Other CMS content types, such as enveloped data, hold no certificate set.
         byte[] enveloped =
                 new ContentInfo(CMSObjectIdentifiers.envelopedData, new DERSequence())
@@ -318,13 +344,18 @@ class MaterialDecoderTest {
     private static EncodedObject encryptedKeyPem(byte[] der) {
         String label = "ENCRYPTED PRIVATE KEY";
         String text =
-                "-----BEGIN " + label + "-----\n"
+                "-----BEGIN "
+                        + label
+                        + "-----\n"
                         + Base64.getMimeEncoder().encodeToString(der)
-                        + "\n-----END " + label + "-----\n";
+                        + "\n-----END "
+                        + label
+                        + "-----\n";
         return pemObject(label, text);
     }
 
-    private static OpenSshPrivateKey openSsh(String cipher, String kdf, byte[] options) throws Exception {
+    private static OpenSshPrivateKey openSsh(String cipher, String kdf, byte[] options)
+            throws Exception {
         String pem = OpenSshKeys.pem(cipher, kdf, options);
         return (OpenSshPrivateKey) single(pemObject("OPENSSH PRIVATE KEY", pem));
     }

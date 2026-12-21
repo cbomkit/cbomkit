@@ -21,16 +21,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-import org.pqca.scan.ScanRequest.Confidence;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /**
  * Replays Betterleaks' own rule tests against the engine, for every rule it runs.
@@ -45,12 +42,16 @@ import java.util.Set;
 class BetterleaksConformanceTest {
     @Test
     void everyRuleTheEngineRunsPassesBetterleaksRuleTests() throws Exception {
+        // Restrict the exported cases to rules supported by the bundled engine.
         JsonNode rules =
                 new ObjectMapper()
-                        .readTree(Files.readString(Path.of(System.getProperty("betterleaksRuleTests"))));
+                        .readTree(
+                                Files.readString(
+                                        Path.of(System.getProperty("betterleaksRuleTests"))));
         Betterleaks engine = Betterleaks.defaultRules();
         Set<String> running = Set.copyOf(engine.ruleIds());
 
+        // Collect failures across all rules before reporting the result.
         int run = 0;
         List<String> failures = new ArrayList<>();
         for (JsonNode rule : rules) {
@@ -76,6 +77,7 @@ class BetterleaksConformanceTest {
                 test.path("expect").forEach(e -> expected.add(e.path("secret").asText()));
                 found.sort(null);
                 expected.sort(null);
+
                 // Report counts only. Messages must not quote a test's token-like input.
                 if (!errors.isEmpty()) {
                     failures.add(id + " / " + test.path("name").asText() + ": filter failed");
@@ -91,6 +93,8 @@ class BetterleaksConformanceTest {
                 }
             }
         }
+
+        // Guard against an empty or unexpectedly small export.
         assertTrue(run > 1000, "Only " + run + " rule tests ran");
         assertEquals(List.of(), failures, run + " rule tests ran");
     }

@@ -19,6 +19,9 @@ package org.pqca.detect;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import org.cyclonedx.Version;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.LifecycleChoice;
@@ -29,16 +32,14 @@ import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
 import org.pqca.fixture.Pkcs7Bundles;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-
 class FileAnalyzerTest {
     @Test
     void reportsNameCbomkitAndTheGivenPhase() throws Exception {
+        // An empty tree isolates the metadata supplied by the file scanner.
         Bom bom =
                 FileAnalyzer.analyze(
                         visitor -> {}, LifecycleChoice.Phase.POST_BUILD, Version.VERSION_17);
+
         List<Service> tools = bom.getMetadata().getToolChoice().getServices();
         assertEquals(List.of("CBOMkit"), tools.stream().map(Service::getName).toList());
         assertEquals("PQCA", tools.getFirst().getProvider().getName());
@@ -58,6 +59,7 @@ class FileAnalyzerTest {
 
     @Test
     void mixedCertificateFormatsAreOmittedInEitherWalkOrder(@TempDir Path root) throws Exception {
+        // Save two encodings of the same certificate at distinct paths.
         byte[] certificate = Pkcs7Bundles.certificate("ca").getEncoded();
         Path pem =
                 Files.writeString(
@@ -65,6 +67,7 @@ class FileAnalyzerTest {
         Path der = Files.write(root.resolve("ca.der"), certificate);
         List<ScanFile> copies = List.of(new ScanFile("ca.pem", pem), new ScanFile("ca.der", der));
 
+        // Reverse the walk to catch a format chosen from whichever file was visited first.
         for (var order : List.of(copies, copies.reversed())) {
             FileTree tree =
                     visitor -> {
@@ -73,6 +76,8 @@ class FileAnalyzerTest {
                         }
                     };
             Bom bom = FileAnalyzer.analyze(tree, null, Version.VERSION_17);
+
+            // Check that merging keeps both occurrences without picking one encoding.
             var certificates =
                     bom.getComponents().stream()
                             .filter(c -> c.getCryptoProperties().getCertificateProperties() != null)
@@ -80,7 +85,8 @@ class FileAnalyzerTest {
             assertEquals(1, certificates.size());
             var merged = certificates.getFirst();
             assertEquals(2, merged.getEvidence().getOccurrences().size());
-            assertNull(merged.getCryptoProperties().getCertificateProperties().getCertificateFormat());
+            assertNull(
+                    merged.getCryptoProperties().getCertificateProperties().getCertificateFormat());
         }
     }
 }

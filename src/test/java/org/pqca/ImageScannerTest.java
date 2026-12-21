@@ -20,23 +20,8 @@ package org.pqca;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.pqca.ScanReports.*;
 
-import jakarta.annotation.Nonnull;
-
 import com.fasterxml.jackson.databind.JsonNode;
-
-import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
-import org.bouncycastle.jcajce.spec.MLKEMParameterSpec;
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
-import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder;
-import org.cyclonedx.Version;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.pqca.fixture.OpenSshKeys;
-import org.pqca.fixture.Pkcs7Bundles;
-import org.pqca.scan.image.ImageScanner;
-
+import jakarta.annotation.Nonnull;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -52,6 +37,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
+import org.bouncycastle.jcajce.spec.MLKEMParameterSpec;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder;
+import org.cyclonedx.Version;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.pqca.fixture.OpenSshKeys;
+import org.pqca.fixture.Pkcs7Bundles;
+import org.pqca.scan.image.ImageScanner;
 
 class ImageScannerTest {
     @Nonnull @TempDir Path temp;
@@ -68,18 +65,31 @@ class ImageScannerTest {
                         Pkcs7Bundles.certificate("bundle leaf").toASN1Structure());
         byte[] der = Pkcs7Bundles.der(chain);
         byte[] pem = Pkcs7Bundles.pem("PKCS7", der).getBytes(StandardCharsets.US_ASCII);
+
+        // Scan the two encodings under the same directory.
         Path root = temp.resolve("bundles");
         Files.createDirectories(root.resolve("etc/pki"));
         Files.write(root.resolve("etc/pki/chain.p7b"), der);
         Files.write(root.resolve("etc/pki/chain-pem.p7b"), pem);
-        JsonNode directory = CommandResult.scan("dir", root, temp.resolve("bundles-directory.json"),
-                "--trust-store", "etc/pki/chain.p7b");
+        JsonNode directory =
+                CommandResult.scan(
+                        "dir",
+                        root,
+                        temp.resolve("bundles-directory.json"),
+                        "--trust-store",
+                        "etc/pki/chain.p7b");
 
+        // Keep both paths unchanged when packaging them in a layer.
         Path path = temp.resolve("bundles-layout");
         OciImages.write(path, Map.of("etc/pki/chain.p7b", der, "etc/pki/chain-pem.p7b", pem));
         JsonNode image =
-                CommandResult.scan("image", path, temp.resolve("bundles-image.json"),
-                        "--trust-store", "/etc/pki/chain.p7b");
+                CommandResult.scan(
+                        "image",
+                        path,
+                        temp.resolve("bundles-image.json"),
+                        "--trust-store",
+                        "/etc/pki/chain.p7b");
+
         assertEquals(graph(directory), graph(image));
 
         // Each certificate is one component with an occurrence in each bundle.
@@ -89,9 +99,11 @@ class ImageScannerTest {
                 certificates.add(component);
             }
         }
+
         assertEquals(2, certificates.size());
         for (JsonNode certificate : certificates) {
-            assertEquals(JSON.readTree("[{\"name\":\"cbomkit:trustAnchor\",\"value\":\"true\"}]"),
+            assertEquals(
+                    JSON.readTree("[{\"name\":\"cbomkit:trustAnchor\",\"value\":\"true\"}]"),
                     certificate.get("properties"));
             assertEquals(
                     JSON.readTree(
@@ -100,12 +112,14 @@ class ImageScannerTest {
                     sortedOccurrences(certificate));
             JsonNode properties = certificate.at("/cryptoProperties/certificateProperties");
             assertNotNull(byReference(image).get(properties.path("subjectPublicKeyRef").asText()));
-            assertNotNull(byReference(image).get(properties.path("signatureAlgorithmRef").asText()));
+            assertNotNull(
+                    byReference(image).get(properties.path("signatureAlgorithmRef").asText()));
         }
     }
 
     @Test
     void passwordlessStoreAndEmbeddedMaterialKeepOriginalLocationsAndRedactKeys() throws Exception {
+        // Create a passwordless store with a trusted certificate.
         var ca = Pkcs7Bundles.certificate("anchor");
         var store = KeyStore.getInstance("PKCS12");
         store.load(null, null);
@@ -113,57 +127,75 @@ class ImageScannerTest {
         var bytes = new ByteArrayOutputStream();
         store.store(bytes, null);
 
+        // Wrap key material in configuration values with different source locations.
         var key = KeyPairGenerator.getInstance("EC").generateKeyPair().getPrivate();
         String pem = Pkcs7Bundles.pem("PRIVATE KEY", key.getEncoded());
-        String encoded = Base64.getEncoder().encodeToString(pem.getBytes(StandardCharsets.US_ASCII));
+        String encoded =
+                Base64.getEncoder().encodeToString(pem.getBytes(StandardCharsets.US_ASCII));
         String yaml =
-                "kind: Secret\ndata:\n  tls.key: " + encoded + "\nstringData:\n  tls.crt: |\n"
+                "kind: Secret\ndata:\n  tls.key: "
+                        + encoded
+                        + "\nstringData:\n  tls.crt: |\n"
                         + Pkcs7Bundles.pem("CERTIFICATE", ca.getEncoded()).indent(4);
         String config =
                 "kind: ConfigMap\nbinaryData:\n  store: "
                         + Base64.getEncoder().encodeToString(bytes.toByteArray());
         String escaped = pem.replace("\n", "\\n").replace("/", "\\/").replace("+", "\\u002B");
         String json = "{\"key\":\"" + escaped + "\"}";
+
         var files =
                 Map.of(
                         "cacerts", bytes.toByteArray(),
                         "config.yaml", config.getBytes(StandardCharsets.UTF_8),
                         "secret.yaml", yaml.getBytes(StandardCharsets.UTF_8),
                         "key.json", json.getBytes(StandardCharsets.UTF_8));
+
         Path root = Files.createDirectory(temp.resolve("certs"));
         for (var entry : files.entrySet()) {
             Files.write(root.resolve(entry.getKey()), entry.getValue());
         }
         Path layout = temp.resolve("layout");
         OciImages.write(layout, files);
+
+        // Compare the two scanners before checking individual image components.
         JsonNode directory = directory(root);
         JsonNode image = scan(new ImageScanner(), layout, Version.VERSION_17);
         assertEquals(graph(directory), graph(image));
+
+        // Check the merged certificate and its original evidence.
         var components = byReference(image).values();
         var certs =
                 components.stream()
-                        .filter(c -> c.at("/cryptoProperties/assetType").asText().equals("certificate"))
+                        .filter(c ->
+                                c.at("/cryptoProperties/assetType").asText().equals("certificate"))
                         .toList();
         assertEquals(1, certs.size());
         assertEquals(
                 JSON.readTree("[{\"name\":\"cbomkit:trustAnchor\",\"value\":\"true\"}]"),
                 certs.getFirst().get("properties"));
         assertEquals(
-                JSON.readTree("""
+                JSON.readTree(
+                        """
                         [{"location":"cacerts","additionalContext":"PKCS12 trustedCertEntry: root"},
                          {"location":"config.yaml","line":3,"offset":9,"additionalContext":"PKCS12 trustedCertEntry: root"},
                          {"location":"secret.yaml","line":6,"offset":4}]
                         """),
                 sortedOccurrences(certs.getFirst()));
+
+        // Check the private key locations and ensure no encoded value escaped.
         var keys =
                 components.stream()
-                        .filter(c -> c.at("/cryptoProperties/relatedCryptoMaterialProperties/type")
-                                .asText().equals("private-key"))
+                        .filter(c ->
+                                c.at("/cryptoProperties/relatedCryptoMaterialProperties/type")
+                                        .asText()
+                                        .equals("private-key"))
                         .map(c -> c.at("/evidence/occurrences/0/line").asInt())
                         .sorted()
                         .toList();
         assertEquals(List.of(1, 3), keys);
-        for (String sensitive : List.of(encoded, escaped, pem.lines().skip(1).findFirst().orElseThrow())) {
+
+        for (String sensitive :
+                List.of(encoded, escaped, pem.lines().skip(1).findFirst().orElseThrow())) {
             assertFalse(image.toString().contains(sensitive));
             assertFalse(directory.toString().contains(sensitive));
         }
@@ -172,6 +204,7 @@ class ImageScannerTest {
 
     @Test
     void wrappedPublicKeysKeepTheirValuesAndLocationsInDirectoryAndImage() throws Exception {
+        // Generate distinct subject and CA keys for the SSH and request wrappers.
         var ed = OpenSshKeys.ed25519();
         var ca = OpenSshKeys.ed25519();
         var rsa = KeyPairGenerator.getInstance("RSA");
@@ -180,11 +213,15 @@ class ImageScannerTest {
         var ec = KeyPairGenerator.getInstance("EC");
         ec.initialize(new ECGenParameterSpec("secp256r1"));
         PublicKey ecKey = ec.generateKeyPair().getPublic();
+
         byte[] request =
-                new JcaPKCS10CertificationRequestBuilder(new X500Name("CN=applicant"), ed.getPublic())
+                new JcaPKCS10CertificationRequestBuilder(
+                                new X500Name("CN=applicant"), ed.getPublic())
                         .build(new JcaContentSignerBuilder("Ed25519").build(ed.getPrivate()))
                         .getEncoded();
-        String mixed = """
+
+        String mixed =
+                """
                 # public keys
                 ssh-rsa AAAA
                 restrict ssh-ed25519 %s hidden-comment
@@ -197,46 +234,71 @@ class ImageScannerTest {
                 X-Note: private-header
                 %s
                 ---- END SSH2 PUBLIC KEY ----
-                """.formatted(
-                        Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(ed.getPublic())),
-                        Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(rsaKey)),
-                        OpenSshKeys.certificate(ed.getPublic(), ca),
-                        Base64.getMimeEncoder(64, new byte[] {'\n'})
-                                .encodeToString(OpenSshKeys.publicBlob(ecKey)));
+                """
+                        .formatted(
+                                Base64.getEncoder()
+                                        .encodeToString(OpenSshKeys.publicBlob(ed.getPublic())),
+                                Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(rsaKey)),
+                                OpenSshKeys.certificate(ed.getPublic(), ca),
+                                Base64.getMimeEncoder(64, new byte[] {'\n'})
+                                        .encodeToString(OpenSshKeys.publicBlob(ecKey)));
+
+        // Exercise both PEM labels for the same certificate request.
         String pem = Pkcs7Bundles.pem("CERTIFICATE REQUEST", request);
         String legacy = Pkcs7Bundles.pem("NEW CERTIFICATE REQUEST", request);
-        var files = Map.of("binary", request, "mixed", (mixed + pem + legacy).getBytes(StandardCharsets.UTF_8));
+        var files =
+                Map.of(
+                        "binary",
+                        request,
+                        "mixed",
+                        (mixed + pem + legacy).getBytes(StandardCharsets.UTF_8));
+
+        // Install identical wrappers in the directory and image.
         Path root = Files.createDirectory(temp.resolve("keys"));
         for (var file : files.entrySet()) {
             Files.write(root.resolve(file.getKey()), file.getValue());
         }
         Path layout = temp.resolve("layout");
         OciImages.write(layout, files);
+
         JsonNode directory = directory(root);
         JsonNode image = scan(new ImageScanner(), layout, Version.VERSION_17);
         assertEquals(graph(directory), graph(image));
 
+        // Derive the expected key locations from the physical lines of the mixed input.
         long first = mixed.lines().count() + 1;
         var expected =
                 Map.of(
-                        "binary::PKCS#10 request", ed.getPublic(),
-                        "mixed:3:", ed.getPublic(),
-                        "mixed:4:", rsaKey,
-                        "mixed:5:OpenSSH certified key", ed.getPublic(),
-                        "mixed:5:OpenSSH signing CA key", ca.getPublic(),
-                        "mixed:6:", ecKey,
-                        "mixed:" + first + ":PKCS#10 request", ed.getPublic(),
-                        "mixed:" + (first + pem.lines().count()) + ":PKCS#10 request", ed.getPublic());
+                        "binary::PKCS#10 request",
+                        ed.getPublic(),
+                        "mixed:3:",
+                        ed.getPublic(),
+                        "mixed:4:",
+                        rsaKey,
+                        "mixed:5:OpenSSH certified key",
+                        ed.getPublic(),
+                        "mixed:5:OpenSSH signing CA key",
+                        ca.getPublic(),
+                        "mixed:6:",
+                        ecKey,
+                        "mixed:" + first + ":PKCS#10 request",
+                        ed.getPublic(),
+                        "mixed:" + (first + pem.lines().count()) + ":PKCS#10 request",
+                        ed.getPublic());
+
+        // Check each scanner's output against the original keys.
         for (JsonNode report : List.of(directory, image)) {
             assertWrappedKeys(report, expected);
             String json = report.toString();
-            for (String omitted : List.of("hidden-", "private-header", "private-key-id", "applicant")) {
+            for (String omitted :
+                    List.of("hidden-", "private-header", "private-key-id", "applicant")) {
                 assertFalse(json.contains(omitted));
             }
         }
     }
 
     private static void assertWrappedKeys(JsonNode report, Map<String, PublicKey> expected) {
+        // Match each reported key to a location and collect the algorithm components.
         var remaining = new HashMap<>(expected);
         var components = byReference(report);
         var algorithms = new HashMap<String, JsonNode>();
@@ -245,18 +307,25 @@ class ImageScannerTest {
                 assertNull(algorithms.put(component.path("name").asText(), component));
                 continue;
             }
+
+            // Identify the expected key by the original wrapper's location and role.
             JsonNode material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
             assertEquals("public-key", material.path("type").asText());
             assertEquals("DER", material.path("format").asText());
             assertEquals(1, component.at("/evidence/occurrences").size());
             JsonNode hit = component.at("/evidence/occurrences/0");
             String id =
-                    location(component) + ":" + hit.path("line").asText()
-                            + ":" + hit.path("additionalContext").asText();
+                    location(component)
+                            + ":"
+                            + hit.path("line").asText()
+                            + ":"
+                            + hit.path("additionalContext").asText();
             PublicKey key = remaining.remove(id);
             assertNotNull(key, id);
             assertArrayEquals(
                     key.getEncoded(), Base64.getDecoder().decode(material.path("value").asText()));
+
+            // The dependency and the material must reference the same algorithm.
             String ref = material.path("algorithmRef").asText();
             assertEquals(List.of(ref), dependsOn(report, component));
             String name = components.get(ref).path("name").asText();
@@ -270,12 +339,15 @@ class ImageScannerTest {
             }
         }
         assertTrue(remaining.isEmpty(), () -> remaining.keySet().toString());
+
         // All Ed25519 occurrences share one algorithm and its SHA-512 dependency.
         assertEquals(Set.of("RSA-2048", "EC-secp256r1", "Ed25519", "SHA-512"), algorithms.keySet());
         assertEquals(
                 "secp256r1",
-                algorithms.get("EC-secp256r1")
-                        .at("/cryptoProperties/algorithmProperties/curve").asText());
+                algorithms
+                        .get("EC-secp256r1")
+                        .at("/cryptoProperties/algorithmProperties/curve")
+                        .asText());
     }
 
     @Nonnull
@@ -294,6 +366,7 @@ class ImageScannerTest {
         generator.initialize(MLKEMParameterSpec.ml_kem_768);
         byte[] der = generator.generateKeyPair().getPublic().getEncoded();
         byte[] key = Pkcs7Bundles.pem("PUBLIC KEY", der).getBytes(StandardCharsets.US_ASCII);
+
         Path root = temp.resolve("root");
         Files.createDirectories(root.resolve(KEY).getParent());
         Files.createDirectories(root.resolve(DER).getParent());
@@ -306,23 +379,45 @@ class ImageScannerTest {
         Path path = temp.resolve("layout");
         byte[] cert = Files.readAllBytes(Path.of("src/test/resources/fixtures/ec-certificate.pem"));
         byte[] stale = Files.readAllBytes(Path.of("src/test/resources/fixtures/encrypted-key.der"));
-        OciImages.write(path,
-                Map.of("etc/deleted-cert.pem", cert, "etc/old.pem", stale,
-                        "etc/keys/stale.pem", stale, "etc/replaced.pem", stale),
-                Map.of(KEY, key, DER, der, "etc/.wh.old.pem", EMPTY, "etc/.wh.deleted-cert.pem", EMPTY,
-                        "etc/keys/.wh..wh..opq", EMPTY,
-                        "etc/replaced.pem", "ordinary text".getBytes(StandardCharsets.UTF_8)));
+        OciImages.write(
+                path,
+                Map.of(
+                        "etc/deleted-cert.pem",
+                        cert,
+                        "etc/old.pem",
+                        stale,
+                        "etc/keys/stale.pem",
+                        stale,
+                        "etc/replaced.pem",
+                        stale),
+                Map.of(
+                        KEY,
+                        key,
+                        DER,
+                        der,
+                        "etc/.wh.old.pem",
+                        EMPTY,
+                        "etc/.wh.deleted-cert.pem",
+                        EMPTY,
+                        "etc/keys/.wh..wh..opq",
+                        EMPTY,
+                        "etc/replaced.pem",
+                        "ordinary text".getBytes(StandardCharsets.UTF_8)));
+
         JsonNode local = scan(new ImageScanner(), path, Version.VERSION_17);
         assertEquivalent(directory, local);
         assertEquals("post-build", local.at("/metadata/lifecycles/0/phase").asText());
-        assertFalse(local.toString().contains("cbomkit-image-"), "Image report contains a spooled layer path");
+        assertFalse(
+                local.toString().contains("cbomkit-image-"),
+                "Image report contains a spooled layer path");
 
         // The same patterns leave the same files out of the image and of its final directory.
         // Only the DER key survives these patterns, as the one key and its algorithm.
         String[] ignore = {"--ignore", "etc/keys/", "--ignore", "*.txt"};
         JsonNode ignoredDirectory =
                 CommandResult.scan("dir", root, temp.resolve("directory-ignored.json"), ignore);
-        JsonNode ignoredImage = CommandResult.scan("image", path, temp.resolve("layout-ignored.json"), ignore);
+        JsonNode ignoredImage =
+                CommandResult.scan("image", path, temp.resolve("layout-ignored.json"), ignore);
         assertEquals(graph(ignoredDirectory), graph(ignoredImage));
         assertEquals(List.of(DER), locations(ignoredImage));
     }
@@ -334,6 +429,8 @@ class ImageScannerTest {
         List<String> expectedGraph = graph(expected);
         assertEquals(expectedGraph, graph(actual));
         assertEquals(3, actual.path("components").size());
+
+        // Compare the surviving keys by path before checking their evidence.
         var keys = new HashMap<String, JsonNode>();
         for (JsonNode component : byReference(actual).values()) {
             if (component
@@ -343,6 +440,7 @@ class ImageScannerTest {
                 keys.put(location(component), component);
             }
         }
+
         assertEquals(java.util.Set.of(KEY, DER), keys.keySet());
 
         // The PEM key keeps its line. The DER key reports only its logical path.

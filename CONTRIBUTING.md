@@ -108,8 +108,8 @@ Run these commands from the repository root with JDK 21:
 
 | Command | What it does |
 | --- | --- |
-| `mvn spotless:apply` | Add or update Apache 2.0 headers. Maven also runs this during `validate`. |
-| `mvn spotless:check` | Check headers without editing files. CI runs this before the build. |
+| `mvn spotless:apply` | Format Java code and update Apache 2.0 headers. Maven also runs this during `validate`. |
+| `mvn spotless:check` | Check Java formatting and license headers without editing files. CI runs this before the build. |
 | `mvn test` | Run unit, scanner and command tests in the test JVM. |
 | `mvn verify` | Also build the distribution, fetch the Theia fixtures and run the integration tests. |
 | `mvn clean verify -DregistryIT=true` | Also test a local registry. Requires Docker. |
@@ -118,7 +118,9 @@ Run these commands from the repository root with JDK 21:
 
 Use `*Test` for new cases. Test the detector or scanner directly for findings and relationships, and use `Main.commandLine()` for option parsing and exit codes. Reserve `*IT` for checks that need the packaged launcher, isolated process environment or [Theia fixtures](src/test/fixtures/README.md). The packaged tests cover a multi-module checkout, directory scanning and redaction, image scanning followed by policy evaluation, registry authentication, logging and external plugin discovery. The optional registry test starts `registry:3.0.0` on a loopback port, checks the copied image’s manifest digest, compares the directory, layout and registry reports, and removes the container.
 
-Spotless uses the full license header for Java application and test code and short SPDX headers for scripts, configuration, documentation, and sample sources. The sample project’s line numbers are part of the evidence assertions in [Checkout](src/test/java/org/pqca/Checkout.java).
+Spotless runs Google Java Format (AOSP style) on `src/main/java` and `src/test/java`. It also sorts imports, removes unused imports, formats type annotations and applies the full license header.
+
+Scripts, configuration, documentation and sample sources get short SPDX headers. Spotless skips Java formatting in `src/test/fixtures` because [Checkout](src/test/java/org/pqca/Checkout.java) checks the sample project’s line numbers.
 
 Keep the README focused on getting started. Add related commands to the same [guide](README.md#documentation). Refer to `--help` for options and link to [examples](examples/) and [policies](policies/) to avoid duplication.
 
@@ -147,7 +149,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | --- | --- |
 | `command` | Picocli commands, targets, and options |
 | `eval` | Saved CBOM validation, reference indexing, CEL policy compilation and findings |
-| `scan` | Scanner plugin interface and scan request |
+| `scan` | Scanner plugin interface, shared scan options and scan request |
 | `scan.code` | Git metadata, languages, and module assignment for the upstream analyzers |
 | `scan.directory` | Directory scanner |
 | `scan.image` | Image references, manifest selection, layer application, and the final filesystem |
@@ -176,18 +178,33 @@ When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quan
 ## Adding a scanner
 
 1. Implement [`ScannerPlugin`](src/main/java/org/pqca/scan/ScannerPlugin.java) in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. See the [example scanner](src/test/java/org/pqca/fixture/ExampleScanner.java).
-2. Use [`ScanRequest`](src/main/java/org/pqca/scan/ScanRequest.java) for the original target, absolute output path, ignore patterns, and CycloneDX version. Local scanners can call `targetDirectory()` to validate the directory and `ignoreIn(directory)` to include `.cbomkitignore`.
-3. Return a CycloneDX `Bom`. Use `request.specVersion()` for version-specific fields. The CLI writes a plain `Bom` in the requested version and rejects a report that declares a different version.
+2. Read the original target and absolute output path from [`ScanRequest`](src/main/java/org/pqca/scan/ScanRequest.java). Apply `request.ignore()` before analyzing files. Local scanners can call `targetDirectory()` to validate the directory and `ignoreIn(directory)` to include `.cbomkitignore`.
+3. Return a CycloneDX `Bom`. Use `request.specVersion()` for version-specific fields and `request.phase()` for the lifecycle metadata. Omit the phase when it is `null`. The CLI writes a plain `Bom` in the requested version and rejects a report that declares a different version.
 4. Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, update the [existing service file](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin) and rebuild. For an external scanner, include the service file in its JAR and put that JAR and any extra dependencies in the development distribution’s `lib/` directory. `jpackage` fixes the classpath when it builds a release bundle.
 5. Run `cbomkit scan --help` with the packaged launcher to see the new command.
 
-Override these methods to expose scanner-specific options:
+### Scanner options
 
-| Return `true` from | Option | Request accessor |
-| --- | --- | --- |
-| `acceptsPhase()` | `--phase` | `phase()` returns `null` when omitted. |
-| `acceptsLanguages()` | `--language` | `languages()` defaults to all bundled languages. |
-| `reportsCredentials()` | `--confidence` | `confidence()` defaults to `MEDIUM`. |
+Each scanner gets fresh [`ScanOptions`](src/main/java/org/pqca/scan/ScanOptions.java) builders for `--output`, `--spec-version`, `--ignore` and `--phase`. Override `configure` to set defaults or add Picocli options. Explicit arguments take precedence over scanner defaults, which take precedence over shared defaults. The first explicit `--ignore` replaces any default pattern. Repeat it to add more patterns.
+
+```java
+private final OptionSpec prefix = OptionSpec.builder("--prefix")
+        .type(String.class)
+        .defaultValue("example:")
+        .description("Prepend TEXT to the component name.")
+        .paramLabel("TEXT")
+        .build();
+
+@Override
+public void configure(ScanOptions options) {
+    options.phase().defaultValue("discovery");
+    options.addOption(prefix);
+}
+```
+
+Keep each `OptionSpec` on the scanner instance. In `scan`, read its resolved value with `String label = prefix.getValue();`. Picocli applies conversions and defaults on each invocation. Directory and image scanners share the definitions for `--confidence`, `--ccadb` and `--trust-store` through [`FileScanOptions`](src/main/java/org/pqca/scan/FileScanOptions.java).
+
+If you're updating a plugin that used the old capability flags or scanner-specific `ScanRequest` accessors, move those options into `configure` and rebuild the plugin. `--phase` is now available to every scanner.
 
 ## Tracking upstream changes
 

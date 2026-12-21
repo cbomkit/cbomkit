@@ -17,11 +17,13 @@
  */
 package org.pqca.detect.keys;
 
+import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
-
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.bcpg.BCPGInputStream;
 import org.bouncycastle.bcpg.PacketTags;
@@ -39,21 +41,18 @@ import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyConverter;
 import org.pqca.detect.keys.DecodedMaterial.OpenPgpKey;
 import org.pqca.detect.keys.DecodedMaterial.OpenPgpProtection;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
-
 /** Reads armored and binary key rings without decrypting secret packets or exporting user IDs. */
 final class OpenPgpDecoder {
     private OpenPgpDecoder() {}
 
     @Nonnull
     static List<DecodedMaterial> decode(@Nonnull byte[] bytes) throws IOException {
+        // Use the same packet reader for armored and binary input.
         var keys = new ArrayList<DecodedMaterial>();
         var fingerprints = new BcKeyFingerprintCalculator();
         try (var input = PGPUtil.getDecoderStream(new ByteArrayInputStream(bytes))) {
             var packets = BCPGInputStream.wrap(input);
+
             // Each ring consumes one primary key and its subkeys. A file can contain several rings.
             int tag;
             while ((tag = packets.skipMarkerAndPaddingPackets()) != -1) {
@@ -73,6 +72,7 @@ final class OpenPgpDecoder {
                     return List.of();
                 }
             }
+
             return keys;
         } catch (PGPException malformed) {
             throw new IOException("Unreadable OpenPGP key ring", malformed);
@@ -81,7 +81,8 @@ final class OpenPgpDecoder {
 
     // Initialize the provider only when a key packet has been parsed, not for every binary file.
     private static final class Converter {
-        @Nonnull private static final JcaPGPKeyConverter INSTANCE =
+        @Nonnull
+        private static final JcaPGPKeyConverter INSTANCE =
                 new JcaPGPKeyConverter().setProvider(new BouncyCastleProvider());
     }
 
@@ -103,11 +104,11 @@ final class OpenPgpDecoder {
         }
     }
 
-    @Nullable
-    private static OpenPgpProtection protection(@Nullable PGPSecretKey secret) {
+    @Nullable private static OpenPgpProtection protection(@Nullable PGPSecretKey secret) {
         if (secret == null || secret.getS2KUsage() == SecretKeyPacket.USAGE_NONE) {
             return null;
         }
+
         return new OpenPgpProtection(
                 secret.getS2KUsage(),
                 secret.getKeyEncryptionAlgorithm(),
@@ -115,15 +116,17 @@ final class OpenPgpDecoder {
                 specifier(secret.getS2K()));
     }
 
-    @Nullable
-    private static Specifier specifier(@Nullable S2K s2k) {
+    @Nullable private static Specifier specifier(@Nullable S2K s2k) {
         if (s2k == null) {
             return null;
         }
+
+        // Argon2 carries its own cost parameters instead of a hash iteration count.
         if (s2k.getType() == S2K.ARGON_2) {
             return Specifier.argon2(
                     s2k.getPasses(), s2k.getParallelism(), s2k.getMemorySizeExponent());
         }
+
         // Bouncy Castle expands the encoded count to octets hashed, not digest rounds.
         long octets = s2k.getType() == S2K.SALTED_AND_ITERATED ? s2k.getIterationCount() : 0;
         return new Specifier(s2k.getType(), s2k.getHashAlgorithm(), octets);

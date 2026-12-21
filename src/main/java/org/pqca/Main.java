@@ -18,21 +18,19 @@
 package org.pqca;
 
 import jakarta.annotation.Nonnull;
-
+import java.util.ServiceConfigurationError;
 import org.pqca.command.EvalCommand;
 import org.pqca.command.ScanCommand;
-
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Model.OptionSpec;
 import picocli.CommandLine.ScopeType;
 
-import java.util.ServiceConfigurationError;
-
 public final class Main {
     private Main() {}
 
     public static void main(@Nonnull String[] args) {
+        // Load the command providers before handing any arguments to picocli.
         CommandLine cli;
         try {
             cli = commandLine();
@@ -42,11 +40,13 @@ public final class Main {
             System.exit(CommandLine.ExitCode.SOFTWARE);
             return;
         }
+
         System.exit(cli.execute(args));
     }
 
     @Nonnull
     static CommandLine commandLine() {
+        // Share the help option with every subcommand.
         var spec = CommandSpec.create().name("cbomkit");
         spec.usageMessage()
                 .description("Create or evaluate a CycloneDX JSON cryptography bill of materials.");
@@ -57,13 +57,13 @@ public final class Main {
                         .description("Show help for this command.")
                         .build());
 
+        // Report command failures through the failing command's error writer.
         return new CommandLine(spec)
                 .addSubcommand(ScanCommand.create())
                 .addSubcommand(EvalCommand.create())
-                .setExecutionExceptionHandler(
-                        (error, command, parsed) -> {
-                            command.getErr().println(CliLogger.errorMessage(error));
-                            return CommandLine.ExitCode.SOFTWARE;
-                        });
+                .setExecutionExceptionHandler((error, command, parsed) -> {
+                    command.getErr().println(CliLogger.errorMessage(error));
+                    return CommandLine.ExitCode.SOFTWARE;
+                });
     }
 }

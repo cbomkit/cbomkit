@@ -17,23 +17,20 @@
  */
 package org.pqca;
 
-import land.oras.Config;
-import land.oras.Layer;
-import land.oras.LayoutRef;
-import land.oras.Manifest;
-import land.oras.OCILayout;
-
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
-
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPOutputStream;
+import land.oras.Config;
+import land.oras.Layer;
+import land.oras.LayoutRef;
+import land.oras.Manifest;
+import land.oras.OCILayout;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 
 /** Write a local OCI layout with a plain base layer and gzip-compressed upper layers. */
 final class OciImages {
@@ -41,14 +38,18 @@ final class OciImages {
 
     @SafeVarargs
     static OCILayout write(Path path, Map<String, byte[]>... filesByLayer) throws Exception {
+        // Build the layout in layer order, from the base to the final overlay.
         OCILayout layout = OCILayout.Builder.builder().defaults(path).build();
         LayoutRef ref = LayoutRef.of(layout).withTag("v1");
         var layers = new ArrayList<Layer>();
         var diffIds = new ArrayList<String>();
         for (var files : filesByLayer) {
+            // Record the digest of the uncompressed tar for the image configuration.
             byte[] bytes = tar(files);
             diffIds.add(hash(bytes));
             String mediaType = "application/vnd.oci.image.layer.v1.tar";
+
+            // Compress upper layers so a single image exercises both encodings.
             if (!layers.isEmpty()) {
                 var compressed = new ByteArrayOutputStream();
                 try (var gzip = new GZIPOutputStream(compressed)) {
@@ -57,22 +58,37 @@ final class OciImages {
                 bytes = compressed.toByteArray();
                 mediaType += "+gzip";
             }
-            layers.add(layout.pushBlob(ref.withDigest(hash(bytes)), bytes).withMediaType(mediaType));
+
+            layers.add(
+                    layout.pushBlob(ref.withDigest(hash(bytes)), bytes).withMediaType(mediaType));
         }
-        byte[] config = ScanReports.JSON.writeValueAsBytes(Map.of(
-                "architecture", "amd64", "os", "linux",
-                "rootfs", Map.of("type", "layers", "diff_ids", diffIds)));
-        Config descriptor = Config.fromBlob("application/vnd.oci.image.config.v1+json",
-                layout.pushBlob(ref.withDigest(hash(config)), config));
+
+        // Publish the configuration and the ordered layer descriptors together.
+        byte[] config =
+                ScanReports.JSON.writeValueAsBytes(
+                        Map.of(
+                                "architecture",
+                                "amd64",
+                                "os",
+                                "linux",
+                                "rootfs",
+                                Map.of("type", "layers", "diff_ids", diffIds)));
+
+        Config descriptor =
+                Config.fromBlob(
+                        "application/vnd.oci.image.config.v1+json",
+                        layout.pushBlob(ref.withDigest(hash(config)), config));
         layout.pushManifest(ref, Manifest.empty().withConfig(descriptor).withLayers(layers));
         return layout;
     }
 
     private static String hash(byte[] bytes) throws Exception {
-        return "sha256:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        return "sha256:"
+                + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
     private static byte[] tar(Map<String, byte[]> files) throws Exception {
+        // Preserve each archive path and payload exactly as supplied by the test.
         var bytes = new ByteArrayOutputStream();
         try (var tar = new TarArchiveOutputStream(bytes)) {
             for (var file : files.entrySet()) {
@@ -83,6 +99,7 @@ final class OciImages {
                 tar.closeArchiveEntry();
             }
         }
+
         return bytes.toByteArray();
     }
 }

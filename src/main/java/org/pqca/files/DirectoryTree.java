@@ -18,7 +18,6 @@
 package org.pqca.files;
 
 import jakarta.annotation.Nonnull;
-
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;

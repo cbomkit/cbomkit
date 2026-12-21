@@ -19,10 +19,9 @@ package org.pqca.files;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.junit.jupiter.api.Test;
-
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Test;
 
 class GlobTest {
     @Test
@@ -52,6 +51,7 @@ class GlobTest {
         assertTrue(Glob.matches("[^a]", "b"));
         assertTrue(Glob.matches("[a-]", "-"));
         assertTrue(Glob.matches("[\\]]", "]"));
+
         // Unlike ?, a class can match a separator.
         assertTrue(Glob.matches("x[!b]y", "x/y"));
     }

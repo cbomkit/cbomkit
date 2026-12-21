@@ -23,14 +23,6 @@ import static org.pqca.CommandResult.scan;
 import static org.pqca.ScanReports.JSON;
 import static org.pqca.ScanReports.locations;
 
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.pqca.command.ScanCommand;
-import org.pqca.fixture.Pkcs7Bundles;
-
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.io.Writer;
@@ -40,6 +32,13 @@ import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.pqca.command.ScanCommand;
+import org.pqca.fixture.Pkcs7Bundles;
 
 class ScanCommandTest {
     private static final Path FILES = Path.of("src/test/resources/fixtures");
@@ -47,18 +46,34 @@ class ScanCommandTest {
 
     @Test
     void helpListsOnlyTheOptionsEachScannerAccepts() {
+        // Help is available on both parent commands without choosing a scanner.
         var root = run(0, "--help");
         assertTrue(root.out().startsWith("Usage: cbomkit"));
         assertTrue(root.err().isEmpty(), root::err);
         assertTrue(run(0, "scan", "-h").out().startsWith("Usage: cbomkit scan"));
+
+        // Each command shows its own defaults for the shared options.
         for (String scanner : List.of("code", "dir", "image")) {
             String help = run(0, "scan", scanner, "--help").out();
             assertTrue(help.startsWith("Usage: cbomkit scan " + scanner), help);
             assertTrue(help.contains("--spec-version") && help.contains("default: 1.7"), help);
-            assertEquals(scanner.equals("dir"), help.contains("--phase"));
+            assertTrue(help.contains("--ignore") && help.contains("--phase"), help);
+            String phaseHelp =
+                    switch (scanner) {
+                        case "code" -> "default: build";
+                        case "image" -> "default: post-build";
+                        default -> "Omitted by default.";
+                    };
+            assertTrue(help.contains(phaseHelp), help);
+
+            // Only plugins that register an extra option should advertise it.
             assertEquals(scanner.equals("code"), help.contains("--language"));
             if (scanner.equals("code")) {
-                assertTrue(help.contains("Select a language: " + String.join(", ", Checkout.bundledLanguages())), help);
+                assertTrue(
+                        help.contains(
+                                "Select a language: "
+                                        + String.join(", ", Checkout.bundledLanguages())),
+                        help);
             }
             for (String option : List.of("--confidence", "--ccadb", "--trust-store")) {
                 assertEquals(!scanner.equals("code"), help.contains(option), help);
@@ -68,13 +83,16 @@ class ScanCommandTest {
 
     @Test
     void parentHelpPreservesTheScannerErrorWriter() {
+        // Install a writer directly on the directory subcommand.
         var cli = Main.commandLine().setOut(new PrintWriter(Writer.nullWriter()));
         var dir = cli.getSubcommands().get("scan").getSubcommands().get("dir");
         var err = new StringWriter();
         dir.setErr(new PrintWriter(err));
 
+        // Displaying parent help must leave that writer available for the next scan.
         assertEquals(0, cli.execute("--help"));
         assertEquals(0, cli.execute("scan", "--help"));
+
         Path output = temp.resolve("report.json");
         assertEquals(0, cli.execute("scan", "dir", temp.toString(), "-o", output.toString()));
         assertEquals(List.of("[INFO] Wrote CBOM to " + output), err.toString().lines().toList());
@@ -82,31 +100,39 @@ class ScanCommandTest {
 
     @Test
     void progressWarningsAndCompletionUseTheCommandErrorWriter() throws Exception {
+        // Use an encrypted store to trigger a warning in both scanners.
         Path root = Files.createDirectory(temp.resolve("files"));
         Path file = root.resolve("store.p12");
         var store = KeyStore.getInstance("PKCS12");
         store.load(null, null);
-        var certificate = new JcaX509CertificateConverter().getCertificate(Pkcs7Bundles.certificate("root"));
+        var certificate =
+                new JcaX509CertificateConverter().getCertificate(Pkcs7Bundles.certificate("root"));
         store.setCertificateEntry("root", certificate);
         try (var stream = Files.newOutputStream(file)) {
             store.store(stream, new char[0]);
         }
+
         Path image = temp.resolve("layout");
         OciImages.write(image, Map.of("store.p12", Files.readAllBytes(file)));
 
+        // Check the warning and completion messages from the root command.
         Path output = temp.resolve("report.json");
-        String warning = "[WARN] store.p12: skipped encrypted PKCS#12 contents. "
-                + "Some certificates may be missing.";
+        String warning =
+                "[WARN] store.p12: skipped encrypted PKCS#12 contents. "
+                        + "Some certificates may be missing.";
         String completion = "[INFO] Wrote CBOM to " + output;
+
         var directory = run(0, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(directory.out().isEmpty());
         assertEquals(List.of(warning, completion), directory.err().lines().toList());
 
+        // Exercise the same writer binding without the root command.
         var err = new StringWriter();
         var standalone = ScanCommand.create().setErr(new PrintWriter(err));
         assertEquals(0, standalone.execute("dir", root.toString(), "-o", output.toString()));
         assertEquals(List.of(warning, completion), err.toString().lines().toList());
 
+        // The image scanner also sends layer progress to the error writer.
         var result = run(0, "scan", "image", image.toString(), "-o", output.toString());
         assertTrue(result.out().isEmpty());
         assertEquals(
@@ -127,10 +153,23 @@ class ScanCommandTest {
 
     @Test
     void repeatedLanguagesDoNotDuplicateOccurrencesInVersion16() throws Exception {
+        // Repeat a bundled language in a CycloneDX 1.6 scan.
         var selected = Checkout.bundledLanguages().stream().limit(2).toList();
-        var report = scan("code", Checkout.ROOT, temp.resolve("code.json"), "--spec-version", "1.6",
-                "--language", selected.getFirst(), "--language", selected.getLast(),
-                "--language", selected.getFirst());
+        var report =
+                scan(
+                        "code",
+                        Checkout.ROOT,
+                        temp.resolve("code.json"),
+                        "--spec-version",
+                        "1.6",
+                        "--language",
+                        selected.getFirst(),
+                        "--language",
+                        selected.getLast(),
+                        "--language",
+                        selected.getFirst());
+
+        // Each selected language should contribute its evidence only once.
         Checkout.assertFindings(report, selected);
         assertEquals("1.6", report.get("specVersion").asText());
         assertTrue(report.findValues("algorithmFamily").isEmpty());
@@ -138,80 +177,196 @@ class ScanCommandTest {
 
     @Test
     void invalidLanguageSelectionsPreserveThePreviousReport() throws Exception {
+        // Include unavailable analyzers as well as invalid language names.
         Path output = Files.writeString(temp.resolve("report.json"), "previous");
         var bundled = Checkout.bundledLanguages();
-        var invalidNames = new ArrayList<>(List.of("java", "python", "csharp", "go", "cpp", "ruby", ""));
+        var invalidNames =
+                new ArrayList<>(List.of("java", "python", "csharp", "go", "cpp", "ruby", ""));
         invalidNames.removeAll(bundled);
+
+        // Run each invalid selection against an existing report.
         for (String invalid : invalidNames) {
-            var result = run(2, "scan", "code", Checkout.ROOT.toString(), "--language", bundled.getFirst(),
-                    "--language", invalid, "-o", output.toString());
-            assertTrue(result.err().contains("Bundled languages: " + String.join(", ", bundled)), result::err);
+            var result =
+                    run(
+                            2,
+                            "scan",
+                            "code",
+                            Checkout.ROOT.toString(),
+                            "--language",
+                            bundled.getFirst(),
+                            "--language",
+                            invalid,
+                            "-o",
+                            output.toString());
+
+            assertTrue(
+                    result.err().contains("Bundled languages: " + String.join(", ", bundled)),
+                    result::err);
             assertEquals("previous", Files.readString(output));
         }
     }
 
     @Test
     void unsupportedOptionsAndInvalidValuesAreUsageErrors() throws Exception {
+        // Plugin-specific options cannot be used with other scanners.
         Path output = Files.writeString(temp.resolve("report.json"), "previous");
         assertUsageError(output, "dir", "--language", "java", "--language");
         assertUsageError(output, "image", "--language", "java", "--language");
-        assertUsageError(output, "code", "--phase", "build", "--phase");
-        assertUsageError(output, "image", "--phase", "build", "--phase");
-        assertUsageError(output, "dir", "--phase", "unknown", "Unknown CycloneDX lifecycle phase 'unknown'");
+        assertUsageError(output, "code", "--confidence", "high", "--confidence");
+
+        // All scanners share lifecycle validation, including those with a default phase.
+        for (String scanner : List.of("code", "dir", "image")) {
+            assertUsageError(
+                    output,
+                    scanner,
+                    "--phase",
+                    "unknown",
+                    "Unknown CycloneDX lifecycle phase 'unknown'");
+        }
+
+        // Invalid arguments must leave the previous report intact.
         assertUsageError(output, "dir", "--spec-version", "1.5", "1.6 or 1.7");
         assertUsageError(output, "dir", "--confidence", "certain", "low, medium or high");
         assertUsageError(output, "dir", "--trust-store", "../roots", "--trust-store");
-        assertUsageError(output, "dir", "--ignore", "[a", "Invalid ignore pattern '[a' in --ignore");
+        assertUsageError(
+                output, "dir", "--ignore", "[a", "Invalid ignore pattern '[a' in --ignore");
+
         run(2, "scan", "dir", temp.toString());
         run(2, "scan", "dir", "-o", output.toString());
         run(2, "scan", "bad-command");
         assertEquals("previous", Files.readString(output));
     }
 
-    private void assertUsageError(Path output, String scanner, String option, String value, String message) {
-        var result = run(2, "scan", scanner, temp.toString(), option, value, "-o", output.toString());
+    private void assertUsageError(
+            Path output, String scanner, String option, String value, String message) {
+        var result =
+                run(2, "scan", scanner, temp.toString(), option, value, "-o", output.toString());
         assertTrue(result.out().isEmpty());
         assertTrue(result.err().contains(message), result::err);
     }
 
     @Test
+    void explicitPhaseOverridesOnlyTheCurrentScan() throws Exception {
+        // Reuse a single command tree to catch state leaking between parses.
+        var cli = Main.commandLine().setErr(new PrintWriter(Writer.nullWriter()));
+        Path root = Files.createDirectory(temp.resolve("root"));
+        Path image = temp.resolve("image");
+        OciImages.write(image, Map.of("file.txt", new byte[0]));
+        Path output = temp.resolve("report.json");
+
+        for (String scanner : List.of("code", "image", "dir")) {
+            // Override a plugin default and a root default in the same scan.
+            String target = (scanner.equals("image") ? image : root).toString();
+            assertEquals(
+                    0,
+                    cli.execute(
+                            "scan",
+                            scanner,
+                            target,
+                            "-o",
+                            output.toString(),
+                            "--phase",
+                            "discovery",
+                            "--spec-version",
+                            "1.6"));
+
+            var explicit = JSON.readTree(output.toFile());
+            assertEquals("discovery", explicit.at("/metadata/lifecycles/0/phase").asText());
+            assertEquals("1.6", explicit.path("specVersion").asText());
+
+            // Without explicit values, both defaults should be restored.
+            assertEquals(0, cli.execute("scan", scanner, target, "-o", output.toString()));
+            var defaults = JSON.readTree(output.toFile());
+            assertEquals("1.7", defaults.path("specVersion").asText());
+            if (scanner.equals("dir")) {
+                assertFalse(defaults.path("metadata").has("lifecycles"));
+            } else {
+                assertEquals(
+                        scanner.equals("code") ? "build" : "post-build",
+                        defaults.at("/metadata/lifecycles/0/phase").asText());
+            }
+        }
+    }
+
+    @Test
     void directoryPhaseAndFieldsFollowTheRequestedSchema() throws Exception {
+        // Check a lifecycle override using the default schema.
         var built = scan("dir", FILES, temp.resolve("built.json"), "--phase", "post-build");
         assertEquals("post-build", built.at("/metadata/lifecycles/0/phase").asText());
+
+        // Request the older schema with a different lifecycle phase.
         Path output = temp.resolve("deployed.json");
-        run(0, "scan", "dir", "--phase", "operations", "--spec-version", "1.6",
-                "--output", output.toString(), FILES.toString());
+        run(
+                0,
+                "scan",
+                "dir",
+                "--phase",
+                "operations",
+                "--spec-version",
+                "1.6",
+                "--output",
+                output.toString(),
+                FILES.toString());
+
+        // Check the requested phase and the absence of newer schema fields.
         var deployed = JSON.readTree(output.toFile());
         assertEquals("1.6", deployed.path("specVersion").asText());
         assertEquals("operations", deployed.at("/metadata/lifecycles/0/phase").asText());
         assertEquals(locations(built), locations(deployed));
         assertTrue(deployed.findValuesAsText("curve").contains("secp256r1"));
         assertFalse(deployed.findValues("algorithmRef").isEmpty());
-        for (String field : List.of("algorithmFamily", "ellipticCurve", "relatedCryptographicAssets")) {
+
+        for (String field :
+                List.of("algorithmFamily", "ellipticCurve", "relatedCryptographicAssets")) {
             assertTrue(deployed.findValues(field).isEmpty(), field);
         }
     }
 
     @Test
     void confidenceDefaultsToMediumAndFiltersBeforeOverlappingMatches() throws Exception {
+        // Use a value that can match both a generic password and an API key rule.
         Path root = Files.createDirectory(temp.resolve("app"));
         String value = "q7Xk2Lm9Rt" + "4Vb8Nz3Wc6";
         Files.writeString(root.resolve("app.conf"), "my_token.auth_password = \"" + value + "\"\n");
         Path output = temp.resolve("report.json");
+
+        // The default threshold excludes the low-confidence password match.
         var defaults = scan("dir", root, output);
         assertFalse(defaults.toString().contains(value));
-        assertEquals(List.of("credential@generic-api-key"), defaults.path("components").findValuesAsText("name"));
+        assertEquals(
+                List.of("credential@generic-api-key"),
+                defaults.path("components").findValuesAsText("name"));
+
+        // Lowering the threshold lets the more specific rule take precedence.
         var low = scan("dir", root, output, "--confidence", "low");
-        assertEquals(List.of("credential@generic-password"), low.path("components").findValuesAsText("name"));
+        assertEquals(
+                List.of("credential@generic-password"),
+                low.path("components").findValuesAsText("name"));
+
         assertTrue(scan("dir", root, output, "--confidence", "high").path("components").isEmpty());
     }
 
     @Test
     void ignoredSourcesNeverReachTheAnalyzers() throws Exception {
+        // Combine a checkout exclusion with command-line patterns.
         var checkout = Checkout.copy(temp.resolve("checkout"));
         Files.writeString(checkout.resolve(".cbomkitignore"), "python/\ngo/\n");
-        var code = scan("code", checkout, temp.resolve("code.json"),
-                "--ignore", "second/", "--ignore", "dotnet/", "--ignore", "cpp/include/", "--ignore", "*.cpp");
+
+        var code =
+                scan(
+                        "code",
+                        checkout,
+                        temp.resolve("code.json"),
+                        "--ignore",
+                        "second/",
+                        "--ignore",
+                        "dotnet/",
+                        "--ignore",
+                        "cpp/include/",
+                        "--ignore",
+                        "*.cpp");
+
+        // Derive the remaining source locations from the bundled analyzers.
         var expected = new ArrayList<String>();
         if (Checkout.bundledLanguages().contains("cpp")) {
             expected.add("cpp/hash.c");
@@ -219,33 +374,44 @@ class ScanCommandTest {
         if (Checkout.bundledLanguages().contains("java")) {
             expected.add("first/src/Hash.java");
         }
+
         assertEquals(expected, locations(code));
     }
 
     @Test
     void directoryScanCombinesIgnoreOptionsAndSkipsTheIgnoreFileItself() throws Exception {
+        // Put detectable material in both the ignore file and the files it excludes.
         Path root = Files.createDirectory(temp.resolve("files"));
         String pem = Files.readString(FILES.resolve("ec-certificate.pem"));
         Files.writeString(root.resolve(".cbomkitignore"), "ignored.pem\n" + pem);
         for (String file : List.of("ignored.pem", "local.key", "kept.pem")) {
             Files.writeString(root.resolve(file), pem);
         }
-        assertEquals(List.of("kept.pem"), locations(scan("dir", root, temp.resolve("dir.json"), "--ignore", "*.key")));
+
+        // Check the combined exclusions against the surviving paths.
+        assertEquals(
+                List.of("kept.pem"),
+                locations(scan("dir", root, temp.resolve("dir.json"), "--ignore", "*.key")));
     }
 
     @Test
     void emptyScansExcludeTheOutputAndFailuresPreserveIt() throws Exception {
+        // Use an output inside the target and give it content the detector would recognize.
         Path root = Files.createDirectory(temp.resolve("empty"));
         Path output = root.resolve("report.json");
         assertTrue(scan("code", root, output).path("components").isEmpty());
+
         Files.writeString(output, Files.readString(FILES.resolve("ec-certificate.pem")));
         assertTrue(scan("dir", root, output).path("components").isEmpty());
 
+        // Both a usage error and a missing target must leave the previous report intact.
         String before = Files.readString(output);
         Files.writeString(root.resolve(".cbomkitignore"), "ok/\nsrc/{a,b\n");
         var result = run(2, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(result.err().contains("in .cbomkitignore"), result::err);
-        var failure = run(1, "scan", "dir", temp.resolve("missing").toString(), "-o", output.toString());
+
+        var failure =
+                run(1, "scan", "dir", temp.resolve("missing").toString(), "-o", output.toString());
         assertTrue(failure.out().isEmpty());
         assertTrue(failure.err().startsWith("[ERROR] "), failure::err);
         assertFalse(failure.err().contains("Wrote CBOM"), failure::err);

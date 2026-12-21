@@ -18,13 +18,27 @@
 package org.pqca.fixture;
 
 import jakarta.annotation.Nonnull;
-
-import org.pqca.scan.ScanRequest;
-import org.pqca.scan.ScannerPlugin;
+import java.util.List;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
+import org.cyclonedx.model.LifecycleChoice;
+import org.cyclonedx.model.Lifecycles;
+import org.cyclonedx.model.Metadata;
+import org.pqca.scan.ScanOptions;
+import org.pqca.scan.ScanRequest;
+import org.pqca.scan.ScannerPlugin;
+import picocli.CommandLine.Model.OptionSpec;
 
 public final class ExampleScanner implements ScannerPlugin {
+    @Nonnull
+    private final OptionSpec prefix =
+            OptionSpec.builder("--prefix")
+                    .type(String.class)
+                    .defaultValue("example:")
+                    .paramLabel("TEXT")
+                    .description("Prepend TEXT to the component name.")
+                    .build();
+
     @Override
     @Nonnull
     public String commandName() {
@@ -44,15 +58,41 @@ public final class ExampleScanner implements ScannerPlugin {
     }
 
     @Override
+    public void configure(@Nonnull ScanOptions options) {
+        // These defaults apply only to the example command.
+        options.output().defaultValue("reports/example.json");
+        options.specVersion().defaultValue("1.6");
+        options.phase().defaultValue("discovery");
+        options.ignore().defaultValue("*.bak");
+
+        // The plugin owns the extra option and reads it when scanning.
+        options.addOption(prefix);
+    }
+
+    @Override
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) {
-        // Echo the target as a component so the test can identify which provider ran.
-        Component component = new Component();
-        component.setType(Component.Type.FILE);
-        component.setName(request.target());
-
+        // Report the phase resolved by the CLI.
         Bom bom = new Bom();
-        bom.addComponent(component);
+        if (request.phase() != null) {
+            var choice = new LifecycleChoice();
+            choice.setPhase(request.phase());
+            var lifecycles = new Lifecycles();
+            lifecycles.setLifecycleChoice(List.of(choice));
+            var metadata = new Metadata();
+            metadata.setLifecycles(lifecycles);
+            bom.setMetadata(metadata);
+        }
+
+        // Echo the target with the plugin's prefix unless it was excluded.
+        if (!request.ignore().ignoresFile(request.target())) {
+            String label = prefix.getValue();
+            Component component = new Component();
+            component.setType(Component.Type.FILE);
+            component.setName(label + request.target());
+            bom.addComponent(component);
+        }
+
         return bom;
     }
 }

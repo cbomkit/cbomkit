@@ -19,16 +19,6 @@ package org.pqca.scan.code;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import org.cyclonedx.model.Bom;
-import org.eclipse.jgit.lib.Constants;
-import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.Ref;
-import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
-import org.eclipse.jgit.transport.URIish;
-import org.pqca.scanning.CBOM;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -38,6 +28,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.cyclonedx.model.Bom;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.Ref;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
+import org.eclipse.jgit.transport.URIish;
+import org.pqca.scanning.CBOM;
 
 /** Source identity for the entire checkout, read without fetching any refs or objects. */
 record GitMetadata(@Nullable URI url, @Nullable String revision, @Nullable String commit) {
@@ -63,6 +61,7 @@ record GitMetadata(@Nullable URI url, @Nullable String revision, @Nullable Strin
             }
         }
 
+        // Read the checkout's own HEAD and origin before considering workflow metadata.
         try (Repository repo = builder.build()) {
             Ref head = repo.exactRef(Constants.HEAD);
             if (repo.isBare() || head == null) {
@@ -79,12 +78,15 @@ record GitMetadata(@Nullable URI url, @Nullable String revision, @Nullable Strin
                     commit != null
                             && commit.equalsIgnoreCase(action.commit)
                             && (origin == null || sameRepository(url, action.url));
+
+            // Prefer a local branch name when HEAD is symbolic.
             String revision = matches ? action.revision : null;
             if (head.isSymbolic()) {
                 revision = Repository.shortenRefName(head.getTarget().getName());
             } else if (revision == null && id != null) {
                 revision = exactTag(repo, id);
             }
+
             return new GitMetadata(matches ? action.url : url, revision, commit);
         } catch (IOException | IllegalArgumentException ignored) {
             // An unreadable checkout must not prevent analysis. Git errors can contain credentials.
@@ -94,12 +96,15 @@ record GitMetadata(@Nullable URI url, @Nullable String revision, @Nullable Strin
 
     @Nonnull
     private static GitMetadata github(@Nonnull Map<String, String> env) {
+        // Require a complete repository identity and a valid commit ID.
         String server = env.getOrDefault("GITHUB_SERVER_URL", "");
         String repository = env.getOrDefault("GITHUB_REPOSITORY", "");
         String sha = env.getOrDefault("GITHUB_SHA", "");
         if (server.isBlank() || !repository.matches("[\\w.-]+/[\\w.-]+") || !ObjectId.isId(sha)) {
             return NONE;
         }
+
+        // The workflow may have a commit without a named ref.
         URI url = repositoryUrl(server.replaceFirst("/+$", "") + "/" + repository);
         String ref = env.getOrDefault("GITHUB_REF_NAME", "");
         return url == null ? NONE : new GitMetadata(url, ref.isBlank() ? null : ref, sha);
@@ -110,11 +115,12 @@ record GitMetadata(@Nullable URI url, @Nullable String revision, @Nullable Strin
         return origin != null
                 && github != null
                 && origin.getRawAuthority().equalsIgnoreCase(github.getRawAuthority())
-                && origin.getRawPath().replaceFirst("\\.git$", "").equalsIgnoreCase(github.getRawPath());
+                && origin.getRawPath()
+                        .replaceFirst("\\.git$", "")
+                        .equalsIgnoreCase(github.getRawPath());
     }
 
-    @Nullable
-    private static String exactTag(@Nonnull Repository repo, @Nonnull ObjectId id) {
+    @Nullable private static String exactTag(@Nonnull Repository repo, @Nonnull ObjectId id) {
         try {
             // JGit resolves annotated and lightweight tags to the commits they point at.
             var refs = repo.getAllRefsByPeeledObjectId().getOrDefault(id, Set.of());
@@ -123,40 +129,50 @@ record GitMetadata(@Nullable URI url, @Nullable String revision, @Nullable Strin
                             .map(Ref::getName)
                             .filter(name -> name.startsWith(Constants.R_TAGS))
                             .toList();
+
+            // Use a tag as the revision only when the choice is unambiguous.
             return tags.size() == 1 ? Repository.shortenRefName(tags.getFirst()) : null;
         } catch (IOException ignored) {
             return null; // Unreadable refs don't invalidate HEAD.
         }
     }
 
-    @Nullable
-    private static URI repositoryUrl(@Nullable String remote) {
+    @Nullable private static URI repositoryUrl(@Nullable String remote) {
         if (remote == null) {
             return null;
         }
+
         try {
-            URIish git = new URIish(remote);
             // A remote without a scheme uses Git's scp-style SSH syntax.
+            URIish git = new URIish(remote);
             String scheme = Objects.requireNonNullElse(git.getScheme(), "ssh");
             if (!git.isRemote() || !Set.of("https", "http", "ssh", "git").contains(scheme)) {
                 return null;
             }
+
             // URIish treats the query and fragment as path text. Both can carry tokens.
             String host = git.getHost().toLowerCase(Locale.ROOT);
             String path = git.getRawPath().split("[?#]", 2)[0].replaceFirst("/+$", "");
+
             // A malformed user:token@host/path can look like an scp path to JGit.
             if (path.isEmpty() || (git.getScheme() == null && path.contains("@"))) {
                 return null;
             }
+
             // CBOMkit's viewer appends /blob/... or /src/... to these sites' web URLs.
             if (git.getPort() == -1
                     && Set.of("github.com", "gitlab.com", "bitbucket.org").contains(host)) {
                 scheme = "https";
                 path = path.replaceFirst("\\.git$", "");
             }
+
             // Copy only public fields. URIish.toString() would retain the original username.
             URIish safe =
-                    new URIish().setScheme(scheme).setHost(host).setPort(git.getPort()).setRawPath(path);
+                    new URIish()
+                            .setScheme(scheme)
+                            .setHost(host)
+                            .setPort(git.getPort())
+                            .setRawPath(path);
             URI url = new URI(safe.toString());
             return host.equals(url.getHost()) ? url : null;
         } catch (URISyntaxException | NumberFormatException ignored) {

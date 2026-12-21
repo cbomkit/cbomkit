@@ -17,19 +17,15 @@
  */
 package org.pqca.detect.credentials;
 
-import jakarta.annotation.Nonnull;
-
 import com.ibm.mapper.model.Credential;
-
+import jakarta.annotation.Nonnull;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import org.pqca.detect.Detector;
 import org.pqca.detect.Findings;
 import org.pqca.detect.credentials.Betterleaks.Finding;
 import org.pqca.files.FileContent;
-import org.pqca.scan.ScanRequest.Confidence;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
 
 /**
  * Reports Betterleaks findings as credentials. A credential is named after its rule, e.g. {@code
@@ -47,6 +43,7 @@ public final class CredentialDetector implements Detector {
 
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
+        // Match credentials only in files decoded as text.
         Optional<String> text = file.text();
         if (text.isEmpty()) {
             return;
@@ -56,6 +53,7 @@ public final class CredentialDetector implements Detector {
         // Vendor patterns can also match inside the base64 body of a private key.
         List<Finding> privateKeys =
                 matches.stream().filter(m -> m.ruleId().equals(PRIVATE_KEY)).toList();
+
         // A line another detector reported, e.g. a decoded key block, is not reported again. A
         // line can hold several credentials, so claim the lines only after every match.
         List<Integer> claimed = new ArrayList<>();
@@ -66,10 +64,12 @@ public final class CredentialDetector implements Detector {
             if (!findings.claimed(match.line())) {
                 findings.add(new Credential(match.ruleId(), file.path(), match.line()));
                 claimed.add(match.line());
+
                 // An optional part may have suppressed a generic finding on a configuration line.
                 claimed.addAll(match.partLines());
             }
         }
+
         claimed.forEach(line -> findings.claim(line, line));
     }
 

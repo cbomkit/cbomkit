@@ -55,6 +55,7 @@ resolve_version() {
 }
 
 download() {
+    # Resolve the requested channel or use the version pinned by the release.
     if [[ -n "$version" ]]; then
         [[ $# -eq 0 ]] || fail "This installer is pinned to CBOMkit $version."
     elif [[ $# -eq 0 ]]; then
@@ -68,6 +69,7 @@ download() {
     fi
     [[ "$version" =~ $tag_pattern ]] || fail "Invalid CBOMkit CLI version: $version"
 
+    # Keep the archive and its checksum together for verification.
     local url="https://github.com/cbomkit/cbomkit/releases/download/$version"
     echo "Downloading $archive for CBOMkit $version..."
     curl -fsSL --retry 3 "$url/$archive.sha256" -o "$work/$archive.sha256"
@@ -75,13 +77,16 @@ download() {
 }
 
 cleanup() {
+    # Restore the previous installation if moving the new image failed.
     if [[ -d "$work/previous" && ! -e "$dest" ]]; then
         mv "$work/previous" "$dest"
     fi
+
     rm -rf "$work"
 }
 
 add_to_profile() {
+    # Leave an existing PATH entry alone, even in a read-only profile.
     local profile=$1
     if [[ -e "$profile" || -L "$profile" ]]; then
         [[ -f "$profile" && -r "$profile" ]] || return 1
@@ -109,6 +114,7 @@ configure_path() {
         zsh|*/zsh) add_to_profile "${ZDOTDIR:-$HOME}/.zshrc" ;;
         bash|*/bash|*/bash.exe)
             add_to_profile "$HOME/.bashrc" || return 1
+
             # Bash reads only the first existing login profile. Don't mask it.
             for profile in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
                 if [[ -e "$profile" || -L "$profile" ]]; then
@@ -123,6 +129,7 @@ configure_path() {
 }
 
 main() {
+    # Match the release archive name and launcher path to the host.
     case "$(uname -m)" in
         x86_64|amd64) arch=x64 ;;
         arm64|aarch64) arch=arm64 ;;
@@ -135,6 +142,7 @@ main() {
         *) fail "Unsupported platform: $(uname -s)" ;;
     esac
 
+    # Only replace a directory created by this installer.
     archive="cbomkit-$os-$arch.tar.gz"
     dest="$HOME/.local/lib/cbomkit"
     command_path="$HOME/.local/bin/cbomkit"
@@ -142,9 +150,11 @@ main() {
         fail "Refusing to replace an existing $dest"
     fi
 
+    # Stage the new image on the same filesystem as the installation.
     mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"
     work=$(mktemp -d "$HOME/.local/lib/.cbomkit.XXXXXXXX")
     trap cleanup EXIT
+
     # Git Bash cannot generally create native symlinks without elevated privileges.
     if [[ "$os" == windows ]]; then
         cat > "$work/command" <<EOF
@@ -170,6 +180,7 @@ EOF
         download "$@"
     fi
 
+    # Verify both local and downloaded archives before unpacking them.
     read -r expected _ < "$work/$archive.sha256"
     if command -v sha256sum >/dev/null; then
         actual=$(sha256sum < "$work/$archive")
@@ -183,12 +194,15 @@ EOF
     tar -xzf "$work/$archive" -C "$work/image"
     "$work/image/$launcher" --help >/dev/null
     mv "$work/$archive.sha256" "$work/image/.cbomkit-install"
+
+    # Keep the previous image available to the cleanup trap during the swap.
     if [[ -d "$dest" ]]; then
         mv "$dest" "$work/previous"
     fi
     mv "$work/image" "$dest"
     mv -f "$work/command" "$command_path"
 
+    # Configure future shells only when the launcher is missing from PATH.
     echo "Installed cbomkit at $command_path"
     if [[ ":$PATH:" != *":$HOME/.local/bin:"* && -z "${CI:-}" ]]; then
         if configure_path; then

@@ -17,9 +17,6 @@
  */
 package org.pqca.detect.credentials;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.toml.TomlMapper;
 import com.google.re2j.Matcher;
@@ -28,11 +25,8 @@ import com.google.re2j.PatternSyntaxException;
 import com.knuddels.jtokkit.Encodings;
 import com.knuddels.jtokkit.api.Encoding;
 import com.knuddels.jtokkit.api.EncodingType;
-
-import org.pqca.detect.credentials.Expression.EvaluationException;
-import org.pqca.detect.credentials.Expression.Function;
-import org.pqca.scan.ScanRequest.Confidence;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -45,22 +39,23 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.pqca.detect.credentials.Expression.EvaluationException;
+import org.pqca.detect.credentials.Expression.Function;
 
 /**
  * Betterleaks' rule engine for one file at a time.
  *
  * <p>For each rule whose keywords occur in the file, the engine finds every match of the rule's
  * regex and takes the secret from the rule's value group. It drops the match if the global filter
- * or the rule's filter rejects it, or if its confidence is below the minimum. A more specific
- * match or its nearby optional part can then suppress an overlapping match of the same secret.
- * These steps follow Betterleaks' {@code scan/scanner.go}. Offsets count UTF-8 bytes,
- * as in Go, and the filters see strings as Go bytes (see {@link Expression}).
+ * or the rule's filter rejects it, or if its confidence is below the minimum. A more specific match
+ * or its nearby optional part can then suppress an overlapping match of the same secret. These
+ * steps follow Betterleaks' {@code scan/scanner.go}. Offsets count UTF-8 bytes, as in Go, and the
+ * filters see strings as Go bytes (see {@link Expression}).
  *
  * <p>Rules the engine cannot run are left out, never approximated. {@link #skipped()} lists them:
  * rules that need a second rule's match nearby, rules limited to some file paths, and any rule
@@ -68,17 +63,6 @@ import java.util.stream.Stream;
  * and Unicode escapes and scans the decoded text again; this engine scans the text as it is.
  */
 final class Betterleaks {
-    /** The level a rule or {@code setConfidence} names, or nothing for another value. */
-    @Nonnull
-    static Optional<Confidence> confidence(@Nullable String name) {
-        return switch (name == null ? "" : name) {
-            case "low" -> Optional.of(Confidence.LOW);
-            case "medium" -> Optional.of(Confidence.MEDIUM);
-            case "high" -> Optional.of(Confidence.HIGH);
-            default -> Optional.empty();
-        };
-    }
-
     /**
      * A finding: its rule and confidence, the line where Betterleaks locates it, which is where the
      * rule's match begins, and the secret with its byte range in the file. Keep the lines of
@@ -107,6 +91,7 @@ final class Betterleaks {
             List.of("betterleaks:allow", "gitleaks:allow");
 
     @Nonnull private static final Consumer<RuntimeException> IGNORE = e -> {};
+
     @Nonnull
     private static final Pattern BOUNDARY_PREFIX = Pattern.compile("^\\\\b\\(?[a-zA-Z0-9_]");
 
@@ -126,23 +111,28 @@ final class Betterleaks {
         @Nonnull
         private static final Pattern WINDOW = Pattern.compile("([0-9]{1,9})L(?:,([0-9]{1,9})C)?");
 
-        @Nullable
-        static Part parse(@Nonnull JsonNode component, @Nonnull Map<String, JsonNode> parts) {
+        @Nullable static Part parse(@Nonnull JsonNode component, @Nonnull Map<String, JsonNode> parts) {
+            // Resolve the component against the rules reserved for supporting matches.
             JsonNode definition = parts.get(component.path("id").asText());
             if (definition == null
                     || !definition.hasNonNull("regex")
                     || definition.hasNonNull("path")) {
                 return null;
             }
+
+            // An omitted window allows a match anywhere in the file.
             Rule rule = compile(definition, null);
             String within = component.path("within").asText("");
             if (within.isEmpty()) {
                 return new Part(rule, Integer.MAX_VALUE, 0);
             }
+
+            // Parse the required line limit and optional column limit together.
             Matcher window = WINDOW.matcher(within);
             if (!window.matches()) {
                 return null;
             }
+
             return new Part(
                     rule,
                     Integer.parseInt(window.group(1)),
@@ -157,6 +147,8 @@ final class Betterleaks {
                         && primary.startLine - candidates.get(first).startLine > lines) {
                     first++;
                 }
+
+                // Stop as soon as the remaining candidates are past this match's window.
                 for (int i = first; i < candidates.size(); i++) {
                     Accepted candidate = candidates.get(i);
                     if (candidate.startLine - primary.endLine > lines) {
@@ -213,6 +205,7 @@ final class Betterleaks {
             if (input == null) {
                 throw new IllegalStateException("Missing " + RULES);
             }
+
             return of(new TomlMapper().readTree(input));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -222,6 +215,7 @@ final class Betterleaks {
     /** Compiles a parsed rule file. A rule it cannot run is listed in {@link #skipped()}. */
     @Nonnull
     static Betterleaks of(@Nonnull JsonNode config) {
+        // Index supporting rules first so references can point forward in the configuration.
         List<Rule> rules = new ArrayList<>();
         Map<String, String> skipped = new LinkedHashMap<>();
         Map<String, JsonNode> parts = new HashMap<>();
@@ -230,6 +224,8 @@ final class Betterleaks {
                 parts.put(rule.path("id").asText(), rule);
             }
         }
+
+        // Record why each rule cannot run as a standalone content check.
         for (JsonNode rule : config.path("rules")) {
             String id = rule.path("id").asText("");
             if (rule.path("skipReport").asBoolean()) {
@@ -244,6 +240,8 @@ final class Betterleaks {
                 skipped.put(id, "applies to some file names only");
                 continue;
             }
+
+            // A reporting rule can use one optional supporting rule.
             try {
                 Part part = null;
                 JsonNode components = rule.path("components");
@@ -259,6 +257,7 @@ final class Betterleaks {
                         continue;
                     }
                 }
+
                 rules.add(compile(rule, part));
             } catch (PatternSyntaxException e) {
                 skipped.put(id, "regex not supported by RE2J");
@@ -266,11 +265,14 @@ final class Betterleaks {
                 skipped.put(id, "filter uses Expr beyond the supported subset");
             }
         }
+
+        // A supporting rule used by a compiled rule is covered by the scan.
         for (Rule rule : rules) {
             if (rule.part != null) {
                 skipped.remove(rule.part.rule.id);
             }
         }
+
         // The most specific rules run first. List.sort is stable, so equals keep file order.
         rules.sort(Comparator.comparingInt(Rule::specificity).reversed());
         return new Betterleaks(
@@ -287,13 +289,16 @@ final class Betterleaks {
 
     @Nonnull
     private static Rule compile(@Nonnull JsonNode rule, @Nullable Part part) {
+        // Fold keywords the same way as the input used for the initial search.
         List<String> keywords = new ArrayList<>();
         rule.path("keywords").forEach(k -> keywords.add(asciiLower(k.asText(""))));
         String regex = rule.path("regex").asText("");
+
         // RE2J can jump to a literal prefix, but not past a leading \b. Dropping just that
         // assertion gives a fast negative check. Only the original regex can accept a match.
         Pattern candidate =
                 BOUNDARY_PREFIX.matcher(regex).find() ? Pattern.compile(regex.substring(2)) : null;
+
         return new Rule(
                 rule.path("id").asText(""),
                 Pattern.compile(regex),
@@ -302,13 +307,12 @@ final class Betterleaks {
                 rule.path("valueGroup").asInt(0),
                 rule.path("specificity").asInt(0),
                 // A rule without a level is kept at every threshold, as in Betterleaks.
-                confidence(rule.path("confidence").asText("")).orElse(Confidence.HIGH),
+                Confidence.parse(rule.path("confidence").asText("")).orElse(Confidence.HIGH),
                 filter(rule),
                 part);
     }
 
-    @Nullable
-    private static Expression filter(@Nonnull JsonNode config) {
+    @Nullable private static Expression filter(@Nonnull JsonNode config) {
         return config.hasNonNull("filter")
                 ? Expression.parse(
                         config.get("filter").asText(),
@@ -374,11 +378,14 @@ final class Betterleaks {
             @Nonnull String text,
             @Nonnull Confidence minimum,
             @Nonnull Consumer<RuntimeException> errors) {
+        // Run the path filter before building the file's line index.
         var attributes = new Attributes();
         attributes.put("path", Expression.bytes(path));
         if (prefilter != null && rejects(prefilter, Map.of("attributes", attributes), errors)) {
             return List.of();
         }
+
+        // Share the input and case-folded keyword search across all rules.
         var input = new Input(text, attributes, errors);
         String folded = asciiLower(text);
         List<Accepted> accepted = new ArrayList<>();
@@ -386,6 +393,7 @@ final class Betterleaks {
             if (!rule.keywords.isEmpty() && rule.keywords.stream().noneMatch(folded::contains)) {
                 continue;
             }
+
             List<Accepted> matches = matches(rule, input, minimum, accepted);
             if (!matches.isEmpty() && rule.part != null) {
                 // Components run with their own filters, independently of the reporting threshold.
@@ -394,9 +402,12 @@ final class Betterleaks {
             }
             accepted.addAll(matches);
         }
+
+        // Resolve overlaps after every rule has had a chance to contribute matches.
         List<Finding> findings = new ArrayList<>();
         for (Accepted match : accepted) {
-            // A later, more specific match can suppress one accepted earlier, as filterIndexed does.
+            // A later, more specific match can suppress one accepted earlier, as filterIndexed
+            // does.
             if (suppressed(match, accepted)) {
                 continue;
             }
@@ -412,6 +423,7 @@ final class Betterleaks {
                                     .map(part -> input.lines.lineAt(part.valueStart))
                                     .toList()));
         }
+
         return findings;
     }
 
@@ -429,12 +441,16 @@ final class Betterleaks {
                 @Nonnull String text,
                 @Nonnull Attributes attributes,
                 @Nonnull Consumer<RuntimeException> errors) {
+            // Keep one character per UTF-8 byte so regex offsets also index the fragment.
             raw = text.getBytes(StandardCharsets.UTF_8);
             fragment = new String(raw, StandardCharsets.ISO_8859_1);
             lines = new Lines(raw);
             this.attributes = attributes;
             this.errors = errors;
+
+            // A filter can override confidence for this input only.
             functions.put("setConfidence", this::setConfidence);
+
             // Avoid recounting every rune in the file for each len(fragment_raw).
             int runes = text.codePointCount(0, text.length());
             functions.put(
@@ -448,8 +464,12 @@ final class Betterleaks {
         @Nonnull
         private String setConfidence(@Nonnull List<Object> args) {
             String name = Expression.string(args.getFirst());
-            override = confidence(name).orElseThrow(
-                    () -> new EvaluationException("setConfidence: invalid confidence " + name));
+            override =
+                    Confidence.parse(name)
+                            .orElseThrow(() ->
+                                    new EvaluationException(
+                                            "setConfidence: invalid confidence " + name));
+
             return name;
         }
     }
@@ -460,9 +480,12 @@ final class Betterleaks {
             @Nonnull Input input,
             @Nonnull Confidence minimum,
             @Nonnull List<Accepted> prior) {
+        // Skip the full regex when its required prefix is absent.
         if (rule.candidate != null && !rule.candidate.matcher(input.raw).find()) {
             return List.of();
         }
+
+        // Use the original expression for all captures and match positions.
         List<Accepted> matches = new ArrayList<>();
         Matcher m = rule.regex.matcher(input.raw);
         int previousEnd = -1;
@@ -472,6 +495,8 @@ final class Betterleaks {
                 continue;
             }
             previousEnd = m.end();
+
+            // Apply the confidence threshold after the filters can change the level.
             Accepted match = accept(rule, m, input);
             if (match != null
                     && match.confidence.compareTo(minimum) >= 0
@@ -479,6 +504,7 @@ final class Betterleaks {
                 matches.add(match);
             }
         }
+
         return matches;
     }
 
@@ -501,12 +527,13 @@ final class Betterleaks {
     }
 
     /** The match as Betterleaks reports it, or {@code null} when it is dropped. */
-    @Nullable
-    private Accepted accept(@Nonnull Rule rule, @Nonnull Matcher m, @Nonnull Input input) {
+    @Nullable private Accepted accept(@Nonnull Rule rule, @Nonnull Matcher m, @Nonnull Input input) {
+        // Keep the original byte offsets for the filter's view of the match.
         String fragment = input.fragment;
         Lines lines = input.lines;
         int matchStart = m.start();
         int matchEnd = m.end();
+
         // The secret and the full match exclude leading and trailing newlines.
         int trimmedStart = matchStart;
         int trimmedEnd = matchEnd;
@@ -516,6 +543,8 @@ final class Betterleaks {
         while (trimmedEnd > trimmedStart && fragment.charAt(trimmedEnd - 1) == '\n') {
             trimmedEnd--;
         }
+
+        // Distinguish the captured secret from the surrounding text that matched the rule.
         int[] value = valueSpan(m, rule.valueGroup, trimmedStart, trimmedEnd);
         String secret = fragment.substring(value[0], value[1]);
         String full = fragment.substring(trimmedStart, trimmedEnd);
@@ -529,6 +558,7 @@ final class Betterleaks {
             return null;
         }
 
+        // Build filter bindings only when a global or rule filter needs them.
         Confidence confidence = rule.confidence;
         if (globalFilter != null || rule.filter != null) {
             Map<String, Object> finding = new HashMap<>();
@@ -537,18 +567,24 @@ final class Betterleaks {
             finding.put("line", line);
             finding.put("rule_id", rule.id);
             finding.put("captures", Map.of());
+
+            // These byte offsets refer to the untrimmed match in the original file.
             finding.put("fragment_raw", fragment);
             finding.put("match_start_idx", (long) matchStart);
             finding.put("match_end_idx", (long) matchEnd);
             finding.put("match_line_start_idx", (long) (lastLineBreak(fragment, matchStart) + 1));
             finding.put("match_line_end_idx", (long) nextLineBreak(fragment, matchEnd));
             Map<String, Object> values = Map.of("finding", finding, "attributes", input.attributes);
+
+            // Run the global filter first and isolate confidence changes between calls.
             for (Expression filter : new Expression[] {globalFilter, rule.filter}) {
                 if (filter == null) {
                     continue;
                 }
+
                 input.override = null;
                 boolean rejected = rejects(filter, values, input.functions, input.errors);
+
                 // A level the filter sets applies even when it then rejects the match.
                 if (input.override != null) {
                     confidence = input.override;
@@ -558,6 +594,7 @@ final class Betterleaks {
                 }
             }
         }
+
         return new Accepted(
                 rule,
                 confidence,
@@ -574,14 +611,18 @@ final class Betterleaks {
     /** Betterleaks' captureSpan: the chosen group, the first non-empty one, or the whole match. */
     @Nonnull
     private static int[] valueSpan(@Nonnull Matcher m, int group, int start, int end) {
+        // Honor an explicit capture group even when it did not participate in this match.
         if (group > 0) {
             return m.start(group) < 0 ? new int[] {0, 0} : new int[] {m.start(group), m.end(group)};
         }
+
+        // Otherwise prefer the first nonempty capture over the entire match.
         for (int g = 1; g <= m.groupCount(); g++) {
             if (m.start(g) >= 0 && m.end(g) > m.start(g)) {
                 return new int[] {m.start(g), m.end(g)};
             }
         }
+
         return new int[] {start, end};
     }
 
@@ -608,6 +649,7 @@ final class Betterleaks {
 
     /** Betterleaks' isSuppressedByOwner: a more specific, overlapping match contains the secret. */
     private static boolean suppressed(@Nonnull Accepted match, @Nonnull List<Accepted> accepted) {
+        // A rule's own matches cannot suppress each other.
         for (Accepted owner : accepted) {
             if (owner.rule.id.equals(match.rule.id)) {
                 continue;
@@ -615,12 +657,15 @@ final class Betterleaks {
             if (suppresses(owner, match)) {
                 return true;
             }
+
+            // A supporting match can also cover a less specific finding.
             for (Accepted part : owner.parts) {
                 if (suppresses(part, match)) {
                     return true;
                 }
             }
         }
+
         return false;
     }
 
@@ -644,6 +689,7 @@ final class Betterleaks {
                 return i;
             }
         }
+
         return -1;
     }
 
@@ -655,6 +701,7 @@ final class Betterleaks {
                 return i;
             }
         }
+
         return s.length();
     }
 
@@ -667,6 +714,7 @@ final class Betterleaks {
                 chars[i] += 'a' - 'A';
             }
         }
+
         return new String(chars);
     }
 
@@ -683,6 +731,8 @@ final class Betterleaks {
                     count++;
                 }
             }
+
+            // Index byte offsets so filters and findings share the same line boundaries.
             starts = new int[count];
             int line = 1;
             for (int i = 0; i + 1 < raw.length; i++) {
@@ -747,10 +797,14 @@ final class Betterleaks {
         if (bytes.isEmpty()) {
             return 0;
         }
+
+        // Count bytes in the original encoding, including repeated multibyte sequences.
         int[] counts = new int[256];
         for (int i = 0; i < bytes.length(); i++) {
             counts[bytes.charAt(i) & 0xff]++;
         }
+
+        // Weight each byte's information content by its observed frequency.
         double entropy = 0;
         for (int count : counts) {
             if (count > 0) {
@@ -758,15 +812,20 @@ final class Betterleaks {
                 entropy -= p * (Math.log(p) / Math.log(2));
             }
         }
+
         return entropy;
     }
 
     /** Bytes per cl100k_base token: high for words, low for random strings. */
     static double tokenRatio(@Nonnull String bytes) {
+        // Betterleaks strips line breaks only for short values.
         String analyzed = bytes;
-        if (analyzed.length() < 20 && (analyzed.indexOf('\n') >= 0 || analyzed.indexOf('\r') >= 0)) {
+        if (analyzed.length() < 20
+                && (analyzed.indexOf('\n') >= 0 || analyzed.indexOf('\r') >= 0)) {
             analyzed = analyzed.replace("\n", "").replace("\r", "");
         }
+
+        // Tokenize decoded text while keeping the numerator in bytes.
         int tokens = CL100K.countTokensOrdinary(Expression.text(analyzed));
         return tokens == 0 ? 0 : (double) analyzed.length() / tokens;
     }
@@ -776,16 +835,20 @@ final class Betterleaks {
         if (!(patterns instanceof List<?> list) || list.isEmpty()) {
             return false;
         }
+
+        // Reuse the combined pattern across findings with the same filter arguments.
         Pattern joined = PATTERNS.computeIfAbsent(list, Betterleaks::join);
         return anyString(values, s -> joined.matcher(Expression.text(s)).find());
     }
 
     @Nonnull
     private static Pattern join(@Nonnull List<?> patterns) {
+        // Group each alternative so an inline flag stays local to its pattern.
         List<String> parts = new ArrayList<>();
         for (Object pattern : patterns) {
             parts.add("(?:" + Expression.text(Expression.string(pattern)) + ")");
         }
+
         try {
             return Pattern.compile(String.join("|", parts));
         } catch (PatternSyntaxException e) {
@@ -798,10 +861,13 @@ final class Betterleaks {
         if (!(terms instanceof List<?> list) || list.isEmpty()) {
             return false;
         }
+
+        // Fold the search terms once for all candidate values.
         List<String> lowered = new ArrayList<>();
         for (Object term : list) {
             lowered.add(Expression.lowerCase(Expression.string(term)));
         }
+
         return anyString(
                 values,
                 s -> {
@@ -814,6 +880,7 @@ final class Betterleaks {
         if (!(prefixes instanceof List<?> list) || list.isEmpty()) {
             return false;
         }
+
         return anyString(
                 values, s -> list.stream().anyMatch(p -> s.startsWith(Expression.string(p))));
     }
@@ -832,6 +899,8 @@ final class Betterleaks {
         if (values instanceof String s) {
             return test.test(s);
         }
+
+        // Reject mixed lists before testing any of their elements.
         if (values instanceof List<?> list && list.stream().allMatch(i -> i instanceof String)) {
             return list.stream().anyMatch(i -> test.test((String) i));
         }

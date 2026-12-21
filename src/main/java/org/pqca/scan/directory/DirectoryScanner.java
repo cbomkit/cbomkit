@@ -19,21 +19,23 @@ package org.pqca.scan.directory;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.cyclonedx.model.Bom;
 import org.pqca.detect.FileAnalyzer;
 import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.DirectoryTree;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
+import org.pqca.scan.FileScanOptions;
+import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
-import org.cyclonedx.model.Bom;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 public final class DirectoryScanner implements ScannerPlugin {
+    @Nonnull private final FileScanOptions files = new FileScanOptions();
+
     @Override
     @Nonnull
     public String commandName() {
@@ -53,36 +55,29 @@ public final class DirectoryScanner implements ScannerPlugin {
     }
 
     @Override
-    public boolean acceptsPhase() {
-        return true;
-    }
-
-    @Override
-    public boolean reportsCredentials() {
-        return true;
-    }
-
-    @Override
-    public boolean reportsCertificates() {
-        return true;
+    public void configure(@Nonnull ScanOptions options) {
+        files.configure(options);
     }
 
     @Override
     @Nonnull
     public Bom scan(@Nonnull ScanRequest request) throws IOException {
+        // Combine the caller's exclusions with the files reserved by the scanner.
         Path root = request.targetDirectory();
         PathFilter filter =
                 request.ignoreIn(root)
                         .appliedTo(
                                 excludingReport(root, request.output())
                                         .withoutFile(IgnorePatterns.FILE_NAME));
+
+        // Resolve trust store paths against the same directory used for scanning.
         return FileAnalyzer.analyze(
                 new DirectoryTree(root, filter),
                 request.phase(),
                 request.specVersion(),
-                request.confidence(),
-                request.ccadb(),
-                new TrustStoreLocations(request.trustStores(), root));
+                files.confidence(),
+                files.ccadb(),
+                new TrustStoreLocations(files.trustStores(), root));
     }
 
     @Nonnull
@@ -98,7 +93,12 @@ public final class DirectoryScanner implements ScannerPlugin {
         if (!report.startsWith(root)) {
             return PathFilter.ALL;
         }
-        String path = root.relativize(report).toString().replace(report.getFileSystem().getSeparator(), "/");
+
+        // Compare the report using the tree's slash-separated relative paths.
+        String path =
+                root.relativize(report)
+                        .toString()
+                        .replace(report.getFileSystem().getSeparator(), "/");
         return PathFilter.ALL.withoutFile(path);
     }
 }

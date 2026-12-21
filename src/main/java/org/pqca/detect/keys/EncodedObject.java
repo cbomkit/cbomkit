@@ -17,9 +17,8 @@
  */
 package org.pqca.detect.keys;
 
-import jakarta.annotation.Nonnull;
-
 import com.ibm.mapper.utils.DetectionLocation;
+import jakarta.annotation.Nonnull;
 
 /**
  * An encoded key or certificate found in a file, before it is decoded.

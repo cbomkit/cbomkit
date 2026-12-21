@@ -17,9 +17,6 @@
  */
 package org.pqca.detect.mapping;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.ibm.mapper.mapper.jca.JcaAlgorithmMapper;
 import com.ibm.mapper.mapper.jca.JcaCurveMapper;
 import com.ibm.mapper.mapper.jca.JcaSignatureMapper;
@@ -28,7 +25,9 @@ import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.Signature;
 import com.ibm.mapper.utils.DetectionLocation;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.util.Optional;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1Sequence;
@@ -38,8 +37,6 @@ import org.bouncycastle.asn1.x9.X9ECParameters;
 import org.bouncycastle.asn1.x9.X9ECParametersHolder;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.operator.DefaultAlgorithmNameFinder;
-
-import java.util.Optional;
 
 /**
  * Maps ASN.1 algorithm identifiers from keys and certificates to shared mapper nodes.
@@ -88,11 +85,10 @@ public final class AlgorithmIdentifiers {
                 .parse(name, location)
                 .filter(Algorithm.class::isInstance)
                 .map(Algorithm.class::cast)
-                .or(
-                        () ->
-                                name.equals(id.getAlgorithm().getId())
-                                        ? Optional.empty()
-                                        : Optional.of(new Algorithm(name, Signature.class, location)))
+                .or(() ->
+                        name.equals(id.getAlgorithm().getId())
+                                ? Optional.empty()
+                                : Optional.of(new Algorithm(name, Signature.class, location)))
                 .map(algorithm -> withOid(algorithm, id, location));
     }
 
@@ -110,11 +106,11 @@ public final class AlgorithmIdentifiers {
         return curve.or(() -> keyAlgorithm("EC", location));
     }
 
-    @Nullable
-    private static ASN1ObjectIdentifier curveOid(@Nullable ASN1Encodable parameters) {
+    @Nullable private static ASN1ObjectIdentifier curveOid(@Nullable ASN1Encodable parameters) {
         if (parameters == null) {
             return null;
         }
+
         return switch (parameters.toASN1Primitive()) {
             case ASN1ObjectIdentifier oid -> oid;
             case ASN1Sequence sequence -> explicitCurveOid(sequence);
@@ -122,9 +118,9 @@ public final class AlgorithmIdentifiers {
         };
     }
 
-    @Nullable
-    private static ASN1ObjectIdentifier explicitCurveOid(@Nonnull ASN1Sequence sequence) {
+    @Nullable private static ASN1ObjectIdentifier explicitCurveOid(@Nonnull ASN1Sequence sequence) {
         try {
+            // Filter named curves by their equation before loading the full parameters.
             X9ECParameters explicit = X9ECParameters.getInstance(sequence);
             var names = ECNamedCurveTable.getNames();
             while (names.hasMoreElements()) {
@@ -133,6 +129,7 @@ public final class AlgorithmIdentifiers {
                 if (candidate == null || !candidate.getCurve().equals(explicit.getCurve())) {
                     continue;
                 }
+
                 // The same curve equation can have a different generator. Compare points, not
                 // their encodings, since either generator can be compressed.
                 X9ECParameters named = candidate.getParameters();
@@ -143,6 +140,7 @@ public final class AlgorithmIdentifiers {
         } catch (RuntimeException malformed) {
             // Unreadable parameters or an invalid generator still identify an EC key.
         }
+
         return null;
     }
 

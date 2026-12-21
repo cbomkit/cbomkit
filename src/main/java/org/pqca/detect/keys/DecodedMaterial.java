@@ -17,19 +17,16 @@
  */
 package org.pqca.detect.keys;
 
+import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
-
+import java.util.Comparator;
+import java.util.List;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
-
-import java.util.Comparator;
-import java.util.List;
 
 /** A key or certificate decoded from an {@link EncodedObject}, before it is mapped to nodes. */
 sealed interface DecodedMaterial {
@@ -64,6 +61,7 @@ sealed interface DecodedMaterial {
         @Nonnull
         private static final Comparator<ASN1ObjectIdentifier> OID_ORDER =
                 (a, b) -> {
+                    // Compare decimal arcs by length first to avoid integer overflow.
                     String[] x = a.getId().split("\\.");
                     String[] y = b.getId().split("\\.");
                     for (int i = 0; i < Math.min(x.length, y.length); i++) {
@@ -75,6 +73,8 @@ sealed interface DecodedMaterial {
                             return order;
                         }
                     }
+
+                    // A shared prefix sorts before its descendants.
                     return Integer.compare(x.length, y.length);
                 };
 
@@ -88,7 +88,10 @@ sealed interface DecodedMaterial {
         /** The distinct purposes of a list, in OID order. */
         @Nonnull
         static ASN1ObjectIdentifier[] sorted(@Nonnull List<ASN1ObjectIdentifier> purposes) {
-            return purposes.stream().distinct().sorted(OID_ORDER).toArray(ASN1ObjectIdentifier[]::new);
+            return purposes.stream()
+                    .distinct()
+                    .sorted(OID_ORDER)
+                    .toArray(ASN1ObjectIdentifier[]::new);
         }
     }
 
@@ -139,14 +142,18 @@ sealed interface DecodedMaterial {
     /** The encryption scheme of a PKCS#8 {@code EncryptedPrivateKeyInfo}, with its parameters. */
     record Pkcs8Scheme(@Nonnull AlgorithmIdentifier scheme) implements Protection {}
 
-    /** The OpenSSL cipher name of a legacy PEM {@code DEK-Info} header, e.g. {@code AES-256-CBC}. */
+    /**
+     * The OpenSSL cipher name of a legacy PEM {@code DEK-Info} header, e.g. {@code AES-256-CBC}.
+     */
     record PemCipher(@Nonnull String cipher) implements Protection {}
 
     /** The OpenSSH cipher and KDF names, plus the unsigned bcrypt round count when available. */
     record OpenSshCipher(@Nonnull String cipher, @Nonnull String kdf, @Nullable Long rounds)
             implements Protection {}
 
-    /** The usage octet, cipher and mode IDs, and optional string-to-key parameters of one packet. */
+    /**
+     * The usage octet, cipher and mode IDs, and optional string-to-key parameters of one packet.
+     */
     record OpenPgpProtection(int usage, int cipher, int aead, @Nullable Specifier s2k)
             implements Protection {}
 }

@@ -20,17 +20,15 @@ package org.pqca.eval;
 import static org.junit.jupiter.api.Assertions.*;
 
 import jakarta.annotation.Nonnull;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class PolicyEvaluatorTest {
     private static final Path EXAMPLE = Path.of("examples/assessment.cdx.json");
@@ -40,6 +38,7 @@ class PolicyEvaluatorTest {
 
     @Test
     void nestedComponentsAndMultipleOccurrencesDoNotCollapseByName() throws Exception {
+        // Use the same name for a container, a nested asset and a top-level asset.
         var result =
                 PolicyLoader.load(MD5)
                         .evaluate(
@@ -55,6 +54,8 @@ class PolicyEvaluatorTest {
                                            "cryptoProperties":{"assetType":"algorithm"}}
                                         ]}
                                         """));
+
+        // Check findings by reference and keep each component's occurrences together.
         assertFalse(result.passed());
         assertEquals(List.of("a", "b"), result.findings().stream().map(Finding::ref).toList());
         assertEquals(
@@ -65,6 +66,7 @@ class PolicyEvaluatorTest {
 
     @Test
     void celDistinguishesOmittedFieldsFromExplicitEmptyDependencies() throws Exception {
+        // Omit one dependency list and declare the other explicitly empty.
         var saved =
                 report(
                         """
@@ -73,6 +75,8 @@ class PolicyEvaluatorTest {
                            "components":[{"type":"library","bom-ref":"lib","name":"Library"}]}},
                          "dependencies":[{"ref":"app"},{"ref":"lib","dependsOn":[]}]}
                         """);
+
+        // Inspect both the normalized bindings and the original report fields.
         var policy =
                 policy(
                         """
@@ -88,6 +92,7 @@ class PolicyEvaluatorTest {
                                 && bom.dependencies.exists(d, d.ref == component['bom-ref'] && d.dependsOn == [])
                               output: "{'rule': 'leaf', 'severity': 'info', 'message': 'No dependencies.'}"
                         """);
+
         var findings = policy.evaluate(saved).findings();
         assertEquals(List.of("app", "lib"), findings.stream().map(Finding::ref).toList());
         assertEquals(List.of("unspecified", "leaf"), findings.stream().map(Finding::rule).toList());
@@ -95,6 +100,7 @@ class PolicyEvaluatorTest {
 
     @Test
     void aggregateCollectsAllMatchesAndMatchStopsAtTheFirst() throws Exception {
+        // Use the same conditions for both policy evaluation modes.
         String source =
                 """
                 name: review
@@ -107,6 +113,8 @@ class PolicyEvaluatorTest {
                       output: "{'rule': 'first', 'severity': 'info', 'message': 'Review ' + component.name}"
                     - output: "{'rule': 'second', 'message': 'Fallback'}"
                 """;
+
+        // An empty report has no components on which to run the fallback rule.
         var aggregate = policy(source);
         var empty =
                 aggregate.evaluate(
@@ -116,6 +124,8 @@ class PolicyEvaluatorTest {
                                 """));
         assertTrue(empty.passed());
         assertTrue(empty.findings().isEmpty());
+
+        // Aggregation should collect every matching output in order.
         var all = aggregate.evaluate(EXAMPLE);
         assertFalse(all.passed());
         assertNull(all.version());
@@ -125,6 +135,8 @@ class PolicyEvaluatorTest {
                         .filter(f -> f.ref().equals("digest"))
                         .map(Finding::rule)
                         .toList());
+
+        // Switching to match should stop at the first successful condition.
         var first = policy(source.replace("aggregate:", "match:")).evaluate(EXAMPLE);
         assertEquals(
                 List.of("Review MD5"),
@@ -136,8 +148,11 @@ class PolicyEvaluatorTest {
 
     @Test
     void revisedPolicyCanUseRelationshipsMetadataAndOccurrenceEvidence() throws Exception {
+        // Keep the report bytes for comparison after both evaluations.
         Path saved = report(Files.readString(EXAMPLE));
         byte[] before = Files.readAllBytes(saved);
+
+        // Select one component by its dependencies and another by its source line.
         String source =
                 """
                 name: review@1
@@ -151,6 +166,8 @@ class PolicyEvaluatorTest {
                     - condition: component.evidence.occurrences.exists(o, has(o.line) && o.line == 9)
                       output: "{'rule': 'review-source', 'severity': 'info', 'message': 'Review the custom implementation.'}"
                 """;
+
+        // Evaluate both policy revisions against the same saved report.
         assertFalse(policy(source).evaluate(saved).passed());
         var revised =
                 policy(source.replace("@1", "@2").replace("violation", "warning")).evaluate(saved);
@@ -173,6 +190,7 @@ class PolicyEvaluatorTest {
             })
     void invalidFindingCannotPass(String output) throws IOException {
         var policy = policy("name: broken\nrule:\n  match:\n    - output: \"" + output + "\"\n");
+
         var error = assertThrows(IOException.class, () -> policy.evaluate(EXAMPLE));
         assertTrue(error.getMessage().contains("digest"), error::getMessage);
     }
@@ -189,7 +207,7 @@ class PolicyEvaluatorTest {
                         + "{\"type\":\"library\",\"name\":\"first\",\"bom-ref\":\"same\"},"
                         + "{\"type\":\"library\",\"name\":\"second\",\"bom-ref\":\"same\"}]}",
                 "{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.7\",\"components\":["
-                    + "{\"type\":\"cryptographic-asset\",\"name\":\"MD5\",\"cryptoProperties\":{\"assetType\":\"algorithm\"}}]}"
+                        + "{\"type\":\"cryptographic-asset\",\"name\":\"MD5\",\"cryptoProperties\":{\"assetType\":\"algorithm\"}}]}"
             })
     void invalidOrAmbiguousInputCannotPass(String json) throws Exception {
         var policy = PolicyLoader.load(MD5);

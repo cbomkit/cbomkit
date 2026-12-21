@@ -17,11 +17,9 @@
  */
 package org.pqca.eval;
 
-import jakarta.annotation.Nonnull;
-
 import dev.cel.runtime.CelEvaluationException;
 import dev.cel.runtime.CelRuntime.Program;
-
+import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -40,8 +38,11 @@ public final class PolicyEvaluator {
 
     @Nonnull
     public Evaluation evaluate(@Nonnull Path report) throws IOException {
+        // Read and validate the report once for all components.
         CbomContext context = CbomContext.read(report);
         var findings = new ArrayList<Finding>();
+
+        // Evaluate each component with its own bindings and collect all matching outputs.
         for (var component : context.components()) {
             try {
                 var result = program.eval(context.bindings(component));
@@ -61,6 +62,7 @@ public final class PolicyEvaluator {
                         error);
             }
         }
+
         return Evaluation.of(name, findings);
     }
 

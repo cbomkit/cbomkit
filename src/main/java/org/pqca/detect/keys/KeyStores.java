@@ -19,18 +19,12 @@ package org.pqca.detect.keys;
 
 import static org.pqca.CliLogger.LOG;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.utils.DetectionLocation;
-
-import org.bouncycastle.cert.X509CertificateHolder;
-import org.pqca.detect.Findings;
-import org.pqca.detect.keys.Pkcs12Contents.CertificateBag;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
@@ -44,11 +38,14 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.detect.Findings;
+import org.pqca.detect.keys.Pkcs12Contents.CertificateBag;
 
 /**
- * Reports certificates and private key presence without reading private key bytes.
- * A trusted entry contributes one certificate. A private key entry contributes one key and
- * its certificate chain. Each finding keeps the alias and entry type as evidence.
+ * Reports certificates and private key presence without reading private key bytes. A trusted entry
+ * contributes one certificate. A private key entry contributes one key and its certificate chain.
+ * Each finding keeps the alias and entry type as evidence.
  */
 final class KeyStores {
     @Nonnull private static final Set<String> FORMATS = Set.of("JKS", "JCEKS", "PKCS12");
@@ -59,6 +56,7 @@ final class KeyStores {
     /** A recognized store belongs to this detector even when it cannot be opened. */
     static boolean detect(
             @Nonnull byte[] bytes, @Nonnull DetectionLocation source, @Nonnull Findings findings) {
+        // Probe the content before attempting a provider-specific load.
         KeyStore store = identifyStore(bytes);
         if (store == null) {
             return false;
@@ -74,6 +72,7 @@ final class KeyStores {
         } catch (GeneralSecurityException | IOException | RuntimeException unreadable) {
             findings.add(unreadableStore(store, source));
         }
+
         return true;
     }
 
@@ -83,13 +82,18 @@ final class KeyStores {
             @Nonnull DetectionLocation source,
             @Nonnull Findings findings)
             throws IOException {
+        // Point the warning at the containing field for embedded stores.
         if (contents.hasEncryptedData()) {
             String location = source.filePath();
             if (source.lineNumber() != null) {
                 location += ":" + source.lineNumber();
             }
-            LOG.warn("{}: skipped encrypted PKCS#12 contents. Some certificates may be missing.", location);
+            LOG.warn(
+                    "{}: skipped encrypted PKCS#12 contents. Some certificates may be missing.",
+                    location);
         }
+
+        // Read standalone bags only when the provider exposed no entries.
         if (entryCount == 0) {
             for (CertificateBag bag : contents.certificates()) {
                 reportStandaloneCertificate(bag, source, findings);
@@ -98,10 +102,9 @@ final class KeyStores {
     }
 
     private static void reportEntries(
-            @Nonnull KeyStore store,
-            @Nonnull DetectionLocation source,
-            @Nonnull Findings findings)
+            @Nonnull KeyStore store, @Nonnull DetectionLocation source, @Nonnull Findings findings)
             throws GeneralSecurityException, IOException {
+        // The entry type determines whether the certificate is trusted or part of a key chain.
         String format = store.getType();
         for (String alias : Collections.list(store.aliases())) {
             if (store.isCertificateEntry(alias)) {
@@ -123,6 +126,7 @@ final class KeyStores {
             @Nonnull DetectionLocation location,
             @Nonnull Findings findings)
             throws GeneralSecurityException, IOException {
+        // Preserve the key occurrence even when the store exposes no certificate chain.
         if (chain == null || chain.length == 0) {
             findings.add(new PrivateKey(location, format));
             return;
@@ -130,7 +134,10 @@ final class KeyStores {
 
         // The leaf's public key tells us the private key's algorithm without unlocking the key.
         var leaf = reportCertificate(chain[0], location, findings);
-        findings.add(MaterialMapper.privateKey(leaf.getSubjectPublicKeyInfo(), format, null, location));
+        findings.add(
+                MaterialMapper.privateKey(leaf.getSubjectPublicKeyInfo(), format, null, location));
+
+        // Report the remaining certificates at the same alias.
         for (int i = 1; i < chain.length; i++) {
             reportCertificate(chain[i], location, findings);
         }
@@ -148,12 +155,16 @@ final class KeyStores {
     }
 
     private static void reportStandaloneCertificate(
-            @Nonnull CertificateBag bag, @Nonnull DetectionLocation source, @Nonnull Findings findings)
+            @Nonnull CertificateBag bag,
+            @Nonnull DetectionLocation source,
+            @Nonnull Findings findings)
             throws IOException {
+        // Keep a bag's optional friendly name in the detection context.
         String context = "PKCS12 certBag";
         if (bag.alias() != null) {
             context += ": " + bag.alias();
         }
+
         var location = entryLocation(source, context);
         findings.addCertificate(
                 MaterialMapper.certificate(bag.certificate(), "DER", location), bag.certificate());
@@ -175,9 +186,10 @@ final class KeyStores {
         return new Configuration(format, source.filePath(), List.of(status), List.of());
     }
 
-    /** KeyStore.getInstance(File, ...) uses these same probes, but our input may live inside YAML. */
-    @Nullable
-    private static KeyStore identifyStore(@Nonnull byte[] bytes) {
+    /**
+     * KeyStore.getInstance(File, ...) uses these same probes, but our input may live inside YAML.
+     */
+    @Nullable private static KeyStore identifyStore(@Nonnull byte[] bytes) {
         for (var service : STORE_SERVICES) {
             try {
                 var probe = (KeyStoreSpi) service.newInstance(null);
@@ -188,19 +200,23 @@ final class KeyStores {
                 // A missing provider or a short input does not rule out the other formats.
             }
         }
+
         return null;
     }
 
     @Nonnull
     private static List<Provider.Service> keyStoreServices() {
+        // Retain provider order when selecting probes for supported formats.
         List<Provider.Service> services = new ArrayList<>();
         for (Provider provider : Security.getProviders()) {
             for (var service : provider.getServices()) {
-                if (service.getType().equals("KeyStore") && FORMATS.contains(service.getAlgorithm())) {
+                if (service.getType().equals("KeyStore")
+                        && FORMATS.contains(service.getAlgorithm())) {
                     services.add(service);
                 }
             }
         }
+
         return List.copyOf(services);
     }
 }

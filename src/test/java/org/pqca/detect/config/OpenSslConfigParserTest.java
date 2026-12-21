@@ -20,14 +20,13 @@ package org.pqca.detect.config;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.ibm.mapper.model.Configuration.Setting;
-
-import org.junit.jupiter.api.Test;
-
 import java.util.List;
+import org.junit.jupiter.api.Test;
 
 class OpenSslConfigParserTest {
     @Test
     void readsScopedDirectivesWithTheirStartingLine() {
+        // Span a directive across lines inside a named section.
         List<Setting> settings =
                 OpenSslConfigParser.settings(
                         List.of(
@@ -39,6 +38,8 @@ class OpenSslConfigParserTest {
                                 "  AES256-SHA\"",
                                 "Unrelated = value",
                                 "Options ="));
+
+        // Compare the parsed scope and the first physical line of each setting.
         assertEquals(
                 List.of(
                         new Setting(List.of(), "Groups", "X25519", 1),
@@ -56,6 +57,7 @@ class OpenSslConfigParserTest {
         List<Setting> settings =
                 OpenSslConfigParser.settings(
                         List.of("[a]", "MinProtocol = TLSv1.2", "[b]", "MinProtocol = TLSv1"));
+
         assertEquals(
                 List.of("a:MinProtocol=TLSv1.2", "b:MinProtocol=TLSv1"),
                 settings.stream().map(s -> s.qualifiedKey() + "=" + s.value()).toList());
@@ -65,6 +67,7 @@ class OpenSslConfigParserTest {
     void anEscapedHashIsNotAComment() {
         List<Setting> settings =
                 OpenSslConfigParser.settings(List.of("CAfile = /etc/ssl/a\\#b.pem # comment"));
+
         assertEquals("/etc/ssl/a\\#b.pem", settings.getFirst().value());
     }
 }

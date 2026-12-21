@@ -20,7 +20,6 @@ package org.pqca;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.fasterxml.jackson.databind.JsonNode;
-
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
@@ -28,22 +27,31 @@ import java.util.ArrayList;
 import java.util.List;
 
 record CommandResult(String out, String err) {
-    static JsonNode scan(String scanner, Path root, Path output, String... options) throws Exception {
-        var args = new ArrayList<>(List.of("scan", scanner, root.toString(), "-o", output.toString()));
+    static JsonNode scan(String scanner, Path root, Path output, String... options)
+            throws Exception {
+        // Run the scanner with the same arguments a user would pass to the CLI.
+        var args =
+                new ArrayList<>(List.of("scan", scanner, root.toString(), "-o", output.toString()));
         args.addAll(List.of(options));
         run(0, args.toArray(String[]::new));
+
+        // Check the saved report before returning it to the test.
         var report = ScanReports.JSON.readTree(output.toFile());
         ScanReports.assertReferences(report);
         return report;
     }
 
     static CommandResult run(int expectedExit, String... args) {
+        // Capture both command streams without changing the JVM's global writers.
         var out = new StringWriter();
         var err = new StringWriter();
-        int exit = Main.commandLine()
-                .setOut(new PrintWriter(out, true))
-                .setErr(new PrintWriter(err, true))
-                .execute(args);
+        int exit =
+                Main.commandLine()
+                        .setOut(new PrintWriter(out, true))
+                        .setErr(new PrintWriter(err, true))
+                        .execute(args);
+
+        // Include the diagnostics if the command exits unexpectedly.
         assertEquals(expectedExit, exit, err::toString);
         return new CommandResult(out.toString(), err.toString());
     }

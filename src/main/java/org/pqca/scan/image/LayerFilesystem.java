@@ -17,16 +17,9 @@
  */
 package org.pqca.scan.image;
 
+import com.github.luben.zstd.ZstdInputStream;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import com.github.luben.zstd.ZstdInputStream;
-
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
-import org.pqca.files.FileTree;
-import org.pqca.files.ScanFile;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -39,6 +32,10 @@ import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.zip.GZIPInputStream;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.pqca.files.FileTree;
+import org.pqca.files.ScanFile;
 
 final class LayerFilesystem implements FileTree, AutoCloseable {
     private enum Kind {
@@ -71,6 +68,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
                 TarArchiveInputStream tar = new TarArchiveInputStream(decoded)) {
             @Nullable TarArchiveEntry header;
             while ((header = tar.getNextEntry()) != null) {
+                // Allow a root directory header but reject unnamed files.
                 String path = memberName(header.getName());
                 if (path.isEmpty() && header.isDirectory()) {
                     continue;
@@ -78,6 +76,8 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
                 if (path.isEmpty()) {
                     throw new IOException("Unnamed non-directory entry in OCI layer");
                 }
+
+                // Apply whiteouts immediately while keeping this layer's additions separate.
                 String name = path.substring(path.lastIndexOf('/') + 1);
                 String parent = path.substring(0, path.length() - name.length());
                 if (name.equals(".wh..wh..opq")) {
@@ -101,6 +101,8 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         for (Entry entry : additions) {
             install(entry);
         }
+
+        // Resolve forward links after their targets have been installed.
         for (Entry entry : additions) {
             if (entry.kind == Kind.HARD_LINK && visible.get(entry.name) == entry) {
                 visible.put(entry.name, resolveLink(entry));
@@ -164,6 +166,8 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         if (name.startsWith("/")) {
             throw new IOException("Absolute path in OCI image layer");
         }
+
+        // Drop redundant separators and dots while rejecting parent traversal.
         List<String> parts = new ArrayList<>();
         for (String part : name.split("/")) {
             if (part.equals("..")) {
@@ -173,12 +177,12 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
                 parts.add(part);
             }
         }
+
         return String.join("/", parts);
     }
 
     private void install(@Nonnull Entry entry) throws IOException {
-        // Directory headers merge with existing children. Other entry types replace the whole
-        // subtree.
+        // Check every parent before changing the visible tree.
         for (int slash = entry.name.indexOf('/');
                 slash >= 0;
                 slash = entry.name.indexOf('/', slash + 1)) {
@@ -188,6 +192,8 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
                 throw new IOException("Layer entry has a non-directory ancestor: " + parent);
             }
         }
+
+        // Directory headers merge with existing children. Other entries replace the subtree.
         if (entry.kind != Kind.DIRECTORY) {
             remove(entry.name);
         }
@@ -203,14 +209,18 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
 
     @Nonnull
     private Entry resolveLink(@Nonnull Entry link) throws IOException {
+        // Follow link chains only until a path repeats.
         @Nullable Entry target = visible.get(Objects.requireNonNull(link.target));
         var visited = new HashSet<String>();
         while (target != null && target.target != null && visited.add(target.name)) {
             target = visible.get(target.target);
         }
+
+        // A hard link must resolve to a regular file with a stored body.
         if (target == null || target.kind != Kind.FILE) {
             throw new IOException("Unresolvable file hard link in layer: " + link.name);
         }
+
         return new Entry(link.name, Kind.FILE, target.body, null);
     }
 
@@ -220,6 +230,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
     }
 
     private void removeChildren(@Nonnull String prefix) {
+        // The sorted map keeps all descendants adjacent to the prefix.
         var entries = visible.tailMap(prefix).keySet().iterator();
         while (entries.hasNext() && entries.next().startsWith(prefix)) {
             entries.remove();
@@ -238,11 +249,13 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        // Remove the spooled files before deleting their directory.
         try (var files = Files.newDirectoryStream(spool)) {
             for (Path file : files) {
                 Files.delete(file);
             }
         }
+
         Files.delete(spool);
     }
 }

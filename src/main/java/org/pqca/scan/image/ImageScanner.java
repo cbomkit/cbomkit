@@ -20,7 +20,13 @@ package org.pqca.scan.image;
 import static org.pqca.CliLogger.LOG;
 
 import jakarta.annotation.Nonnull;
-
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Objects;
+import java.util.Set;
 import land.oras.ContainerRef;
 import land.oras.Index;
 import land.oras.Layer;
@@ -32,26 +38,24 @@ import land.oras.OCILayout;
 import land.oras.Ref;
 import land.oras.Registry;
 import land.oras.exception.OrasException;
-
+import org.cyclonedx.model.Bom;
+import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.pqca.detect.FileAnalyzer;
 import org.pqca.detect.keys.TrustStoreLocations;
+import org.pqca.scan.FileScanOptions;
+import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.image.ImageReference.Layout;
 import org.pqca.scan.image.ImageReference.Remote;
-import org.cyclonedx.model.Bom;
-import org.cyclonedx.model.LifecycleChoice;
-
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Set;
 
 public final class ImageScanner implements ScannerPlugin {
+    @Nonnull private static final Phase DEFAULT_PHASE = Phase.POST_BUILD;
+
     // Registries conceal private repositories with 404 and limit anonymous pulls with 429.
     @Nonnull private static final Set<Integer> RETRY_WITH_CREDENTIALS = Set.of(401, 403, 404, 429);
+
+    @Nonnull private final FileScanOptions files = new FileScanOptions();
 
     @Override
     @Nonnull
@@ -72,13 +76,9 @@ public final class ImageScanner implements ScannerPlugin {
     }
 
     @Override
-    public boolean reportsCredentials() {
-        return true;
-    }
-
-    @Override
-    public boolean reportsCertificates() {
-        return true;
+    public void configure(@Nonnull ScanOptions options) {
+        options.phase().defaultValue(DEFAULT_PHASE.getPhaseName());
+        files.configure(options);
     }
 
     @Override
@@ -91,20 +91,23 @@ public final class ImageScanner implements ScannerPlugin {
     }
 
     @Nonnull
-    private static Bom scanRemote(@Nonnull Remote remote, @Nonnull ScanRequest request)
+    private Bom scanRemote(@Nonnull Remote remote, @Nonnull ScanRequest request)
             throws IOException {
         // Public pulls can negotiate anonymous bearer tokens without opening the credential store.
         Registry.Builder anonymous = Registry.builder();
         if (remote.insecure()) {
             anonymous.insecure().withTransportLocked(true);
         }
+
         LOG.info("Resolving image manifest...");
         try {
             return scanRegistry(anonymous.build(), remote.ref(), request);
         } catch (OrasException error) {
+            // Never retry with credentials over an insecure connection.
             if (remote.insecure() || !RETRY_WITH_CREDENTIALS.contains(error.getStatusCode())) {
                 throw error;
             }
+
             LOG.info(
                     "Registry returned HTTP {}. Retrying with configured credentials...",
                     error.getStatusCode());
@@ -113,25 +116,28 @@ public final class ImageScanner implements ScannerPlugin {
     }
 
     @Nonnull
-    private static Bom scanRegistry(
+    private Bom scanRegistry(
             @Nonnull Registry registry, @Nonnull ContainerRef ref, @Nonnull ScanRequest request)
             throws IOException {
         // Resolve any platform index and pin the manifest digest used for the entire scan.
         ManifestSelector selector = new ManifestSelector();
         var descriptor = registry.getDescriptor(ref);
         while (ManifestSelector.isIndex(descriptor.getMediaType())) {
-            ManifestDescriptor selected = ManifestSelector.select(Index.fromJson(descriptor.getJson()));
+            ManifestDescriptor selected =
+                    ManifestSelector.select(Index.fromJson(descriptor.getJson()));
             ref = ref.withDigest(selector.next(selected));
             descriptor = registry.getDescriptor(ref);
         }
+
         if (descriptor.getDigest() != null) {
             ref = ref.withDigest(ManifestSelector.digest(descriptor.getDigest()));
         }
+
         return scanLayers(registry, ref, registry.getManifest(ref), request);
     }
 
     @Nonnull
-    private static Bom scanLayout(@Nonnull Layout target, @Nonnull ScanRequest request)
+    private Bom scanLayout(@Nonnull Layout target, @Nonnull ScanRequest request)
             throws IOException {
         // Read existing layout metadata without letting a builder initialize a missing layout.
         Path folder = target.folder();
@@ -139,6 +145,8 @@ public final class ImageScanner implements ScannerPlugin {
                 || !Files.isRegularFile(folder.resolve("index.json"))) {
             throw new IOException("Expected an OCI image layout at " + folder);
         }
+
+        // Select the requested tag or digest from the layout's top-level index.
         OCILayout layout = OCILayout.fromLayoutIndex(folder);
         LayoutRef base = LayoutRef.of(layout);
         Index index = layout.getIndex(base);
@@ -155,6 +163,7 @@ public final class ImageScanner implements ScannerPlugin {
             throw new IOException(
                     "Expected an OCI or Docker image manifest: " + manifest.getMediaType());
         }
+
         String digest = ManifestSelector.digest(manifest.getDigest());
         return scanLayers(layout, base, Manifest.fromJson(blob(layout, base, digest)), request);
     }
@@ -166,7 +175,7 @@ public final class ImageScanner implements ScannerPlugin {
     }
 
     @Nonnull
-    private static <T extends Ref<T>> Bom scanLayers(
+    private <T extends Ref<T>> Bom scanLayers(
             @Nonnull OCI<T> store,
             @Nonnull T ref,
             @Nonnull Manifest manifest,
@@ -182,9 +191,11 @@ public final class ImageScanner implements ScannerPlugin {
                 // members.
                 Path archive = filesystem.archive();
                 try (InputStream download =
-                        store.fetchBlob(ref.withDigest(ManifestSelector.digest(layer.getDigest())))) {
+                        store.fetchBlob(
+                                ref.withDigest(ManifestSelector.digest(layer.getDigest())))) {
                     Files.copy(download, archive);
                 }
+
                 try (InputStream blob = Files.newInputStream(archive)) {
                     filesystem.apply(layer.getMediaType(), blob);
                 } finally {
@@ -192,17 +203,15 @@ public final class ImageScanner implements ScannerPlugin {
                 }
             }
 
-            // Hand only the surviving paths that no pattern ignores to the same detectors as a
-            // directory scan. An image is built software, which CycloneDX calls the post-build
-            // phase.
+            // Apply exclusions to the surviving paths after merging all layers.
             LOG.info("Scanning files in the final image filesystem...");
             return FileAnalyzer.analyze(
                     request.ignore().appliedTo(filesystem),
-                    LifecycleChoice.Phase.POST_BUILD,
+                    Objects.requireNonNullElse(request.phase(), DEFAULT_PHASE),
                     request.specVersion(),
-                    request.confidence(),
-                    request.ccadb(),
-                    new TrustStoreLocations(request.trustStores(), null));
+                    files.confidence(),
+                    files.ccadb(),
+                    new TrustStoreLocations(files.trustStores(), null));
         }
     }
 }

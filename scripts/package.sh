@@ -4,12 +4,14 @@
 
 set -euo pipefail
 
+# Use the architecture names expected by the installer.
 case "$(uname -m)" in
     x86_64|amd64) arch=x64 ;;
     arm64|aarch64) arch=arm64 ;;
     *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
 esac
 
+# Select the platform's image name and launcher options.
 image=cbomkit
 options=(--type app-image --name cbomkit --vendor PQCA)
 case "$(uname -s)" in
@@ -19,6 +21,7 @@ case "$(uname -s)" in
     *) echo "Unsupported platform: $(uname -s)" >&2; exit 1 ;;
 esac
 
+# Keep the shell launcher outside the files bundled by jpackage.
 work=$(mktemp -d "$PWD/target/jpackage.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 tar -xzf target/cbomkit-dist.tar.gz -C "$work"
@@ -36,9 +39,12 @@ if [[ "$os" == linux ]]; then
     mv "$work/launcher" "$work/image/$image/bin/cbomkit"
 fi
 
+# Package the complete application image under its platform-specific name.
 archive="cbomkit-$os-$arch.tar.gz"
 mkdir -p target/release
 COPYFILE_DISABLE=1 tar -czf "target/release/$archive" -C "$work/image" "$image"
+
+# Record the archive basename so the checksum works after download.
 cd target/release
 if command -v sha256sum >/dev/null; then
     sha256sum "$archive" > "$archive.sha256"

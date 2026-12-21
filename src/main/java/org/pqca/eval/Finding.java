@@ -17,12 +17,10 @@
  */
 package org.pqca.eval;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +45,7 @@ public record Finding(
 
     @Nonnull
     static Finding from(@Nonnull Object output, @Nonnull CbomContext.Component component) {
+        // Reject unexpected output fields before interpreting their values.
         if (!(output instanceof Map<?, ?> fields)) {
             throw new IllegalArgumentException("Expected a CEL output map with rule and message");
         }
@@ -55,17 +54,22 @@ public record Finding(
                 throw new IllegalArgumentException("Unknown finding field '" + key + "'");
             }
         }
+
+        // Treat findings without an explicit severity as violations.
         String rule = text(fields, "rule");
         String severity = fields.containsKey("severity") ? text(fields, "severity") : VIOLATION;
         if (!SEVERITIES.contains(severity)) {
             throw new IllegalArgumentException(
                     rule + ".severity must be violation, warning or info");
         }
+
+        // Tie each finding to the component that produced it.
         String ref = component.ref();
         if (ref == null || ref.isBlank()) {
             throw new IllegalArgumentException(
                     "Rule '" + rule + "' matched a component without a bom-ref");
         }
+
         return new Finding(
                 rule,
                 severity,

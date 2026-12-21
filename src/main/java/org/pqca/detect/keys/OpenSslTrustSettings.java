@@ -17,18 +17,15 @@
  */
 package org.pqca.detect.keys;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.Sha256Fingerprint;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.io.IOException;
+import java.util.List;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.detect.keys.DecodedMaterial.OpenSslTrust;
-
-import java.io.IOException;
-import java.util.List;
 
 /** Component properties for the OpenSSL trust settings of a {@code TRUSTED CERTIFICATE} block. */
 final class OpenSslTrustSettings {
@@ -51,11 +48,15 @@ final class OpenSslTrustSettings {
         if (trust == null) {
             return;
         }
+
+        // Preserve the underlying certificate fingerprint even if the trust data is unreadable.
         node.addProperty(CERTIFICATE_SHA256, Sha256Fingerprint.of(holder.getEncoded()).hex());
         if (!trust.readable()) {
             node.addProperty(STATUS, "unreadable");
             return;
         }
+
+        // Keep trusted and rejected purposes separate.
         addPurposes(node, TRUSTED, trust.trusted());
         addPurposes(node, REJECTED, trust.rejected());
     }
@@ -67,6 +68,8 @@ final class OpenSslTrustSettings {
         if (purposes == null) {
             return;
         }
+
+        // An explicitly empty list has a different meaning from an absent list.
         if (purposes.isEmpty()) {
             node.addProperty(name, "none");
         }

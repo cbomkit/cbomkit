@@ -17,11 +17,9 @@
  */
 package org.pqca.files;
 
+import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import com.ibm.mapper.utils.DetectionLocation;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -60,10 +58,13 @@ public final class FileContent {
     /** Reads a file that a detector can analyze, or nothing for empty and oversized files. */
     @Nonnull
     public static Optional<FileContent> read(@Nonnull ScanFile file) throws IOException {
+        // Skip empty and oversized files before allocating a buffer.
         long size = Files.size(file.contents());
         if (size == 0 || size > MAX_SIZE) {
             return Optional.empty();
         }
+
+        // Read once so binary and text detectors share the same content.
         byte[] bytes;
         try (InputStream input = Files.newInputStream(file.contents())) {
             bytes = input.readAllBytes();
@@ -81,19 +82,18 @@ public final class FileContent {
         return new FileContent(path, bytes.clone(), decode(bytes));
     }
 
-    @Nullable
-    private static String decode(@Nonnull byte[] bytes) {
+    @Nullable private static String decode(@Nonnull byte[] bytes) {
+        // Reject obvious binary data before decoding the entire file.
         for (int i = 0; i < Math.min(bytes.length, BINARY_PROBE); i++) {
             if (bytes[i] == 0) {
                 return null;
             }
         }
+
+        // Reject malformed UTF-8 and NULs beyond the initial probe.
         try {
             String text =
-                    StandardCharsets.UTF_8
-                            .newDecoder()
-                            .decode(ByteBuffer.wrap(bytes))
-                            .toString();
+                    StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
             return text.indexOf('\0') >= 0 ? null : text;
         } catch (CharacterCodingException binary) {
             return null;
@@ -149,13 +149,14 @@ public final class FileContent {
 
     /** The one-based line that contains a character offset of the text. */
     public int lineAt(int offset) {
-        int index = Arrays.binarySearch(lineStarts(), Math.max(0, offset));
         // Between line starts, the insertion point is already the one-based line number.
+        int index = Arrays.binarySearch(lineStarts(), Math.max(0, offset));
         return index >= 0 ? index + 1 : -index - 1;
     }
 
     @Nonnull
     private int[] lineStarts() {
+        // Build the line index only when a detector needs a source location.
         if (lineStarts == null) {
             List<Integer> starts = new ArrayList<>(List.of(0));
             String content = text == null ? "" : text;
@@ -166,6 +167,7 @@ public final class FileContent {
             }
             lineStarts = starts.stream().mapToInt(Integer::intValue).toArray();
         }
+
         return lineStarts;
     }
 }

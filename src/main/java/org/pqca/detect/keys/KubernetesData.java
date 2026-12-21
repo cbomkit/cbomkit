@@ -17,13 +17,9 @@
  */
 package org.pqca.detect.keys;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import com.ibm.mapper.utils.DetectionLocation;
-
 import io.fabric8.kubernetes.api.model.Config;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapList;
@@ -31,18 +27,8 @@ import io.fabric8.kubernetes.api.model.KubernetesList;
 import io.fabric8.kubernetes.api.model.KubernetesResourceList;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.SecretList;
-
-import org.pqca.files.FileContent;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
-import org.yaml.snakeyaml.error.YAMLException;
-import org.yaml.snakeyaml.nodes.ScalarNode;
-import org.yaml.snakeyaml.nodes.Tag;
-
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
@@ -50,16 +36,26 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.pqca.files.FileContent;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.nodes.ScalarNode;
+import org.yaml.snakeyaml.nodes.Tag;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads inline certificates and keys from Fabric8's Kubernetes models. SnakeYAML supplies
- * the source coordinates for each value, which the models themselves do not retain.
+ * Reads inline certificates and keys from Fabric8's Kubernetes models. SnakeYAML supplies the
+ * source coordinates for each value, which the models themselves do not retain.
  */
 final class KubernetesData {
     @Nonnull
     private static final JsonMapper MODELS =
             JsonMapper.builder()
-                    .changeDefaultNullHandling(v -> JsonSetter.Value.construct(Nulls.SKIP, Nulls.SKIP))
+                    .changeDefaultNullHandling(
+                            v -> JsonSetter.Value.construct(Nulls.SKIP, Nulls.SKIP))
                     .build();
 
     private KubernetesData() {}
@@ -68,12 +64,13 @@ final class KubernetesData {
 
     @Nonnull
     static List<Value> in(@Nonnull FileContent file) {
-        String text = file.text().orElse("");
         // Kubeconfigs often have no extension. Skip unrelated files before loading YAML.
+        String text = file.text().orElse("");
         if (!looksLikeKubernetesData(text)) {
             return List.of();
         }
 
+        // Match parsed field values back to their original YAML locations.
         var sources = new SourceLocations(loaderOptions(file));
         List<Value> values = new ArrayList<>();
         try {
@@ -85,13 +82,15 @@ final class KubernetesData {
         } catch (YAMLException | IllegalArgumentException malformed) {
             // Keep earlier documents. The parser's diagnostics can include secret values.
         }
+
         return values;
     }
 
     private static boolean looksLikeKubernetesData(@Nonnull String text) {
         return (text.contains("Secret") && text.contains("data"))
                 || text.contains("binaryData")
-                || (text.contains("-data") && (text.contains("clusters") || text.contains("users")));
+                || (text.contains("-data")
+                        && (text.contains("clusters") || text.contains("users")));
     }
 
     @Nonnull
@@ -99,6 +98,7 @@ final class KubernetesData {
         if (!(document instanceof Map<?, ?> resource)) {
             return List.of();
         }
+
         String kind = resource.get("kind") instanceof String name ? name : "";
         try {
             return switch (kind) {
@@ -107,7 +107,8 @@ final class KubernetesData {
                         MODELS.convertValue(resource, ConfigMap.class).getBinaryData().values();
                 case "List" -> listValues(MODELS.convertValue(resource, KubernetesList.class));
                 case "SecretList" -> listValues(MODELS.convertValue(resource, SecretList.class));
-                case "ConfigMapList" -> listValues(MODELS.convertValue(resource, ConfigMapList.class));
+                case "ConfigMapList" ->
+                        listValues(MODELS.convertValue(resource, ConfigMapList.class));
                 // A kubeconfig may omit kind and apiVersion.
                 case "Config", "" -> kubeconfigValues(MODELS.convertValue(resource, Config.class));
                 default -> List.of();
@@ -120,8 +121,8 @@ final class KubernetesData {
 
     @Nonnull
     private static List<String> listValues(@Nonnull KubernetesResourceList<?> list) {
-        List<String> values = new ArrayList<>();
         // Fabric8 can return RawExtension for untyped items in a generic List.
+        List<String> values = new ArrayList<>();
         for (Object item : list.getItems()) {
             if (item instanceof Secret secret) {
                 values.addAll(secret.getData().values());
@@ -129,28 +130,34 @@ final class KubernetesData {
                 values.addAll(config.getBinaryData().values());
             }
         }
+
         return values;
     }
 
     @Nonnull
     private static List<String> kubeconfigValues(@Nonnull Config config) {
+        // Collect the CA material embedded in cluster definitions.
         List<String> values = new ArrayList<>();
         for (var entry : config.getClusters()) {
             if (entry.getCluster() != null) {
                 values.add(entry.getCluster().getCertificateAuthorityData());
             }
         }
+
+        // User entries can embed both a client certificate and its private key.
         for (var entry : config.getUsers()) {
             if (entry.getUser() != null) {
                 values.add(entry.getUser().getClientCertificateData());
                 values.add(entry.getUser().getClientKeyData());
             }
         }
+
         return values;
     }
 
     @Nonnull
     private static Optional<Value> decode(@Nonnull FileContent file, @Nonnull ScalarNode field) {
+        // Folded YAML scalars may contain whitespace between base64 characters.
         byte[] decoded;
         try {
             decoded = Base64.getDecoder().decode(field.getValue().replaceAll("\\s+", ""));
@@ -170,12 +177,14 @@ final class KubernetesData {
         if (end.getColumn() == 0) {
             lastLine--;
         }
+
         var content = FileContent.ofBytes(file.path(), decoded);
         return Optional.of(new Value(content, location, lastLine));
     }
 
     @Nonnull
     private static LoaderOptions loaderOptions(@Nonnull FileContent file) {
+        // Limit construction to the input size and disable collection aliases.
         var options = new LoaderOptions();
         options.setMaxAliasesForCollections(0);
         options.setCodePointLimit(file.bytes().length);
@@ -190,6 +199,7 @@ final class KubernetesData {
 
         private SourceLocations(@Nonnull LoaderOptions options) {
             super(options);
+
             // Keep !!binary as text until we know it belongs to a supported field.
             yamlConstructors.put(Tag.BINARY, yamlConstructors.get(Tag.STR));
         }
@@ -212,6 +222,8 @@ final class KubernetesData {
                     selected.add(node);
                 }
             }
+
+            // Discard unrelated scalars before reading the next document.
             locations.clear();
             return selected;
         }

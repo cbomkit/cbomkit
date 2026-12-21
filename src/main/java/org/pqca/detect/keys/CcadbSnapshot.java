@@ -17,19 +17,13 @@
  */
 package org.pqca.detect.keys;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.Sha256Fingerprint;
-
-import org.bouncycastle.cert.X509CertificateHolder;
-
-import tools.jackson.databind.json.JsonMapper;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -43,6 +37,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.zip.GZIPInputStream;
+import org.bouncycastle.cert.X509CertificateHolder;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Offline Common CA Database records. Disclosure alone implies no program membership. */
 public final class CcadbSnapshot {
@@ -60,11 +56,14 @@ public final class CcadbSnapshot {
             @Nonnull List<String> roots,
             @Nonnull List<String> intermediates) {
         Entry {
+            // Validate and normalize the identifiers used as lookup keys.
             sha256 = new Sha256Fingerprint(sha256).hex();
             if (ski != null) {
                 HexFormat.of().parseHex(ski);
                 ski = ski.toUpperCase(Locale.ROOT);
             }
+
+            // Keep the certificate data and program memberships required for issuer lookups.
             Objects.requireNonNull(subject);
             Objects.requireNonNull(spki);
             roots = List.copyOf(roots);
@@ -73,12 +72,16 @@ public final class CcadbSnapshot {
 
         /** Keep reference data on the child; the issuer certificate was not found in the scan. */
         void describeIssuer(@Nonnull Certificate child, @Nonnull PublicKey key) {
+            // Only a participating issuer contributes public program information.
             if (roots.isEmpty() && intermediates.isEmpty()) {
                 return;
             }
             child.addProperty("cbomkit:publicIssuerSha256", sha256);
             roots.forEach(program -> child.addProperty("cbomkit:publicIssuerPrograms", program));
-            intermediates.forEach(program -> child.addProperty("cbomkit:publicIssuerPrograms", program));
+            intermediates.forEach(
+                    program -> child.addProperty("cbomkit:publicIssuerPrograms", program));
+
+            // Include the issuer's key length when describing its algorithm.
             for (var node : key.getChildren().values()) {
                 if (node instanceof Algorithm algorithm) {
                     key.hasChildOfType(KeyLength.class).ifPresent(algorithm::put);
@@ -89,10 +92,13 @@ public final class CcadbSnapshot {
     }
 
     private CcadbSnapshot(@Nonnull Report report) {
+        // Reject an incomplete snapshot before building the indexes.
         date = Objects.requireNonNull(report.date());
         if (report.certificates().isEmpty()) {
             throw new IllegalArgumentException("Empty CCADB snapshot");
         }
+
+        // Fingerprints are unique, but multiple certificates can share a key identifier.
         for (Entry entry : report.certificates()) {
             if (byFingerprint.put(entry.sha256(), entry) != null) {
                 throw new IllegalArgumentException("Duplicate CCADB fingerprint");
@@ -105,14 +111,16 @@ public final class CcadbSnapshot {
 
     @Nonnull
     public static CcadbSnapshot load(@Nullable Path file) throws IOException {
-        try (InputStream input = file == null
-                        ? CcadbSnapshot.class.getResourceAsStream("/ccadb.json.gz")
-                        : Files.newInputStream(file);
+        try (InputStream input =
+                        file == null
+                                ? CcadbSnapshot.class.getResourceAsStream("/ccadb.json.gz")
+                                : Files.newInputStream(file);
                 var gzip = new GZIPInputStream(Objects.requireNonNull(input))) {
             return new CcadbSnapshot(JsonMapper.shared().readValue(gzip, Report.class));
         } catch (IOException | RuntimeException invalid) {
             throw new IOException(
-                    "Cannot read CCADB snapshot: " + (file == null ? "ccadb.json.gz" : file), invalid);
+                    "Cannot read CCADB snapshot: " + (file == null ? "ccadb.json.gz" : file),
+                    invalid);
         }
     }
 
@@ -126,9 +134,11 @@ public final class CcadbSnapshot {
             throws IOException {
         Entry entry = byFingerprint.get(Sha256Fingerprint.of(holder.getEncoded()).hex());
         if (entry != null) {
-            entry.roots().forEach(program -> certificate.addProperty("cbomkit:rootPrograms", program));
-            entry.intermediates().forEach(
-                    program -> certificate.addProperty("cbomkit:intermediatePrograms", program));
+            entry.roots()
+                    .forEach(program -> certificate.addProperty("cbomkit:rootPrograms", program));
+            entry.intermediates()
+                    .forEach(program ->
+                            certificate.addProperty("cbomkit:intermediatePrograms", program));
         }
     }
 

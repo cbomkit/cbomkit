@@ -17,12 +17,10 @@
  */
 package org.pqca.detect.credentials;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.google.re2j.Pattern;
 import com.google.re2j.PatternSyntaxException;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -49,39 +47,38 @@ import java.util.Set;
  * <p>Betterleaks is written in Go and evaluates its filters with <a
  * href="https://github.com/expr-lang/expr">expr-lang/expr</a>, a Go expression library. Expr is
  * neither CEL nor any JVM expression language: it has its own syntax ({@code let x = ...; ...},
- * {@code #} in predicates, {@code ??}, backtick strings) and Go's semantics, where strings are
- * byte sequences. There is no Java implementation of Expr. CEL, SpEL, MVEL, JEXL and Jakarta EL
- * parse different languages, and Expr's only ports are to TypeScript and .NET. Running the rules
- * without their filters would report hundreds of placeholders, test values and checksums, and
- * approximating the filters would let results drift from Betterleaks'. So the CLI evaluates them
- * itself, with Expr's semantics, and needs no Go binary, native library or Go toolchain at
- * runtime.
+ * {@code #} in predicates, {@code ??}, backtick strings) and Go's semantics, where strings are byte
+ * sequences. There is no Java implementation of Expr. CEL, SpEL, MVEL, JEXL and Jakarta EL parse
+ * different languages, and Expr's only ports are to TypeScript and .NET. Running the rules without
+ * their filters would report hundreds of placeholders, test values and checksums, and approximating
+ * the filters would let results drift from Betterleaks'. So the CLI evaluates them itself, with
+ * Expr's semantics, and needs no Go binary, native library or Go toolchain at runtime.
  *
- * <p>Expr is a large language, but the filters use little of it. The pinned rule file has 456
- * rule filters, a global filter and a prefilter. 448 of them call {@code entropy}, 124 {@code
+ * <p>Expr is a large language, but the filters use little of it. The pinned rule file has 456 rule
+ * filters, a global filter and a prefilter. 448 of them call {@code entropy}, 124 {@code
  * tokenRatio} and 26 {@code matchesAny}, combined with {@code ||}, {@code &&} and {@code !}. Ten,
- * chiefly those of the generic password and API-key rules, add {@code let}, conditionals, slices
- * of the surrounding text and a few string builtins. This class implements that subset, and all
- * of them parse and run.
+ * chiefly those of the generic password and API-key rules, add {@code let}, conditionals, slices of
+ * the surrounding text and a few string builtins. This class implements that subset, and all of
+ * them parse and run.
  *
  * <h2>The supported subset</h2>
  *
- * <p>A program can use {@code let} bindings, {@code ;} sequences, the ternary operator, {@code
- * ||}, {@code &&}, {@code !}, comparisons including chains such as {@code a < b < c}, {@code
- * contains}, {@code startsWith}, {@code endsWith}, {@code matches}, {@code in}, their {@code not}
- * forms, {@code ??}, arithmetic, member access, optional chaining, indexing, slicing, array
- * literals, {@code map(array, {#})} and the builtins {@code len}, {@code lower}, {@code upper},
- * {@code split}, {@code replace}, {@code join}, {@code repeat}, {@code min}, {@code max} and
- * {@code fromBase64}. Betterleaks' own functions, such as {@code entropy} and {@code matchesAny},
- * come from the caller as {@link Function}s. Precedence, associativity and escapes follow Expr's
- * {@code parser/parser.go} and {@code parser/lexer}.
+ * <p>A program can use {@code let} bindings, {@code ;} sequences, the ternary operator, {@code ||},
+ * {@code &&}, {@code !}, comparisons including chains such as {@code a < b < c}, {@code contains},
+ * {@code startsWith}, {@code endsWith}, {@code matches}, {@code in}, their {@code not} forms,
+ * {@code ??}, arithmetic, member access, optional chaining, indexing, slicing, array literals,
+ * {@code map(array, {#})} and the builtins {@code len}, {@code lower}, {@code upper}, {@code
+ * split}, {@code replace}, {@code join}, {@code repeat}, {@code min}, {@code max} and {@code
+ * fromBase64}. Betterleaks' own functions, such as {@code entropy} and {@code matchesAny}, come
+ * from the caller as {@link Function}s. Precedence, associativity and escapes follow Expr's {@code
+ * parser/parser.go} and {@code parser/lexer}.
  *
  * <p>Anything else, such as map literals, the pipe operator, predicates such as {@code filter} or
  * {@code any}, or a function neither this class nor the caller defines, is a {@link
  * SyntaxException} when the program is parsed. {@link Betterleaks} then leaves that rule out and
  * lists it as skipped, rather than evaluating a filter it might get wrong. A newer rule file that
- * uses more of Expr therefore loses rules visibly instead of reporting differently. A global
- * filter that does not parse stops the rules from loading.
+ * uses more of Expr therefore loses rules visibly instead of reporting differently. A global filter
+ * that does not parse stops the rules from loading.
  *
  * <h2>Semantics that follow Go</h2>
  *
@@ -93,9 +90,9 @@ import java.util.Set;
  *   <li>Slice bounds are clamped into range, as Expr's {@code runtime.Slice} clamps them. An index
  *       out of range is an error.
  *   <li>Integers are {@link Long} and floats {@link Double}. {@code /} always yields a float and
- *       {@code %} an integer. Other values are {@link Boolean}, {@link List}, {@link Map} or
- *       {@code null}. Missing keys yield the map's zero value: {@code null} for the finding and
- *       an empty string for attributes.
+ *       {@code %} an integer. Other values are {@link Boolean}, {@link List}, {@link Map} or {@code
+ *       null}. Missing keys yield the map's zero value: {@code null} for the finding and an empty
+ *       string for attributes.
  *   <li>{@code matches} uses RE2 through RE2J, as Go's {@code regexp} does. A constant pattern is
  *       compiled once, and an invalid one fails at parse time, as Expr's compiler fails.
  *   <li>A failed evaluation throws {@link EvaluationException}, where Expr returns an error.
@@ -116,8 +113,7 @@ import java.util.Set;
 final class Expression {
     /** A function the caller supplies, e.g. Betterleaks' {@code entropy}. */
     interface Function {
-        @Nullable
-        Object apply(@Nonnull List<Object> arguments);
+        @Nullable Object apply(@Nonnull List<Object> arguments);
     }
 
     /** A program the parser does not accept. */
@@ -144,8 +140,17 @@ final class Expression {
     @Nonnull
     static final Set<String> BUILTINS =
             Set.of(
-                    "len", "lower", "upper", "split", "replace", "join", "repeat", "min", "max",
-                    "fromBase64", "map");
+                    "len",
+                    "lower",
+                    "upper",
+                    "split",
+                    "replace",
+                    "join",
+                    "repeat",
+                    "min",
+                    "max",
+                    "fromBase64",
+                    "map");
 
     /** Parses a program that calls only builtins. */
     @Nonnull
@@ -159,10 +164,14 @@ final class Expression {
      */
     @Nonnull
     static Expression parse(
-            @Nonnull String source, @Nonnull Set<String> functions, @Nonnull Set<String> variables) {
+            @Nonnull String source,
+            @Nonnull Set<String> functions,
+            @Nonnull Set<String> variables) {
+        // Parse a complete sequence and reject any trailing tokens.
         Parser parser = new Parser(new Lexer(source).tokens(), functions, variables);
         Node root = parser.sequence();
         parser.expect(Kind.EOF, null);
+
         return new Expression(root);
     }
 
@@ -182,14 +191,16 @@ final class Expression {
     }
 
     /**
-     * The text of Go bytes, decoded as Go decodes runes: a byte that starts no valid UTF-8
-     * sequence becomes U+FFFD on its own. A slice of a file can cut a sequence apart.
+     * The text of Go bytes, decoded as Go decodes runes: a byte that starts no valid UTF-8 sequence
+     * becomes U+FFFD on its own. A slice of a file can cut a sequence apart.
      */
     @Nonnull
     static String text(@Nonnull String bytes) {
         if (isAscii(bytes)) {
             return bytes;
         }
+
+        // Match Go's UTF-8 decoding by consuming one byte for each invalid sequence.
         StringBuilder out = new StringBuilder(bytes.length());
         for (int i = 0; i < bytes.length(); ) {
             int width = runeWidth(bytes, i);
@@ -197,19 +208,26 @@ final class Expression {
                 out.append('\uFFFD');
                 i++;
             } else {
-                out.append(new String(bytes.substring(i, i + width).getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8));
+                out.append(
+                        new String(
+                                bytes.substring(i, i + width).getBytes(StandardCharsets.ISO_8859_1),
+                                StandardCharsets.UTF_8));
                 i += width;
             }
         }
+
         return out.toString();
     }
 
     /** The length of the valid UTF-8 sequence at {@code i}, or 0, by Go's acceptance ranges. */
     private static int runeWidth(@Nonnull String bytes, int i) {
+        // ASCII bytes already represent a complete rune.
         int b0 = bytes.charAt(i);
         if (b0 < 0x80) {
             return 1;
         }
+
+        // The second byte rules out overlong encodings, surrogates and values above U+10FFFF.
         int width;
         int low = 0x80;
         int high = 0xBF;
@@ -232,6 +250,8 @@ final class Expression {
         } else {
             return 0;
         }
+
+        // Check for truncation before indexing the continuation bytes.
         if (i + width > bytes.length()) {
             return 0;
         }
@@ -241,6 +261,7 @@ final class Expression {
                 return 0;
             }
         }
+
         return width;
     }
 
@@ -250,6 +271,7 @@ final class Expression {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -259,6 +281,8 @@ final class Expression {
         if (isAscii(bytes)) {
             return bytes.toLowerCase(Locale.ROOT);
         }
+
+        // Convert one code point at a time to avoid case mappings that expand a rune.
         StringBuilder out = new StringBuilder();
         text(bytes).codePoints().forEach(c -> out.appendCodePoint(Character.toLowerCase(c)));
         return bytes(out.toString());
@@ -274,14 +298,12 @@ final class Expression {
     // ---- Nodes ----------------------------------------------------------------------------------
 
     private interface Node {
-        @Nullable
-        Object eval(@Nonnull Scope scope);
+        @Nullable Object eval(@Nonnull Scope scope);
     }
 
     /** A value known when parsing, so a literal list or a {@code matches} pattern is built once. */
     private record Constant(@Nullable Object value) implements Node {
-        @Nullable
-        @Override
+        @Nullable @Override
         public Object eval(@Nonnull Scope scope) {
             return value;
         }
@@ -294,13 +316,15 @@ final class Expression {
             @Nullable Scope parent,
             @Nullable String name,
             @Nullable Object value) {
-        @Nullable
-        Object lookup(@Nonnull String identifier) {
+        @Nullable Object lookup(@Nonnull String identifier) {
+            // Search the innermost binding first, including bindings whose value is nil.
             for (Scope s = this; s != null; s = s.parent) {
                 if (identifier.equals(s.name)) {
                     return s.value;
                 }
             }
+
+            // Fall back to the variables supplied by the caller.
             if (!values.containsKey(identifier)) {
                 throw new EvaluationException("unknown name " + identifier);
             }
@@ -359,11 +383,14 @@ final class Expression {
         @Nonnull
         List<Token> tokens() {
             while (true) {
+                // End the stream at the first position after trailing whitespace and comments.
                 skipSpaceAndComments();
                 if (at >= source.length()) {
                     tokens.add(new Token(Kind.EOF, "", at));
                     return tokens;
                 }
+
+                // Save the source offset before consuming the token.
                 int start = at;
                 char c = source.charAt(at);
                 if (c == '"' || c == '\'') {
@@ -376,6 +403,8 @@ final class Expression {
                     while (at < source.length() && isIdentifierPart(source.charAt(at))) {
                         at++;
                     }
+
+                    // Classify word operators only after reading the entire identifier.
                     String word = source.substring(start, at);
                     Kind kind = WORD_OPERATORS.contains(word) ? Kind.OPERATOR : Kind.IDENTIFIER;
                     tokens.add(new Token(kind, word, start));
@@ -421,12 +450,15 @@ final class Expression {
 
         @Nonnull
         private String operator() {
+            // Prefer the longest operator when two forms share a prefix.
             for (String op : DOUBLE_OPERATORS) {
                 if (source.startsWith(op, at)) {
                     at += op.length();
                     return op;
                 }
             }
+
+            // Reject unknown punctuation at its original offset.
             char c = source.charAt(at);
             if ("|&!=<>+-*/%^?:,;.#".indexOf(c) < 0) {
                 throw new SyntaxException("unrecognized character '" + c + "'", at);
@@ -437,6 +469,7 @@ final class Expression {
 
         @Nonnull
         private String number() {
+            // Keep the range operator separate from a decimal point.
             int start = at;
             boolean hex = source.startsWith("0x", start) || source.startsWith("0X", start);
             while (at < source.length()) {
@@ -445,11 +478,16 @@ final class Expression {
                     break;
                 }
                 at++;
-                if (!hex && (c == 'e' || c == 'E') && at < source.length()
+
+                // A sign belongs to a decimal exponent, but E is also a hexadecimal digit.
+                if (!hex
+                        && (c == 'e' || c == 'E')
+                        && at < source.length()
                         && (source.charAt(at) == '+' || source.charAt(at) == '-')) {
                     at++;
                 }
             }
+
             return source.substring(start, at).replace("_", "");
         }
 
@@ -462,6 +500,7 @@ final class Expression {
                 if (at >= source.length()) {
                     throw new SyntaxException("literal not terminated", start);
                 }
+
                 char c = source.charAt(at++);
                 if (c != '`') {
                     out.append(c);
@@ -483,10 +522,12 @@ final class Expression {
                 if (at >= source.length() || source.charAt(at) == '\n') {
                     throw new SyntaxException("literal not terminated", start);
                 }
+
                 char c = source.charAt(at++);
                 if (c == quote) {
                     return out.toString();
                 }
+
                 if (c == '\r') {
                     // Expr normalizes a literal's line breaks before unescaping it.
                     out.append('\n');
@@ -514,6 +555,7 @@ final class Expression {
                 case 'u' -> out.appendCodePoint(digits(4, 16, start));
                 case 'U' -> out.appendCodePoint(digits(8, 16, start));
                 case '0', '1', '2', '3' -> {
+                    // Include the first octal digit already consumed by the caller.
                     at--;
                     out.appendCodePoint(digits(3, 8, start));
                 }
@@ -522,9 +564,12 @@ final class Expression {
         }
 
         private int digits(int count, int radix, int start) {
+            // Require the full escape before advancing the lexer.
             if (at + count > source.length()) {
                 throw new SyntaxException("unable to unescape string", start);
             }
+
+            // Reject signed values and code points outside the Unicode range.
             String digits = source.substring(at, at + count);
             try {
                 int value = Integer.parseUnsignedInt(digits, radix);
@@ -607,7 +652,11 @@ final class Expression {
             Token token = current();
             if (!token.is(kind, value)) {
                 throw new SyntaxException(
-                        "expected " + (value == null ? kind : value) + ", got '" + token.value + "'",
+                        "expected "
+                                + (value == null ? kind : value)
+                                + ", got '"
+                                + token.value
+                                + "'",
                         token.offset);
             }
             at++;
@@ -617,6 +666,7 @@ final class Expression {
         /** Expressions separated by {@code ;}, whose value is the last one's. */
         @Nonnull
         Node sequence() {
+            // Allow a final semicolon without requiring another expression.
             List<Node> nodes = new ArrayList<>(List.of(expression(0)));
             while (accept(Kind.OPERATOR, ";")) {
                 if (current().is(Kind.EOF, null)) {
@@ -624,9 +674,13 @@ final class Expression {
                 }
                 nodes.add(expression(0));
             }
+
+            // Avoid wrapping a single expression in a sequence node.
             if (nodes.size() == 1) {
                 return nodes.getFirst();
             }
+
+            // Evaluate in source order and return the final value.
             return scope -> {
                 Object value = null;
                 for (Node node : nodes) {
@@ -636,29 +690,40 @@ final class Expression {
             };
         }
 
-        /** Precedence climbing as in parseExpression. All supported operators are left-associative. */
+        /**
+         * Precedence climbing as in parseExpression. All supported operators are left-associative.
+         */
         @Nonnull
         private Node expression(int precedence) {
+            // Reserve the binding name only for the body of the let expression.
             if (precedence == 0 && accept(Kind.OPERATOR, "let")) {
                 Token binding = expect(Kind.IDENTIFIER, null);
                 String name = binding.value;
-                if (variables.contains(name) || functions.contains(name) || BUILTINS.contains(name)) {
+                if (variables.contains(name)
+                        || functions.contains(name)
+                        || BUILTINS.contains(name)) {
                     throw new SyntaxException("cannot redeclare " + name, binding.offset);
                 }
+
                 expect(Kind.OPERATOR, "=");
                 Node value = expression(0);
                 expect(Kind.OPERATOR, ";");
+
                 variables.add(name);
                 Node body = sequence();
                 variables.remove(name);
                 return scope -> body.eval(scope.bind(name, value.eval(scope)));
             }
+
+            // Consume binary operators that bind at least as tightly as the caller requires.
             Node left = unary();
             String previous = "";
             while (current().kind == Kind.OPERATOR) {
                 Token token = current();
                 String op = token.value;
                 boolean negate = false;
+
+                // Treat "not in" and similar pairs as one negated operation.
                 if (op.equals("not")) {
                     Token next = tokens.get(at + 1);
                     if (next.kind != Kind.OPERATOR
@@ -670,6 +735,8 @@ final class Expression {
                     op = next.value;
                     negate = true;
                 }
+
+                // Leave lower-precedence operators for the caller.
                 Integer p = BINARY.get(op);
                 if (p == null || p < precedence) {
                     break;
@@ -677,6 +744,7 @@ final class Expression {
                 if (previous.equals("??") && !op.equals("??")) {
                     throw new SyntaxException("?? cannot be mixed with " + op, token.offset);
                 }
+
                 at++;
                 Node binary =
                         COMPARISONS.contains(op)
@@ -685,15 +753,19 @@ final class Expression {
                 left = negate ? scope -> !truth(binary.eval(scope)) : binary;
                 previous = op;
             }
+
+            // Parse the conditional after its entire condition has been assembled.
             if (precedence == 0) {
                 left = conditional(left);
             }
+
             return left;
         }
 
         /** {@code a < b < c} means {@code a < b && b < c}, as in parseComparison. */
         @Nonnull
         private Node comparison(@Nonnull Node left, @Nonnull String op, int precedence) {
+            // Use the right operand of each comparison as the left operand of the next.
             Node operand = expression(precedence + 1);
             Node root = binary(op, left, operand);
             while (current().kind == Kind.OPERATOR && COMPARISONS.contains(current().value)) {
@@ -703,12 +775,14 @@ final class Expression {
                 root = binary("&&", root, binary(next, operand, right));
                 operand = right;
             }
+
             return root;
         }
 
         @Nonnull
         private Node conditional(@Nonnull Node node) {
             while (accept(Kind.OPERATOR, "?")) {
+                // An omitted middle branch reuses the condition as its value.
                 Node condition = node;
                 Node then;
                 if (accept(Kind.OPERATOR, ":")) {
@@ -717,6 +791,8 @@ final class Expression {
                     then = expression(0);
                     expect(Kind.OPERATOR, ":");
                 }
+
+                // Evaluate only the chosen branch in the caller's scope.
                 Node otherwise = expression(0);
                 node =
                         scope ->
@@ -724,11 +800,13 @@ final class Expression {
                                         ? then.eval(scope)
                                         : otherwise.eval(scope);
             }
+
             return node;
         }
 
         @Nonnull
         private Node unary() {
+            // Logical negation and numeric signs bind at different precedences.
             Token token = current();
             if (token.is(Kind.OPERATOR, "!") || token.is(Kind.OPERATOR, "not")) {
                 at++;
@@ -741,6 +819,8 @@ final class Expression {
                 boolean minus = token.value.equals("-");
                 return postfix(scope -> negate(operand.eval(scope), minus));
             }
+
+            // Allow property access and indexing after grouped expressions and predicate variables.
             if (accept(Kind.BRACKET, "(")) {
                 Node inner = sequence();
                 expect(Kind.BRACKET, ")");
@@ -749,6 +829,7 @@ final class Expression {
             if (predicateDepth > 0 && accept(Kind.OPERATOR, "#")) {
                 return postfix(scope -> scope.lookup("#"));
             }
+
             return postfix(primary());
         }
 
@@ -763,6 +844,7 @@ final class Expression {
                         case "false" -> new Constant(false);
                         case "nil" -> new Constant(null);
                         default -> {
+                            // Check function names separately from variable references.
                             if (current().is(Kind.BRACKET, "(")) {
                                 if (!BUILTINS.contains(token.value)
                                         && !functions.contains(token.value)) {
@@ -771,6 +853,7 @@ final class Expression {
                                 }
                                 yield call(token.value);
                             }
+
                             String name = token.value;
                             if (!variables.contains(name)) {
                                 throw new SyntaxException("unknown name " + name, token.offset);
@@ -800,6 +883,7 @@ final class Expression {
         /** An array literal. A list of constants is built once, so callers can cache on it. */
         @Nonnull
         private Node array() {
+            // Parse comma-separated expressions, allowing a trailing comma.
             List<Node> items = new ArrayList<>();
             while (!current().is(Kind.BRACKET, "]")) {
                 if (!items.isEmpty()) {
@@ -811,9 +895,13 @@ final class Expression {
                 items.add(expression(0));
             }
             expect(Kind.BRACKET, "]");
+
+            // Share constant arrays across evaluations.
             if (items.stream().allMatch(i -> i instanceof Constant(var value) && value != null)) {
                 return new Constant(items.stream().map(i -> ((Constant) i).value).toList());
             }
+
+            // Evaluate dynamic entries in the current scope.
             return scope -> {
                 List<Object> values = new ArrayList<>(items.size());
                 for (Node item : items) {
@@ -827,6 +915,7 @@ final class Expression {
         private static Object number(@Nonnull Token token) {
             String value = token.value.toLowerCase(Locale.ROOT);
             try {
+                // Handle base prefixes before looking for a decimal exponent.
                 if (value.startsWith("0x")) {
                     return Long.parseLong(value.substring(2), 16);
                 }
@@ -836,6 +925,7 @@ final class Expression {
                 if (value.startsWith("0b")) {
                     return Long.parseLong(value.substring(2), 2);
                 }
+
                 if (value.contains(".") || value.contains("e")) {
                     return Double.parseDouble(value);
                 }
@@ -849,6 +939,7 @@ final class Expression {
         private Node postfix(@Nonnull Node node) {
             while (true) {
                 if (current().is(Kind.OPERATOR, ".") || current().is(Kind.OPERATOR, "?.")) {
+                    // Accept operator words as field names after a dot.
                     boolean optional = current().value.equals("?.");
                     at++;
                     Token property = current();
@@ -856,6 +947,8 @@ final class Expression {
                         throw new SyntaxException("expected name", property.offset);
                     }
                     at++;
+
+                    // Evaluate the receiver once, including for optional access.
                     Node target = node;
                     String key = property.value;
                     node =
@@ -864,6 +957,7 @@ final class Expression {
                                 return optional && value == null ? null : member(value, key);
                             };
                 } else if (accept(Kind.BRACKET, "[")) {
+                    // A colon distinguishes a slice with optional bounds from a single index.
                     Node target = node;
                     if (accept(Kind.OPERATOR, ":")) {
                         Node to = current().is(Kind.BRACKET, "]") ? null : expression(0);
@@ -887,12 +981,16 @@ final class Expression {
         @Nonnull
         private Node call(@Nonnull String name) {
             expect(Kind.BRACKET, "(");
+
+            // The second argument to map is a predicate with its own item binding.
             if (name.equals("map")) {
                 Node array = expression(0);
                 expect(Kind.OPERATOR, ",");
                 Node predicate = predicate();
                 accept(Kind.OPERATOR, ",");
                 expect(Kind.BRACKET, ")");
+
+                // Bind # separately for each item.
                 return scope -> {
                     List<Object> mapped = new ArrayList<>();
                     for (Object item : list(array.eval(scope))) {
@@ -901,6 +999,8 @@ final class Expression {
                     return mapped;
                 };
             }
+
+            // Ordinary calls take a list of expressions and an optional trailing comma.
             List<Node> arguments = new ArrayList<>();
             while (!current().is(Kind.BRACKET, ")")) {
                 if (!arguments.isEmpty()) {
@@ -912,11 +1012,14 @@ final class Expression {
                 arguments.add(expression(0));
             }
             expect(Kind.BRACKET, ")");
+
+            // Evaluate arguments before dispatching to a supplied function or a built-in.
             return scope -> {
                 List<Object> values = new ArrayList<>(arguments.size());
                 for (Node argument : arguments) {
                     values.add(argument.eval(scope));
                 }
+
                 Function supplied = scope.functions.get(name);
                 return supplied != null ? supplied.apply(values) : builtin(name, values);
             };
@@ -925,13 +1028,16 @@ final class Expression {
         /** A predicate: one expression, or a sequence in braces. {@code #} is the item. */
         @Nonnull
         private Node predicate() {
+            // Allow # only while parsing the predicate body.
             boolean braces = accept(Kind.BRACKET, "{");
             predicateDepth++;
             Node body = braces ? sequence() : expression(0);
             predicateDepth--;
+
             if (braces) {
                 expect(Kind.BRACKET, "}");
             }
+
             return body;
         }
 
@@ -940,10 +1046,11 @@ final class Expression {
             return switch (op) {
                 case "||", "or" -> scope -> truth(left.eval(scope)) || truth(right.eval(scope));
                 case "&&", "and" -> scope -> truth(left.eval(scope)) && truth(right.eval(scope));
-                case "??" -> scope -> {
-                    Object value = left.eval(scope);
-                    return value != null ? value : right.eval(scope);
-                };
+                case "??" ->
+                        scope -> {
+                            Object value = left.eval(scope);
+                            return value != null ? value : right.eval(scope);
+                        };
                 case "matches" -> matches(left, right);
                 default -> scope -> apply(op, left.eval(scope), right.eval(scope));
             };
@@ -959,17 +1066,21 @@ final class Expression {
                 } catch (PatternSyntaxException e) {
                     throw new SyntaxException("invalid pattern: " + e.getDescription(), 0);
                 }
+
                 return scope -> {
                     Object value = left.eval(scope);
                     return value != null && compiled.matcher(text(string(value))).find();
                 };
             }
+
+            // Dynamic patterns can be checked only after both operands have been evaluated.
             return scope -> {
                 Object value = left.eval(scope);
                 Object pattern = right.eval(scope);
                 if (value == null || pattern == null) {
                     return false;
                 }
+
                 try {
                     return Pattern.compile(text(string(pattern)))
                             .matcher(text(string(value)))
@@ -994,9 +1105,7 @@ final class Expression {
             case "in" -> in(a, b);
             case "<", ">", "<=", ">=" -> compare(op, a, b);
             case "+" ->
-                    a instanceof String x && b instanceof String y
-                            ? x + y
-                            : arithmetic(op, a, b);
+                    a instanceof String x && b instanceof String y ? x + y : arithmetic(op, a, b);
             default -> arithmetic(op, a, b);
         };
     }
@@ -1007,11 +1116,13 @@ final class Expression {
             case List<?> items -> items.stream().anyMatch(item -> equal(item, needle));
             case Map<?, ?> map -> map.containsKey(needle);
             default ->
-                    throw new EvaluationException("operator in not defined on " + typeName(haystack));
+                    throw new EvaluationException(
+                            "operator in not defined on " + typeName(haystack));
         };
     }
 
     private static boolean compare(@Nonnull String op, @Nullable Object a, @Nullable Object b) {
+        // Compare integers directly to avoid losing precision in a floating-point conversion.
         int order;
         if (a instanceof String x && b instanceof String y) {
             order = x.compareTo(y);
@@ -1023,6 +1134,7 @@ final class Expression {
             throw new EvaluationException(
                     "invalid operation " + typeName(a) + " " + op + " " + typeName(b));
         }
+
         return switch (op) {
             case "<" -> order < 0;
             case ">" -> order > 0;
@@ -1037,6 +1149,8 @@ final class Expression {
             throw new EvaluationException(
                     "invalid operation " + typeName(a) + " " + op + " " + typeName(b));
         }
+
+        // Division uses floating point, while remainder requires an integer divisor.
         if (op.equals("/")) {
             return toDouble(a) / toDouble(b);
         }
@@ -1047,6 +1161,8 @@ final class Expression {
             }
             return toLong(a) % divisor;
         }
+
+        // Preserve integer arithmetic when both operands are integers.
         if (a instanceof Long x && b instanceof Long y) {
             return switch (op) {
                 case "+" -> x + y;
@@ -1054,6 +1170,7 @@ final class Expression {
                 default -> x * y;
             };
         }
+
         double x = toDouble(a);
         double y = toDouble(b);
         return switch (op) {
@@ -1068,6 +1185,7 @@ final class Expression {
         if (!isNumber(value)) {
             throw new EvaluationException("invalid operation on " + typeName(value));
         }
+
         if (!minus) {
             return value;
         }
@@ -1075,8 +1193,7 @@ final class Expression {
     }
 
     /** Expr's runtime.Fetch. A string index yields a byte. */
-    @Nullable
-    private static Object member(@Nullable Object target, @Nullable Object key) {
+    @Nullable private static Object member(@Nullable Object target, @Nullable Object key) {
         if (target instanceof Map<?, ?> map) {
             return map.get(key);
         }
@@ -1090,13 +1207,16 @@ final class Expression {
     }
 
     private static int index(@Nullable Object key, int length) {
+        // Negative indexes count back from the end of the sequence.
         long i = toLong(key);
         if (i < 0) {
             i += length;
         }
+
         if (i < 0 || i >= length) {
             throw new EvaluationException("index out of range: " + i + " (length " + length + ")");
         }
+
         return (int) i;
     }
 
@@ -1104,6 +1224,7 @@ final class Expression {
     @Nonnull
     private static Node slice(@Nonnull Node target, @Nullable Node from, @Nullable Node to) {
         return scope -> {
+            // String bounds use byte offsets and list bounds use element positions.
             Object value = target.eval(scope);
             int length;
             if (value instanceof String s) {
@@ -1113,10 +1234,13 @@ final class Expression {
             } else {
                 throw new EvaluationException("cannot slice " + typeName(value));
             }
+
+            // Resolve negative bounds from the end and clamp reversed slices to an empty range.
             long a = from == null ? 0 : toLong(from.eval(scope));
             long b = to == null ? length : toLong(to.eval(scope));
             int end = Math.clamp(b < 0 ? length + b : b, 0, length);
             int start = Math.clamp(a < 0 ? length + a : a, 0, end);
+
             return value instanceof String s
                     ? s.substring(start, end)
                     : new ArrayList<>(((List<?>) value).subList(start, end));
@@ -1126,12 +1250,14 @@ final class Expression {
     /** Expr's string length is utf8.RuneCountInString, even for a slice ending mid-rune. */
     static long length(@Nullable Object value) {
         if (value instanceof String s) {
+            // Count runes, consuming one byte for each invalid encoding.
             int count = 0;
             for (int i = 0; i < s.length(); i += Math.max(1, runeWidth(s, i))) {
                 count++;
             }
             return count;
         }
+
         if (value instanceof List<?> items) {
             return items.size();
         }
@@ -1141,8 +1267,7 @@ final class Expression {
         throw new EvaluationException("invalid argument for len: " + typeName(value));
     }
 
-    @Nullable
-    private static Object builtin(@Nonnull String name, @Nonnull List<Object> args) {
+    @Nullable private static Object builtin(@Nonnull String name, @Nonnull List<Object> args) {
         return switch (name) {
             case "len" -> length(argument(args, 0, name));
             case "lower" -> lowerCase(string(argument(args, 0, name)));
@@ -1185,8 +1310,7 @@ final class Expression {
         };
     }
 
-    @Nullable
-    private static Object argument(@Nonnull List<Object> args, int index, @Nonnull String name) {
+    @Nullable private static Object argument(@Nonnull List<Object> args, int index, @Nonnull String name) {
         if (index >= args.size()) {
             throw new EvaluationException("not enough arguments for " + name);
         }
@@ -1196,10 +1320,13 @@ final class Expression {
     /** Go's base64.StdEncoding.DecodeString: padding is required, and line breaks are ignored. */
     @Nonnull
     private static String fromBase64(@Nonnull String encoded) {
+        // Ignore line breaks but require complete groups of four base64 characters.
         String stripped = encoded.replace("\r", "").replace("\n", "");
         if (stripped.length() % 4 != 0) {
             throw new EvaluationException("illegal base64 data");
         }
+
+        // Preserve arbitrary decoded bytes, including invalid UTF-8.
         try {
             return new String(Base64.getDecoder().decode(stripped), StandardCharsets.ISO_8859_1);
         } catch (IllegalArgumentException e) {
@@ -1212,6 +1339,7 @@ final class Expression {
     private static List<Object> split(@Nonnull String s, @Nonnull String separator) {
         List<Object> parts = new ArrayList<>();
         if (separator.isEmpty()) {
+            // An empty separator splits on rune boundaries.
             for (int i = 0; i < s.length(); ) {
                 int width = Math.max(1, runeWidth(s, i));
                 parts.add(s.substring(i, i + width));
@@ -1219,11 +1347,14 @@ final class Expression {
             }
             return parts;
         }
+
+        // Advance past each whole separator and retain any trailing empty field.
         int start = 0;
         for (int i = s.indexOf(separator); i >= 0; i = s.indexOf(separator, start)) {
             parts.add(s.substring(start, i));
             start = i + separator.length();
         }
+
         parts.add(s.substring(start));
         return parts;
     }
@@ -1235,6 +1366,7 @@ final class Expression {
         if (count == 0 || old.equals(replacement)) {
             return s;
         }
+
         StringBuilder out = new StringBuilder();
         long done = 0;
         if (old.isEmpty()) {
@@ -1251,6 +1383,8 @@ final class Expression {
             }
             return out.toString();
         }
+
+        // Replace nonoverlapping matches up to the requested count.
         int start = 0;
         for (int i = s.indexOf(old);
                 i >= 0 && (count < 0 || done < count);
@@ -1259,6 +1393,7 @@ final class Expression {
             start = i + old.length();
             done++;
         }
+
         return out.append(s, start, s.length()).toString();
     }
 
@@ -1310,12 +1445,14 @@ final class Expression {
     }
 
     private static boolean equal(@Nullable Object a, @Nullable Object b) {
+        // Preserve the full integer range when both operands are integral.
         if (a instanceof Long x && b instanceof Long y) {
             return x.longValue() == y.longValue();
         }
         if (isNumber(a) && isNumber(b)) {
             return toDouble(a) == toDouble(b);
         }
+
         return Objects.equals(a, b);
     }
 

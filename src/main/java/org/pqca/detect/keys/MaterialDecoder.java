@@ -19,7 +19,14 @@ package org.pqca.detect.keys;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
+import java.io.IOException;
+import java.io.StringReader;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.bouncycastle.asn1.ASN1BitString;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1Encoding;
@@ -65,15 +72,6 @@ import org.pqca.detect.keys.DecodedMaterial.OpenSslTrust;
 import org.pqca.detect.keys.DecodedMaterial.PemCipher;
 import org.pqca.detect.keys.DecodedMaterial.Pkcs8Scheme;
 
-import java.io.IOException;
-import java.io.StringReader;
-import java.math.BigInteger;
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-
 /** Decodes keys and certificates. Private key bytes stay in the decoder. */
 final class MaterialDecoder {
     private MaterialDecoder() {}
@@ -105,28 +103,37 @@ final class MaterialDecoder {
                         ? List.of()
                         : List.of(OpenSshDecoder.privateKey(object.getContent()));
             }
+
             // Some tools label a PKCS#7 bundle CERTIFICATE, which the certificate parser rejects.
             if (label.equals("CERTIFICATE")) {
                 @Nullable PemObject object = parser.readPemObject();
                 return object == null ? List.of() : certificateOrBundle(object.getContent());
             }
+
             // OpenSSL appends local trust settings (X509_AUX) to the signed certificate.
             if (label.equals("TRUSTED CERTIFICATE")) {
                 @Nullable PemObject object = parser.readPemObject();
-                return object == null ? List.of() : List.of(trustedCertificate(object.getContent()));
+                return object == null
+                        ? List.of()
+                        : List.of(trustedCertificate(object.getContent()));
             }
+
+            // Let the standard parser dispatch the remaining PEM types.
             return switch (parser.readObject()) {
                 case X509CertificateHolder holder -> List.of(new DecodedCertificate(holder, "PEM"));
                 // A PKCS7 or CMS block holds a certificate set, as a .p7b in PEM form does.
                 case ContentInfo info -> certificateSet(info, "PEM");
-                case PEMKeyPair pair -> List.of(new DecodedPrivateKey(pair.getPrivateKeyInfo(), "PEM"));
+                case PEMKeyPair pair ->
+                        List.of(new DecodedPrivateKey(pair.getPrivateKeyInfo(), "PEM"));
                 case PrivateKeyInfo info -> List.of(new DecodedPrivateKey(info, "PEM"));
                 case SubjectPublicKeyInfo info -> List.of(new DecodedPublicKey(info));
                 case PKCS10CertificationRequest request -> requestKey(request.toASN1Structure());
                 case PKCS8EncryptedPrivateKeyInfo info ->
                         List.of(
                                 new EncryptedPrivateKey(
-                                        "PEM", null, new Pkcs8Scheme(info.getEncryptionAlgorithm())));
+                                        "PEM",
+                                        null,
+                                        new Pkcs8Scheme(info.getEncryptionAlgorithm())));
                 case PEMEncryptedKeyPair pair ->
                         List.of(
                                 new EncryptedPrivateKey(
@@ -140,6 +147,7 @@ final class MaterialDecoder {
 
     @Nonnull
     private static List<DecodedMaterial> der(@Nonnull byte[] bytes) throws IOException {
+        // Require enough fields to distinguish the supported sequence layouts.
         if (!(ASN1Primitive.fromByteArray(bytes) instanceof ASN1Sequence sequence)
                 || sequence.size() < 2) {
             return List.of();
@@ -153,6 +161,7 @@ final class MaterialDecoder {
                 && second instanceof ASN1TaggedObject) {
             return certificateSet(ContentInfo.getInstance(sequence), "DER");
         }
+
         if (sequence.size() == 3
                 && first instanceof ASN1Sequence signed
                 && second instanceof ASN1Sequence
@@ -166,9 +175,13 @@ final class MaterialDecoder {
                     new DecodedCertificate(
                             new X509CertificateHolder(Certificate.getInstance(sequence)), "DER"));
         }
-        if (sequence.size() == 2 && first instanceof ASN1Sequence && second instanceof ASN1BitString) {
+
+        if (sequence.size() == 2
+                && first instanceof ASN1Sequence
+                && second instanceof ASN1BitString) {
             return List.of(new DecodedPublicKey(SubjectPublicKeyInfo.getInstance(sequence)));
         }
+
         if (sequence.size() == 2
                 && first instanceof ASN1Sequence
                 && second instanceof ASN1OctetString) {
@@ -180,6 +193,8 @@ final class MaterialDecoder {
                                     "DER", null, new Pkcs8Scheme(info.getEncryptionAlgorithm())))
                     : List.of();
         }
+
+        // Private key containers and traditional keys start with an integer.
         if (!(first instanceof ASN1Integer number)) {
             return List.of();
         }
@@ -194,6 +209,7 @@ final class MaterialDecoder {
         if (!Arrays.equals(bytes, sequence.getEncoded(ASN1Encoding.DER))) {
             return List.of();
         }
+
         if (second instanceof ASN1Integer exponent) {
             return switch (sequence.size()) {
                 case 2 -> rsaPublicKey(number.getValue(), exponent.getValue());
@@ -201,9 +217,11 @@ final class MaterialDecoder {
                 default -> List.of();
             };
         }
+
         if (number.hasValue(1) && second instanceof ASN1OctetString && sequence.size() >= 3) {
             return ecPrivateKey(ECPrivateKey.getInstance(sequence));
         }
+
         return List.of();
     }
 
@@ -217,6 +235,7 @@ final class MaterialDecoder {
                 || exponent.compareTo(BigInteger.ONE) <= 0) {
             return List.of();
         }
+
         var key = new RSAKeyParameters(false, modulus, exponent);
         return List.of(
                 new DecodedPublicKey(SubjectPublicKeyInfoFactory.createSubjectPublicKeyInfo(key)));
@@ -225,6 +244,7 @@ final class MaterialDecoder {
     @Nonnull
     private static List<DecodedMaterial> rsaPrivateKey(@Nonnull ASN1Sequence sequence)
             throws IOException {
+        // Validate the required RSA fields before wrapping the key as PKCS#8.
         RSAPrivateKey key = RSAPrivateKey.getInstance(sequence);
         if (key.getModulus().bitLength() < 512
                 || !key.getModulus().testBit(0)
@@ -235,19 +255,26 @@ final class MaterialDecoder {
                 || !validOtherPrimes(sequence, key.getVersion())) {
             return List.of();
         }
+
         var rsa = new AlgorithmIdentifier(PKCSObjectIdentifiers.rsaEncryption, DERNull.INSTANCE);
         return List.of(new DecodedPrivateKey(new PrivateKeyInfo(rsa, key), "DER"));
     }
 
     /** RFC 8017: only the multi-prime version has a nonempty list of extra CRT triples. */
-    private static boolean validOtherPrimes(@Nonnull ASN1Sequence sequence, @Nonnull BigInteger version) {
+    private static boolean validOtherPrimes(
+            @Nonnull ASN1Sequence sequence, @Nonnull BigInteger version) {
+        // Two-prime keys use version zero and have no extra prime information.
         if (sequence.size() == 9) {
             return version.equals(BigInteger.ZERO);
         }
+
+        // Multi-prime keys require a nonempty sequence of additional prime records.
         ASN1Sequence others = ASN1Sequence.getInstance(sequence.getObjectAt(9));
         if (!version.equals(BigInteger.ONE) || others.size() == 0) {
             return false;
         }
+
+        // Each record contains a prime, an exponent and a coefficient.
         for (var entry : others) {
             if (!(entry instanceof ASN1Sequence triple)
                     || triple.size() != 3
@@ -255,6 +282,7 @@ final class MaterialDecoder {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -266,11 +294,13 @@ final class MaterialDecoder {
                 return false;
             }
         }
+
         return true;
     }
 
     @Nonnull
-    private static List<DecodedMaterial> ecPrivateKey(@Nonnull ECPrivateKey key) throws IOException {
+    private static List<DecodedMaterial> ecPrivateKey(@Nonnull ECPrivateKey key)
+            throws IOException {
         // A version and an octet string alone are ambiguous. A standalone RFC 5915 key
         // carries its own curve in [0]; the public point in [1] is optional.
         var parameters = key.getParametersObject();
@@ -285,6 +315,8 @@ final class MaterialDecoder {
                 || key.getPrivateKey().getOctetsLength() != (curve.getN().bitLength() + 7) / 8) {
             return List.of();
         }
+
+        // Reject out-of-range scalars and an optional public point at infinity.
         BigInteger scalar = key.getKey();
         if (scalar.signum() == 0 || scalar.compareTo(curve.getN()) >= 0) {
             return List.of();
@@ -293,6 +325,7 @@ final class MaterialDecoder {
         if (point != null && curve.getCurve().decodePoint(point.getOctets()).isInfinity()) {
             return List.of();
         }
+
         var ec = new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, parameters);
         return List.of(new DecodedPrivateKey(new PrivateKeyInfo(ec, key), "DER"));
     }
@@ -314,6 +347,7 @@ final class MaterialDecoder {
                 && CMSObjectIdentifiers.signedData.equals(sequence.getObjectAt(0))) {
             return certificateSet(ContentInfo.getInstance(sequence), "PEM");
         }
+
         return List.of(new DecodedCertificate(new X509CertificateHolder(der), "PEM"));
     }
 
@@ -322,17 +356,21 @@ final class MaterialDecoder {
     private static DecodedCertificate trustedCertificate(@Nonnull byte[] content)
             throws IOException {
         try (ASN1InputStream input = new ASN1InputStream(content)) {
+            // Read the signed certificate independently of the trailing OpenSSL metadata.
             @Nullable ASN1Primitive certificate = input.readObject();
             if (certificate == null) {
                 throw new IOException("Empty trusted certificate block");
             }
             var holder = new X509CertificateHolder(Certificate.getInstance(certificate));
+
+            // Preserve the certificate even when the trust settings are malformed.
             @Nullable OpenSslTrust trust;
             try {
                 trust = trustSettings(input.readObject());
             } catch (IOException | RuntimeException malformed) {
                 trust = OpenSslTrust.UNREADABLE;
             }
+
             return new DecodedCertificate(holder, "PEM", trust);
         }
     }
@@ -345,11 +383,12 @@ final class MaterialDecoder {
      *
      * @throws IllegalArgumentException for a field OpenSSL's trust store would reject
      */
-    @Nullable
-    private static OpenSslTrust trustSettings(@Nullable ASN1Primitive aux) {
+    @Nullable private static OpenSslTrust trustSettings(@Nullable ASN1Primitive aux) {
         if (aux == null) {
             return null;
         }
+
+        // Track field order to reject duplicate or misplaced trust settings.
         @Nullable List<ASN1ObjectIdentifier> trusted = null;
         @Nullable List<ASN1ObjectIdentifier> rejected = null;
         int position = 0;
@@ -365,6 +404,7 @@ final class MaterialDecoder {
                 rejected = purposes(ASN1Sequence.getInstance((ASN1TaggedObject) field, false));
             }
         }
+
         return trusted == null && rejected == null ? null : OpenSslTrust.of(trusted, rejected);
     }
 
@@ -386,6 +426,7 @@ final class MaterialDecoder {
         for (ASN1Encodable identifier : identifiers) {
             purposes.add(ASN1ObjectIdentifier.getInstance(identifier));
         }
+
         return List.copyOf(purposes);
     }
 
@@ -404,6 +445,7 @@ final class MaterialDecoder {
     @Nonnull
     private static List<DecodedMaterial> certificateSet(
             @Nonnull ContentInfo info, @Nonnull String format) {
+        // Only SignedData can supply the certificate set we need.
         if (!CMSObjectIdentifiers.signedData.equals(info.getContentType())) {
             return List.of();
         }
@@ -411,6 +453,8 @@ final class MaterialDecoder {
         if (set == null) {
             return List.of();
         }
+
+        // Decode each certificate independently so one malformed entry cannot hide its siblings.
         List<DecodedMaterial> certificates = new ArrayList<>();
         for (ASN1Encodable entry : set) {
             try {
@@ -421,11 +465,11 @@ final class MaterialDecoder {
                 // Report the rest of the set.
             }
         }
+
         return certificates;
     }
 
-    @Nullable
-    private static String legacyKeyType(@Nonnull String label) {
+    @Nullable private static String legacyKeyType(@Nonnull String label) {
         // A legacy encrypted block names its key type in the label.
         return switch (label) {
             case "RSA PRIVATE KEY" -> "RSA";

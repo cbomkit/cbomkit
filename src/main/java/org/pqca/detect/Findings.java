@@ -17,17 +17,14 @@
  */
 package org.pqca.detect;
 
-import jakarta.annotation.Nonnull;
-
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
-
-import org.bouncycastle.cert.X509CertificateHolder;
-
+import jakarta.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.function.BiConsumer;
+import org.bouncycastle.cert.X509CertificateHolder;
 
 /** The nodes found in one file so far and the lines that already belong to one of them. */
 public final class Findings {

@@ -17,9 +17,6 @@
  */
 package org.pqca.detect.keys;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.KeyLength;
@@ -30,7 +27,9 @@ import com.ibm.mapper.model.algorithms.ECDSA;
 import com.ibm.mapper.model.algorithms.RSA;
 import com.ibm.mapper.model.algorithms.RSAssaPSS;
 import com.ibm.mapper.utils.DetectionLocation;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.security.Provider;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.CertException;
 import org.bouncycastle.cert.X509CertificateHolder;
@@ -39,8 +38,6 @@ import org.bouncycastle.operator.OperatorCreationException;
 import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder;
 import org.pqca.detect.mapping.AlgorithmIdentifiers;
 
-import java.security.Provider;
-
 /** Decode the signature first, then supply signing-key parameters after verification. */
 final class CertificateSignature {
     // The JDK's EC provider accepts named curves but rejects explicit curve parameters.
@@ -48,13 +45,12 @@ final class CertificateSignature {
 
     private CertificateSignature() {}
 
-    @Nullable
-    static Algorithm algorithm(
+    @Nullable static Algorithm algorithm(
             @Nonnull X509CertificateHolder holder, @Nonnull DetectionLocation location) {
-        @Nullable
-        Algorithm signature =
+        @Nullable Algorithm signature =
                 AlgorithmIdentifiers.signatureAlgorithm(holder.getSignatureAlgorithm(), location)
                         .orElse(null);
+
         if (signature instanceof RSA || signature instanceof RSAssaPSS) {
             // RFC 8017: a PKCS#1 v1.5 or PSS signature is the size of the issuer's modulus
             // rounded up to a whole octet.
@@ -63,6 +59,7 @@ final class CertificateSignature {
                 signature.put(new KeyLength(bytes * Byte.SIZE, location));
             }
         }
+
         return signature;
     }
 
@@ -78,7 +75,8 @@ final class CertificateSignature {
         }
     }
 
-    static boolean verifies(@Nonnull X509CertificateHolder holder, @Nonnull SubjectPublicKeyInfo key) {
+    static boolean verifies(
+            @Nonnull X509CertificateHolder holder, @Nonnull SubjectPublicKeyInfo key) {
         try {
             var verifier = new JcaContentVerifierProviderBuilder().setProvider(BC);
             return holder.isSignatureValid(verifier.build(key));

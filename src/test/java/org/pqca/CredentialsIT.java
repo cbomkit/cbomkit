@@ -19,21 +19,18 @@ package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import jakarta.annotation.Nonnull;
-
 import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
-
-import org.pqca.detect.Findings;
-import org.pqca.detect.credentials.CredentialDetector;
-import org.pqca.files.FileContent;
-import org.pqca.scan.ScanRequest.Confidence;
-import org.junit.jupiter.api.Test;
-
+import jakarta.annotation.Nonnull;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.pqca.detect.Findings;
+import org.pqca.detect.credentials.Confidence;
+import org.pqca.detect.credentials.CredentialDetector;
+import org.pqca.files.FileContent;
 
 class CredentialsIT {
     @Nonnull private static final Path SECRETS = PackagedCli.FILE_FIXTURES.resolve("secrets");
@@ -42,12 +39,15 @@ class CredentialsIT {
     private static List<Credential> credentials(
             @Nonnull String path, @Nonnull String text, @Nonnull Findings findings) {
         new CredentialDetector(Confidence.DEFAULT).detect(FileContent.ofText(path, text), findings);
+
+        // Keep only credential findings for comparison with the fixture baseline.
         List<Credential> credentials = new ArrayList<>();
         for (INode node : findings.nodes()) {
             if (node instanceof Credential credential) {
                 credentials.add(credential);
             }
         }
+
         return credentials;
     }
 
@@ -65,7 +65,11 @@ class CredentialsIT {
                                 .replace(file.getFileSystem().getSeparator(), "/");
                 for (Credential hit : credentials(path, Files.readString(file), new Findings())) {
                     hits.add(
-                            path + ":" + hit.getDetectionContext().lineNumber() + " " + hit.asString());
+                            path
+                                    + ":"
+                                    + hit.getDetectionContext().lineNumber()
+                                    + " "
+                                    + hit.asString());
                 }
             }
         }

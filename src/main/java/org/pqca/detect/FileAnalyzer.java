@@ -17,18 +17,21 @@
  */
 package org.pqca.detect;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.ibm.output.cyclondx.CBOMOptions;
 import com.ibm.output.cyclondx.CBOMOutputFile;
 import com.ibm.output.cyclondx.CBOMOutputFileFactory;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
 import org.cyclonedx.Version;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.LifecycleChoice;
 import org.cyclonedx.model.Property;
 import org.pqca.detect.config.OpenSslConfigDetector;
+import org.pqca.detect.credentials.Confidence;
 import org.pqca.detect.credentials.CredentialDetector;
 import org.pqca.detect.keys.CcadbSnapshot;
 import org.pqca.detect.keys.CertificateInventory;
@@ -37,12 +40,6 @@ import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.FileContent;
 import org.pqca.files.FileTree;
 import org.pqca.output.CbomWriter;
-import org.pqca.scan.ScanRequest.Confidence;
-
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Optional;
 
 /** Runs the file detectors over every file of a tree and collects one report. */
 public final class FileAnalyzer {
@@ -53,7 +50,9 @@ public final class FileAnalyzer {
      */
     @Nonnull
     public static Bom analyze(
-            @Nonnull FileTree tree, @Nullable LifecycleChoice.Phase phase, @Nonnull Version specVersion)
+            @Nonnull FileTree tree,
+            @Nullable LifecycleChoice.Phase phase,
+            @Nonnull Version specVersion)
             throws IOException {
         return analyze(tree, phase, specVersion, Confidence.DEFAULT);
     }
@@ -65,7 +64,13 @@ public final class FileAnalyzer {
             @Nonnull Version specVersion,
             @Nonnull Confidence confidence)
             throws IOException {
-        return analyze(tree, phase, specVersion, confidence, null, new TrustStoreLocations(List.of(), null));
+        return analyze(
+                tree,
+                phase,
+                specVersion,
+                confidence,
+                null,
+                new TrustStoreLocations(List.of(), null));
     }
 
     /**
@@ -89,6 +94,8 @@ public final class FileAnalyzer {
                         new KeyMaterialDetector(),
                         new CredentialDetector(confidence),
                         new OpenSslConfigDetector());
+
+        // Configure one report for the entire tree.
         CBOMOptions.Builder options =
                 CBOMOptions.builder().specVersion(specVersion).tool(CbomWriter.TOOL);
         if (phase != null) {
@@ -96,28 +103,33 @@ public final class FileAnalyzer {
         }
         CBOMOutputFile output =
                 new CBOMOutputFileFactory(options.build()).createOutputFormat(List.of());
+
+        // Keep line claims local to each file and collect certificates across files.
         var certificates = new CertificateInventory();
-        tree.forEach(
-                file -> {
-                    Optional<FileContent> content = FileContent.read(file);
-                    if (content.isPresent()) {
-                        trustStores.readConfiguration(content.get());
-                        Findings findings = new Findings(certificates::add);
-                        for (Detector detector : detectors) {
-                            detector.detect(content.get(), findings);
-                        }
-                        output.add(findings.nodes());
-                    }
-                });
+        tree.forEach(file -> {
+            Optional<FileContent> content = FileContent.read(file);
+            if (content.isPresent()) {
+                trustStores.readConfiguration(content.get());
+                Findings findings = new Findings(certificates::add);
+                for (Detector detector : detectors) {
+                    detector.detect(content.get(), findings);
+                }
+                output.add(findings.nodes());
+            }
+        });
+
         // Avoid loading the index for a scan without certificates. Always check an explicit file.
         @Nullable CcadbSnapshot snapshot = null;
         if (!certificates.isEmpty() || ccadb != null) {
             snapshot = CcadbSnapshot.load(ccadb);
             output.add(certificates.resolve(snapshot, trustStores));
         }
+
+        // Record the snapshot date only when the scan used a certificate index.
         Bom bom = output.getBom();
         if (snapshot != null) {
-            bom.getMetadata().addProperty(new Property("cbomkit:ccadbDate", snapshot.date().toString()));
+            bom.getMetadata()
+                    .addProperty(new Property("cbomkit:ccadbDate", snapshot.date().toString()));
         }
 
         if (phase == null) {
@@ -125,6 +137,7 @@ public final class FileAnalyzer {
             // tell us its phase, so omit the default unless the caller supplied --phase.
             bom.getMetadata().setLifecycles(null);
         }
+
         return bom;
     }
 }

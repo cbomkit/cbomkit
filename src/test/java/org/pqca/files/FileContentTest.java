@@ -19,10 +19,9 @@ package org.pqca.files;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.junit.jupiter.api.Test;
-
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.junit.jupiter.api.Test;
 
 class FileContentTest {
     @Test
@@ -30,6 +29,7 @@ class FileContentTest {
         FileContent text = FileContent.ofText("etc/a.pem", "x\n");
         assertEquals(3, text.location(3).lineNumber());
         assertEquals(0, text.location(3).offSet());
+
         FileContent binary = FileContent.ofBytes("etc/a.der", new byte[] {0x30, 0x00});
         assertTrue(binary.text().isEmpty());
         assertNull(binary.location().lineNumber());
@@ -53,8 +53,14 @@ class FileContentTest {
     @Test
     void lineAtCountsLineFeeds() {
         FileContent file = FileContent.ofText("a", "one\ntwo\n\nfour");
-        assertEquals(List.of(1, 1, 2, 3, 4), List.of(
-                file.lineAt(0), file.lineAt(3), file.lineAt(4), file.lineAt(8), file.lineAt(9)));
+        assertEquals(
+                List.of(1, 1, 2, 3, 4),
+                List.of(
+                        file.lineAt(0),
+                        file.lineAt(3),
+                        file.lineAt(4),
+                        file.lineAt(8),
+                        file.lineAt(9)));
     }
 
     @Test

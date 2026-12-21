@@ -17,29 +17,26 @@
  */
 package org.pqca.detect.config;
 
-import jakarta.annotation.Nonnull;
-
 import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.INode;
-
-import org.pqca.detect.Detector;
-import org.pqca.detect.Findings;
-import org.pqca.files.FileContent;
-
+import jakarta.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.pqca.detect.Detector;
+import org.pqca.detect.Findings;
+import org.pqca.files.FileContent;
 
 /** Reports the TLS and digest settings of an OpenSSL configuration file. */
 public final class OpenSslConfigDetector implements Detector {
     @Nonnull private static final String FORMAT = "openssl";
 
-    @Nonnull
-    private static final Set<String> NAMES = Set.of("openssl.cnf", "openssl.cnf.dist");
+    @Nonnull private static final Set<String> NAMES = Set.of("openssl.cnf", "openssl.cnf.dist");
 
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
+        // Limit parsing to text files with a recognized OpenSSL configuration name.
         String name = file.lowerCaseName();
         if (file.text().isEmpty() || !(NAMES.contains(name) || name.endsWith(".openssl.cnf"))) {
             return;
@@ -53,10 +50,11 @@ public final class OpenSslConfigDetector implements Detector {
             Integer line = setting.line();
             if (line != null && !findings.claimed(line)) {
                 settings.add(setting);
-                assets.addAll(
-                        TlsSettingResolver.resolve(setting, setting.locationIn(file.path())));
+                assets.addAll(TlsSettingResolver.resolve(setting, setting.locationIn(file.path())));
             }
         }
+
+        // Skip configurations with no reportable settings.
         if (!settings.isEmpty()) {
             findings.add(new Configuration(FORMAT, file.path(), settings, assets));
         }

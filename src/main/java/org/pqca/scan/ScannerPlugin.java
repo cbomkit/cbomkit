@@ -18,7 +18,6 @@
 package org.pqca.scan;
 
 import jakarta.annotation.Nonnull;
-
 import org.cyclonedx.model.Bom;
 
 /** A classpath service that provides one subcommand of {@code cbomkit scan}. */
@@ -35,33 +34,16 @@ public interface ScannerPlugin {
     @Nonnull
     String targetLabel();
 
-    /** Whether the caller can specify the target's lifecycle phase with {@code --phase}. */
-    default boolean acceptsPhase() {
-        return false;
-    }
-
     /**
-     * Whether the scanner reports credentials found in files, so the caller can choose their
-     * lowest confidence with {@code --confidence}.
+     * Set defaults for the shared options and register this scanner's own options. The CLI calls
+     * this once per command with fresh builders, before parsing any arguments.
      */
-    default boolean reportsCredentials() {
-        return false;
-    }
-
-    /** Whether the scanner resolves certificate issuers using a local CCADB snapshot. */
-    default boolean reportsCertificates() {
-        return false;
-    }
-
-    /** Whether the caller can select source languages with {@code --language}. */
-    default boolean acceptsLanguages() {
-        return false;
-    }
+    default void configure(@Nonnull ScanOptions options) {}
 
     /**
-     * Return the report for the CLI to publish. Send progress and warnings through
-     * {@link org.pqca.CliLogger#LOG} and throw on failure so the CLI reports it once.
-     * Keep credentials and scanned content out of messages.
+     * Apply the request's exclusions and lifecycle phase and return the report for the CLI to
+     * publish. Send progress and warnings through {@link org.pqca.CliLogger#LOG} and throw on
+     * failure so the CLI reports it once. Keep credentials and scanned content out of messages.
      */
     @Nonnull
     Bom scan(@Nonnull ScanRequest request) throws Exception;

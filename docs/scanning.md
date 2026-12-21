@@ -11,6 +11,8 @@
 
 Each scan writes one [CycloneDX report](reference/reports.md). For a checkout containing both source code and key files, run `code` and `dir` with separate output paths. Keep reports outside the scan root.
 
+Use `--phase` with any scan to set the report's [lifecycle phase](reference/reports.md#lifecycle-phase). For example, `cbomkit scan image ./oci-layout --phase operations -o image.json` labels the image as deployed.
+
 ## Source code
 
 By default, `scan code` scans every language listed by `cbomkit scan code --help`. Repeat `--language` to select a subset:
@@ -27,7 +29,7 @@ The report includes [Git metadata](reference/reports.md#git-metadata) when avail
 
 ## Directories and images
 
-Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB. Only directory scans accept a custom [lifecycle phase](reference/reports.md#lifecycle-phase).
+Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB.
 
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
 

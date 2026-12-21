@@ -26,7 +26,8 @@ import com.ibm.mapper.model.PasswordBasedKeyDerivationFunction;
 import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.utils.DetectionLocation;
-
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.DEROctetString;
 import org.bouncycastle.asn1.misc.MiscObjectIdentifiers;
@@ -45,17 +46,20 @@ import org.pqca.detect.keys.DecodedMaterial.PemCipher;
 import org.pqca.detect.keys.DecodedMaterial.Pkcs8Scheme;
 import org.pqca.detect.keys.DecodedMaterial.Protection;
 
-import java.util.Set;
-import java.util.stream.Collectors;
-
 class ProtectionMapperTest {
     private static final DetectionLocation LOCATION = new DetectionLocation("k.pem", 1);
     private static final byte[] SALT = new byte[8];
 
     @Test
     void pbes2NamesItsKdfAndCipherWithTheirOids() {
+        // Combine a known derivation function and cipher in one envelope.
         Algorithm scheme =
-                algorithm(pbes2(pbkdf2(PKCSObjectIdentifiers.id_hmacWithSHA256), NISTObjectIdentifiers.id_aes256_CBC));
+                algorithm(
+                        pbes2(
+                                pbkdf2(PKCSObjectIdentifiers.id_hmacWithSHA256),
+                                NISTObjectIdentifiers.id_aes256_CBC));
+
+        // Check the scheme name and the identifiers retained on its parts.
         assertEquals("PBES2-AES-256-CBC", scheme.asString());
         assertEquals(PKCSObjectIdentifiers.id_PBES2.getId(), oid(scheme));
         assertEquals(Set.of("PBKDF2-HMAC-SHA-256", "AES-256-CBC"), algorithms(scheme));
@@ -68,12 +72,15 @@ class ProtectionMapperTest {
 
     @Test
     void pbkdf2WithoutAPrfUsesHmacSha1AndScryptIsNamed() {
+        // An omitted PRF selects the PBKDF2 default.
         KeyDerivationFunc defaultPrf =
-                new KeyDerivationFunc(PKCSObjectIdentifiers.id_PBKDF2, new PBKDF2Params(SALT, 2048));
+                new KeyDerivationFunc(
+                        PKCSObjectIdentifiers.id_PBKDF2, new PBKDF2Params(SALT, 2048));
         assertEquals(
                 Set.of("PBKDF2-HMAC-SHA-1", "AES-128-GCM"),
                 algorithms(algorithm(pbes2(defaultPrf, NISTObjectIdentifiers.id_aes128_GCM))));
 
+        // A different derivation function must keep its own identity.
         KeyDerivationFunc scrypt =
                 new KeyDerivationFunc(
                         MiscObjectIdentifiers.id_scrypt, new ScryptParams(SALT, 16384, 8, 1));
@@ -90,6 +97,7 @@ class ProtectionMapperTest {
                                 new AlgorithmIdentifier(
                                         PKCSObjectIdentifiers.pbeWithMD5AndDES_CBC,
                                         new PKCS12PBEParams(SALT, 2048))));
+
         assertEquals("PBES1-DES-56-MD5", pbes1.asString());
 
         Algorithm pkcs12 =
@@ -98,6 +106,7 @@ class ProtectionMapperTest {
                                 new AlgorithmIdentifier(
                                         PKCSObjectIdentifiers.pbeWithSHAAnd40BitRC2_CBC,
                                         new PKCS12PBEParams(SALT, 2048))));
+
         assertEquals(Set.of("RC2-40-CBC", "SHA-1"), algorithms(pkcs12));
         assertEquals(PKCSObjectIdentifiers.pbeWithSHAAnd40BitRC2_CBC.getId(), oid(pkcs12));
     }
@@ -106,11 +115,14 @@ class ProtectionMapperTest {
     void legacyPemAndOpenSshCiphersMatchTheirOpenSslNames() {
         assertEquals("AES-256-CBC", algorithm(new PemCipher("AES-256-CBC")).asString());
         assertEquals("3DES-168-CBC", algorithm(new PemCipher("DES-EDE3-CBC")).asString());
-        assertEquals("AES-256-CTR", algorithm(new OpenSshCipher("aes256-ctr", "bcrypt", 16L)).asString());
+        assertEquals(
+                "AES-256-CTR",
+                algorithm(new OpenSshCipher("aes256-ctr", "bcrypt", 16L)).asString());
         assertEquals(
                 "ChaCha20-Poly1305",
                 algorithm(new OpenSshCipher("chacha20-poly1305@openssh.com", "bcrypt", 16L))
                         .asString());
+
         // The 3DES of an OpenSSH container is the cipher a DEK-Info header names the same way.
         assertEquals(
                 algorithm(new PemCipher("DES-EDE3-CBC")).asString(),
@@ -119,24 +131,32 @@ class ProtectionMapperTest {
 
     @Test
     void onlyBcryptReportsAKdfEvenWhenItsRoundsAreUnknown() {
+        // Missing rounds should leave the bcrypt dependency intact.
         SecuredBy bcrypt =
-                ProtectionMapper.securedBy(new OpenSshCipher("aes256-ctr", "bcrypt", null), LOCATION);
+                ProtectionMapper.securedBy(
+                        new OpenSshCipher("aes256-ctr", "bcrypt", null), LOCATION);
         assertEquals("bcrypt_pbkdf", bcrypt.getKdf().orElseThrow().asString());
 
+        // An unfamiliar KDF must not acquire a bcrypt dependency.
         SecuredBy other =
-                ProtectionMapper.securedBy(new OpenSshCipher("aes256-ctr", "other", null), LOCATION);
+                ProtectionMapper.securedBy(
+                        new OpenSshCipher("aes256-ctr", "other", null), LOCATION);
         assertEquals("AES-256-CTR", other.getAlgorithm().orElseThrow().asString());
         assertTrue(other.getKdf().isEmpty());
     }
 
     @Test
     void unknownSchemesAndCiphersKeepTheirNameWithoutParameters() {
+        // The envelope supplies only an OID for an unknown scheme.
         Algorithm scheme =
-                algorithm(new Pkcs8Scheme(new AlgorithmIdentifier(new ASN1ObjectIdentifier("1.2.3.4"))));
+                algorithm(
+                        new Pkcs8Scheme(
+                                new AlgorithmIdentifier(new ASN1ObjectIdentifier("1.2.3.4"))));
         assertEquals("1.2.3.4", scheme.asString());
         assertEquals("1.2.3.4", oid(scheme));
         assertTrue(scheme.is(Unknown.class));
 
+        // Named ciphers should retain their source names across both formats.
         Algorithm ssh = algorithm(new OpenSshCipher("rijndael-cbc@lysator.liu.se", "bcrypt", 16L));
         assertEquals("rijndael-cbc@lysator.liu.se", ssh.asString());
         assertTrue(ssh.is(Unknown.class));
@@ -149,16 +169,20 @@ class ProtectionMapperTest {
     @Test
     void unknownPbes2CipherKeepsItsOidAndTheKnownKdf() {
         var cipher = new ASN1ObjectIdentifier("1.2.392.200011.61.1.1.1.4");
-        Algorithm scheme = algorithm(pbes2(pbkdf2(PKCSObjectIdentifiers.id_hmacWithSHA256), cipher));
+        Algorithm scheme =
+                algorithm(pbes2(pbkdf2(PKCSObjectIdentifiers.id_hmacWithSHA256), cipher));
         assertEquals(Set.of("PBKDF2-HMAC-SHA-256", cipher.getId()), algorithms(scheme));
         assertEquals(cipher.getId(), oid(scheme.hasChildOfType(Unknown.class).orElseThrow()));
     }
 
     @Test
     void unknownPbes2KdfKeepsItsOidAndTheKnownCipher() {
-        var kdf = new KeyDerivationFunc(new ASN1ObjectIdentifier("1.2.3.4"), new DEROctetString(SALT));
+        var kdf =
+                new KeyDerivationFunc(
+                        new ASN1ObjectIdentifier("1.2.3.4"), new DEROctetString(SALT));
         Algorithm scheme = algorithm(pbes2(kdf, NISTObjectIdentifiers.id_aes256_GCM));
         assertEquals(Set.of("1.2.3.4", "AES-256-GCM"), algorithms(scheme));
+
         INode part = scheme.hasChildOfType(PasswordBasedKeyDerivationFunction.class).orElseThrow();
         assertEquals("1.2.3.4", oid(part));
         assertTrue(part.hasChildOfType(Unknown.class).isPresent());
@@ -178,6 +202,7 @@ class ProtectionMapperTest {
                         new Pkcs8Scheme(
                                 new AlgorithmIdentifier(
                                         PKCSObjectIdentifiers.id_PBES2, new DEROctetString(SALT))));
+
         assertEquals("PBES2", scheme.asString());
     }
 

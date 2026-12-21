@@ -17,12 +17,21 @@
  */
 package org.pqca.detect.keys;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.ibm.mapper.model.CertificateExtensions;
 import com.ibm.mapper.utils.DetectionLocation;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
@@ -37,18 +46,6 @@ import org.bouncycastle.asn1.x509.KeyPurposeId;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.asn1.x509.SubjectKeyIdentifier;
 import org.bouncycastle.cert.X509CertificateHolder;
-
-import java.io.IOException;
-import java.net.InetAddress;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.EnumSet;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.function.Consumer;
 
 /** Decode X.509 facts independently of the schema selected for output. */
 final class CertificateFields {
@@ -78,14 +75,14 @@ final class CertificateFields {
 
     private CertificateFields() {}
 
-    @Nullable
-    static String fileExtension(@Nonnull DetectionLocation location) {
+    @Nullable static String fileExtension(@Nonnull DetectionLocation location) {
         // A store's suffix describes the container, not the certificates inside it.
         String path = location.filePath();
         int dot = path.lastIndexOf('.');
         if (dot < 0 || !location.keywords().isEmpty()) {
             return null;
         }
+
         String suffix = path.substring(dot + 1);
         return switch (suffix.toLowerCase(Locale.ROOT)) {
             case "pem", "crt", "cer", "cert", "der" -> suffix;
@@ -95,20 +92,35 @@ final class CertificateFields {
 
     @Nonnull
     static CertificateExtensions extensions(@Nonnull X509CertificateHolder holder) {
+        // Read constraints and usages independently so one bad extension cannot hide another.
         var fields = CertificateExtensions.builder();
-        read(holder, Extension.basicConstraints, value -> fields.basicConstraints(constraints(value)));
+        read(
+                holder,
+                Extension.basicConstraints,
+                value -> fields.basicConstraints(constraints(value)));
         read(holder, Extension.keyUsage, value -> fields.keyUsage(usages(value)));
         read(holder, Extension.extendedKeyUsage, value -> fields.extendedKeyUsage(purposes(value)));
-        read(holder, Extension.subjectAlternativeName,
+
+        // Collect the subject's alternative names and the identifiers used for issuer matching.
+        read(
+                holder,
+                Extension.subjectAlternativeName,
                 value -> fields.subjectAlternativeNames(names(value)));
-        read(holder, Extension.subjectKeyIdentifier, value -> {
-            var identifier = SubjectKeyIdentifier.getInstance(value);
-            fields.subjectKeyIdentifier(hex(identifier.getKeyIdentifier()));
-        });
-        read(holder, Extension.authorityKeyIdentifier, value -> {
-            var identifier = AuthorityKeyIdentifier.getInstance(value);
-            fields.authorityKeyIdentifier(hex(identifier.getKeyIdentifier()));
-        });
+        read(
+                holder,
+                Extension.subjectKeyIdentifier,
+                value -> {
+                    var identifier = SubjectKeyIdentifier.getInstance(value);
+                    fields.subjectKeyIdentifier(hex(identifier.getKeyIdentifier()));
+                });
+        read(
+                holder,
+                Extension.authorityKeyIdentifier,
+                value -> {
+                    var identifier = AuthorityKeyIdentifier.getInstance(value);
+                    fields.authorityKeyIdentifier(hex(identifier.getKeyIdentifier()));
+                });
+
         return fields.build();
     }
 
@@ -120,6 +132,7 @@ final class CertificateFields {
         if (extension == null) {
             return;
         }
+
         try {
             decode.accept(extension.getParsedValue());
         } catch (RuntimeException malformed) {
@@ -128,7 +141,8 @@ final class CertificateFields {
     }
 
     @Nonnull
-    private static CertificateExtensions.BasicConstraints constraints(@Nonnull ASN1Encodable value) {
+    private static CertificateExtensions.BasicConstraints constraints(
+            @Nonnull ASN1Encodable value) {
         var constraint = BasicConstraints.getInstance(value);
         var length = constraint.getPathLenConstraint();
         return new CertificateExtensions.BasicConstraints(
@@ -144,6 +158,7 @@ final class CertificateFields {
                 result.add(entry.getValue());
             }
         }
+
         return result;
     }
 
@@ -164,6 +179,7 @@ final class CertificateFields {
                 // Preserve the other names even if one IP address has the wrong length.
             }
         }
+
         return names;
     }
 
@@ -184,8 +200,7 @@ final class CertificateFields {
         };
     }
 
-    @Nullable
-    private static String hex(@Nullable byte[] bytes) {
+    @Nullable private static String hex(@Nullable byte[] bytes) {
         return bytes == null || bytes.length == 0 ? null : HexFormat.of().formatHex(bytes);
     }
 }

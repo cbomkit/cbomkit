@@ -28,7 +28,17 @@ import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.PublicKeyEncryption;
-
+import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.spec.ECGenParameterSpec;
+import java.util.Base64;
+import java.util.Date;
+import java.util.HexFormat;
+import java.util.List;
+import javax.crypto.spec.DHParameterSpec;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.ASN1Sequence;
@@ -63,19 +73,6 @@ import org.pqca.files.FileContent;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 
-import java.io.ByteArrayOutputStream;
-import java.math.BigInteger;
-import java.nio.charset.StandardCharsets;
-import java.security.KeyPairGenerator;
-import java.security.MessageDigest;
-import java.security.spec.ECGenParameterSpec;
-import java.util.Base64;
-import java.util.Date;
-import java.util.HexFormat;
-import java.util.List;
-
-import javax.crypto.spec.DHParameterSpec;
-
 class KeyMaterialDetectorTest {
     private static final byte[] EC_PUBLIC_KEY = ecPublicKey();
 
@@ -90,9 +87,14 @@ class KeyMaterialDetectorTest {
     }
 
     private static String pem(String label, byte[] der) {
-        return "-----BEGIN " + label + "-----\n"
-                + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII)).encodeToString(der)
-                + "\n-----END " + label + "-----\n";
+        return "-----BEGIN "
+                + label
+                + "-----\n"
+                + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
+                        .encodeToString(der)
+                + "\n-----END "
+                + label
+                + "-----\n";
     }
 
     private static Findings detect(FileContent file) {
@@ -103,12 +105,15 @@ class KeyMaterialDetectorTest {
 
     @Test
     void pemBlocksAreLocatedAtTheirHeaderAndClaimTheirLines() {
+        // Surround the PEM block with unrelated text to expose off-by-one errors.
         String text = "intro\n\n" + pem("PUBLIC KEY", EC_PUBLIC_KEY) + "after\n";
         Findings findings = detect(FileContent.ofText("keys/a.pem", text));
         PublicKey key = (PublicKey) findings.nodes().getFirst();
         assertEquals(3, key.getDetectionContext().lineNumber());
         assertEquals("DER", key.getKeyFormat().orElseThrow());
         assertArrayEquals(EC_PUBLIC_KEY, key.getPublicKeyContent().orElseThrow());
+
+        // Check both block boundaries and the adjacent lines.
         int last = text.lines().toList().indexOf("-----END PUBLIC KEY-----") + 1;
         assertFalse(findings.claimed(2));
         assertTrue(findings.claimed(3));
@@ -118,9 +123,13 @@ class KeyMaterialDetectorTest {
 
     @Test
     void escapedBlocksShareOnePhysicalLineAndKeepTheirHeaderOffsets() {
+        // Place two copies of the key on one physical line.
         String escaped = pem("PUBLIC KEY", EC_PUBLIC_KEY).replace("\n", "\\n");
         String line = "keys = [\"" + escaped + "\", \"" + escaped + "\"]";
-        Findings findings = detect(FileContent.ofText("config.py", "# keys\n" + line + "\nafter\n"));
+        Findings findings =
+                detect(FileContent.ofText("config.py", "# keys\n" + line + "\nafter\n"));
+
+        // Verify that each header keeps its own column.
         assertEquals(2, findings.nodes().size());
         var first = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
         var second = assertInstanceOf(PublicKey.class, findings.nodes().getLast());
@@ -134,21 +143,33 @@ class KeyMaterialDetectorTest {
 
     @Test
     void jsonEscapesPreserveTheCertificateAndTheOriginalMarkerPosition() throws Exception {
+        // Generate a certificate whose base64 text exercises both JSON escapes.
         String block;
         do {
             block = pem("CERTIFICATE", Pkcs7Bundles.certificate("json").getEncoded());
         } while (!block.contains("/") || !block.contains("+"));
+
+        // Write the same block with three different spellings of its contents.
         String escaped = block.replace("\n", "\\n");
-        String json = """
+        String json =
+                """
                 {
                   "first": "%s",
                   "second": "%s",
                   "third": "%s"
                 }
-                """.formatted(escaped, escaped.replace("/", "\\/"), escaped.replace("+", "\\u002B"));
+                """
+                        .formatted(
+                                escaped,
+                                escaped.replace("/", "\\/"),
+                                escaped.replace("+", "\\u002B"));
+
+        // All three spellings must identify the same certificate.
         Findings findings = detect(FileContent.ofText("keys.json", json));
         assertEquals(3, findings.nodes().size());
         assertEquals(1, identities(findings).stream().distinct().count());
+
+        // Compare offsets with the original JSON before unescaping.
         for (int i = 0; i < 3; i++) {
             var location = ((Certificate) findings.nodes().get(i)).getDetectionContext();
             assertEquals(i + 2, location.lineNumber());
@@ -158,10 +179,14 @@ class KeyMaterialDetectorTest {
 
     @Test
     void kubernetesDecodesOnlyBinaryFieldsAndClaimsOnlyReadableValues() throws Exception {
+        // Prepare both a binary certificate and a bundle with multiple objects.
         byte[] der = Pkcs7Bundles.certificate("ca").getEncoded();
         String base64 = Base64.getEncoder().encodeToString(der);
         String bundle = pem("CERTIFICATE", der) + pem("PUBLIC KEY", EC_PUBLIC_KEY);
-        String yaml = """
+
+        // Mix supported fields with values that should remain unclaimed.
+        String yaml =
+                """
                 kind: Secret
                 data:
                   incomplete: 'not base64!'
@@ -182,9 +207,16 @@ class KeyMaterialDetectorTest {
                 ---
                 kind: Secret
                 data: [malformed
-                """.formatted(
-                        Base64.getEncoder().encodeToString(bundle.getBytes(StandardCharsets.US_ASCII)),
-                        base64, base64, base64, base64);
+                """
+                        .formatted(
+                                Base64.getEncoder()
+                                        .encodeToString(bundle.getBytes(StandardCharsets.US_ASCII)),
+                                base64,
+                                base64,
+                                base64,
+                                base64);
+
+        // Check the decoded objects and their original field locations.
         Findings findings = detect(FileContent.ofText("manifest.yaml", yaml));
         assertEquals(3, findings.nodes().size());
         var ca = assertInstanceOf(Certificate.class, findings.nodes().getFirst());
@@ -194,58 +226,72 @@ class KeyMaterialDetectorTest {
         assertEquals(5, ca.getDetectionContext().lineNumber());
         assertEquals(5, key.getDetectionContext().lineNumber());
         assertEquals(12, copy.getDetectionContext().lineNumber());
+
+        // Only the readable binary fields should reserve lines for this detector.
         for (int line = 1; line <= yaml.lines().count(); line++) {
-            assertEquals(line == 5 || line == 12 || line == 13, findings.claimed(line), "line " + line);
+            assertEquals(
+                    line == 5 || line == 12 || line == 13, findings.claimed(line), "line " + line);
         }
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-            """
-            apiVersion: v1
-            kind: List
-            items:
-            - apiVersion: v1
-              kind: Secret
-              data:
-                tls.crt: %s
-                tls.key: %s
-            """,
-            """
-            apiVersion: v1
-            kind: SecretList
-            items:
-            - data:
-                tls.crt: %s
-                tls.key: %s
-            """,
-            """
-            {"apiVersion": "v1", "kind": "List", "items": [
-              {"apiVersion": "v1", "kind": "Secret", "data": {
-                "tls.crt": "%s",
-                "tls.key": "%s"
-              }}
-            ]}
-            """,
-            """
-            {"apiVersion": "v1", "kind": "SecretList", "items": [
-              {"data": {
-                "tls.crt": "%s",
-                "tls.key": "%s"
-              }}
-            ]}
-            """
-    })
+    @ValueSource(
+            strings = {
+                """
+                apiVersion: v1
+                kind: List
+                items:
+                - apiVersion: v1
+                  kind: Secret
+                  data:
+                    tls.crt: %s
+                    tls.key: %s
+                """,
+                """
+                apiVersion: v1
+                kind: SecretList
+                items:
+                - data:
+                    tls.crt: %s
+                    tls.key: %s
+                """,
+                """
+                {"apiVersion": "v1", "kind": "List", "items": [
+                  {"apiVersion": "v1", "kind": "Secret", "data": {
+                    "tls.crt": "%s",
+                    "tls.key": "%s"
+                  }}
+                ]}
+                """,
+                """
+                {"apiVersion": "v1", "kind": "SecretList", "items": [
+                  {"data": {
+                    "tls.crt": "%s",
+                    "tls.key": "%s"
+                  }}
+                ]}
+                """
+            })
     void kubernetesListsReadSecretsWithExplicitOrInheritedKinds(String template) throws Exception {
-        String cert = Base64.getEncoder().encodeToString(Pkcs7Bundles.certificate("tls").getEncoded());
-        String key = Base64.getEncoder().encodeToString(
-                KeyPairGenerator.getInstance("EC").generateKeyPair().getPrivate().getEncoded());
+        // Encode the certificate and key separately so their positions can be checked.
+        String cert =
+                Base64.getEncoder().encodeToString(Pkcs7Bundles.certificate("tls").getEncoded());
+        String key =
+                Base64.getEncoder()
+                        .encodeToString(
+                                KeyPairGenerator.getInstance("EC")
+                                        .generateKeyPair()
+                                        .getPrivate()
+                                        .getEncoded());
+
         String manifest = template.formatted(cert, key);
         FileContent file = FileContent.ofText("manifest", manifest);
         Findings findings = detect(file);
         assertEquals(2, findings.nodes().size());
         var certificate = assertInstanceOf(Certificate.class, findings.nodes().getFirst());
         var privateKey = assertInstanceOf(PrivateKey.class, findings.nodes().getLast());
+
+        // Compare the evidence with the physical lines of the encoded fields.
         int certLine = file.lineAt(manifest.indexOf(cert));
         int keyLine = file.lineAt(manifest.indexOf(key));
         assertEquals(certLine, certificate.getDetectionContext().lineNumber());
@@ -256,7 +302,9 @@ class KeyMaterialDetectorTest {
 
     @Test
     void kubernetesListsIgnoreUnrelatedDataAndResolveAliasesOnce() {
-        String yaml = """
+        // Reuse the same bytes across supported fields, aliases and unrelated list items.
+        String yaml =
+                """
                 apiVersion: v1
                 kind: List
                 items:
@@ -284,17 +332,23 @@ class KeyMaterialDetectorTest {
                 items:
                 - data: {ignored: %1$s}
                   binaryData: {third: %1$s}
-                """.formatted(Base64.getEncoder().encodeToString(EC_PUBLIC_KEY));
+                """
+                        .formatted(Base64.getEncoder().encodeToString(EC_PUBLIC_KEY));
+
+        // Only distinct physical values in supported fields should claim lines.
         Findings findings = detect(FileContent.ofText("lists.yaml", yaml));
         assertEquals(3, findings.nodes().size());
         for (int line = 1; line <= yaml.lines().count(); line++) {
-            assertEquals(line == 6 || line == 15 || line == 27, findings.claimed(line), "line " + line);
+            assertEquals(
+                    line == 6 || line == 15 || line == 27, findings.claimed(line), "line " + line);
         }
     }
 
     @Test
     void malformedKubernetesListDoesNotHideTheNextDocument() {
-        String yaml = """
+        // Follow a malformed list with a valid document in the same stream.
+        String yaml =
+                """
                 apiVersion: v1
                 kind: List
                 items:
@@ -304,7 +358,9 @@ class KeyMaterialDetectorTest {
                 apiVersion: v1
                 kind: Secret
                 data: {key: %1$s}
-                """.formatted(Base64.getEncoder().encodeToString(EC_PUBLIC_KEY));
+                """
+                        .formatted(Base64.getEncoder().encodeToString(EC_PUBLIC_KEY));
+
         Findings findings = detect(FileContent.ofText("lists.yaml", yaml));
         assertEquals(1, findings.nodes().size());
         assertFalse(findings.claimed(4));
@@ -313,8 +369,10 @@ class KeyMaterialDetectorTest {
 
     @Test
     void kubernetesKeepsDistinctLocationsForEqualValuesAndResolvesAliasesOnce() {
+        // Use an alias and a separate copy of the same encoded value.
         String encoded = Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);
-        String yaml = """
+        String yaml =
+                """
                 kind: Secret
                 data: [invalid]
                 ---
@@ -329,25 +387,38 @@ class KeyMaterialDetectorTest {
                 ---
                 kind: Secret
                 data: {broken: !!binary [not, a, scalar]}
-                """.formatted(encoded);
+                """
+                        .formatted(encoded);
 
+        // Expect one location per physical scalar, regardless of how often it is referenced.
         Findings findings = detect(FileContent.ofText("keys.yaml", yaml));
         assertEquals(2, findings.nodes().size());
         var first = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
         var second = assertInstanceOf(PublicKey.class, findings.nodes().getLast());
         assertEquals(7, first.getDetectionContext().lineNumber());
         assertEquals(9, second.getDetectionContext().lineNumber());
+
         for (int line = 1; line <= yaml.lines().count(); line++) {
-            assertEquals(line == 7 || line == 9 || line == 10, findings.claimed(line), "line " + line);
+            assertEquals(
+                    line == 7 || line == 9 || line == 10, findings.claimed(line), "line " + line);
         }
     }
 
     @Test
     void extensionlessKubeconfigReportsKeysAndCertificatesAtTheirFields() throws Exception {
-        String cert = Base64.getEncoder().encodeToString(Pkcs7Bundles.certificate("ca").getEncoded());
-        String key = Base64.getEncoder().encodeToString(
-                KeyPairGenerator.getInstance("EC").generateKeyPair().getPrivate().getEncoded());
-        String config = """
+        // Encode the CA, client certificate and key as kubeconfig data.
+        String cert =
+                Base64.getEncoder().encodeToString(Pkcs7Bundles.certificate("ca").getEncoded());
+        String key =
+                Base64.getEncoder()
+                        .encodeToString(
+                                KeyPairGenerator.getInstance("EC")
+                                        .generateKeyPair()
+                                        .getPrivate()
+                                        .getEncoded());
+
+        String config =
+                """
                 clusters:
                 - cluster:
                     certificate-authority-data: %s
@@ -356,27 +427,44 @@ class KeyMaterialDetectorTest {
                     client-certificate-data: %s
                     client-key-data: %s
                     token: %s
-                """.formatted(cert, cert, key, key);
+                """
+                        .formatted(cert, cert, key, key);
+
+        // Verify discovery by content and the original kubeconfig field locations.
         Findings findings = detect(FileContent.ofText(".kube/config", config));
         assertEquals(3, findings.nodes().size());
-        assertEquals(3, ((Certificate) findings.nodes().getFirst()).getDetectionContext().lineNumber());
+        assertEquals(
+                3, ((Certificate) findings.nodes().getFirst()).getDetectionContext().lineNumber());
         assertEquals(6, ((Certificate) findings.nodes().get(1)).getDetectionContext().lineNumber());
-        assertEquals(7, ((PrivateKey) findings.nodes().getLast()).getDetectionContext().lineNumber());
+        assertEquals(
+                7, ((PrivateKey) findings.nodes().getLast()).getDetectionContext().lineNumber());
         assertFalse(findings.claimed(8));
     }
 
     @Test
     void incompleteAndInvalidLiteralsDoNotClaimLinesOrHideLaterKeys() {
+        // Construct incomplete, mismatched and undecodable blocks alongside a valid key.
         String header = "-----BEGIN PUBLIC KEY-----\\n";
         String invalid = header + "AAAA\\n-----END PUBLIC KEY-----";
         String escaped = pem("PUBLIC KEY", EC_PUBLIC_KEY).replace("\n", "\\n");
         String mismatched = escaped.replace("END PUBLIC KEY", "END PRIVATE KEY");
-        String text = """
+
+        String text =
+                """
                 String header = "%s";
                 String invalid = "%s";
                 String mismatched = "%s";
                 String[] keys = {"%s", "%s", "%s"};
-                """.formatted(header, invalid, mismatched, header, invalid.replace("AAAA", "\\q"), escaped);
+                """
+                        .formatted(
+                                header,
+                                invalid,
+                                mismatched,
+                                header,
+                                invalid.replace("AAAA", "\\q"),
+                                escaped);
+
+        // Only the valid literal should reserve a source line.
         Findings findings = detect(FileContent.ofText("Keys.java", text));
         assertEquals(1, findings.nodes().size());
         assertFalse(findings.claimed(1));
@@ -395,14 +483,16 @@ class KeyMaterialDetectorTest {
     }
 
     @Test
-    void dsaKeysWithInheritedOrMalformedParametersKeepTheirAlgorithmWithoutASize() throws Exception {
+    void dsaKeysWithInheritedOrMalformedParametersKeepTheirAlgorithmWithoutASize()
+            throws Exception {
         // A DSA certificate may inherit p, q and g. The public value y never gives the key size.
         for (AlgorithmIdentifier id :
                 List.of(
                         new AlgorithmIdentifier(X9ObjectIdentifiers.id_dsa),
                         new AlgorithmIdentifier(X9ObjectIdentifiers.id_dsa, new DERSequence()))) {
             byte[] der = new SubjectPublicKeyInfo(id, new ASN1Integer(17)).getEncoded();
-            PublicKey key = (PublicKey) detect(FileContent.ofBytes("dsa.pub", der)).nodes().getFirst();
+            PublicKey key =
+                    (PublicKey) detect(FileContent.ofBytes("dsa.pub", der)).nodes().getFirst();
             assertEquals("DSA", key.getName());
             assertTrue(key.hasChildOfType(KeyLength.class).isEmpty());
         }
@@ -411,7 +501,8 @@ class KeyMaterialDetectorTest {
     @Test
     void truncatedAndUnterminatedBlocksAreSkipped() {
         String broken = "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n";
-        String open = "-----BEGIN PUBLIC KEY-----\n" + Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);
+        String open =
+                "-----BEGIN PUBLIC KEY-----\n" + Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);
         assertEquals(List.of(), detect(FileContent.ofText("a.pem", broken)).nodes());
         assertEquals(List.of(), detect(FileContent.ofText("b.pem", open)).nodes());
         assertFalse(detect(FileContent.ofText("a.pem", broken)).claimed(1));
@@ -421,21 +512,26 @@ class KeyMaterialDetectorTest {
     void aNewHeaderRecoversFromAnUnterminatedBlock() {
         String text = "-----BEGIN PUBLIC KEY-----\nAAAA\n" + pem("PUBLIC KEY", EC_PUBLIC_KEY);
         List<INode> nodes = detect(FileContent.ofText("a.pem", text)).nodes();
+
         assertEquals(1, nodes.size());
         assertEquals(3, ((PublicKey) nodes.getFirst()).getDetectionContext().lineNumber());
     }
 
     @Test
     void encryptedKeysKeepTheirFormatAndProtectionWithoutAnAlgorithm() throws Exception {
+        // Read the same encrypted envelope in both supported encodings.
         byte[] encrypted = resource("encrypted-key.der");
         PrivateKey pem =
                 (PrivateKey)
                         detect(FileContent.ofText("k.pem", pem("ENCRYPTED PRIVATE KEY", encrypted)))
                                 .nodes()
                                 .getFirst();
-        PrivateKey der = (PrivateKey) detect(FileContent.ofBytes("k.der", encrypted)).nodes().getFirst();
+        PrivateKey der =
+                (PrivateKey) detect(FileContent.ofBytes("k.der", encrypted)).nodes().getFirst();
+
         assertEquals("PEM", pem.getKeyFormat().orElseThrow());
         assertEquals("DER", der.getKeyFormat().orElseThrow());
+
         for (PrivateKey key : List.of(pem, der)) {
             // The envelope's scheme protects the key and is never taken as its algorithm.
             assertTrue(key.getChildren().values().stream().noneMatch(Algorithm.class::isInstance));
@@ -447,8 +543,10 @@ class KeyMaterialDetectorTest {
 
     @Test
     void sshPublicKeyLinesAreKeys() {
-        String line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdamAGCsQq31Uv+08lkBzoO4XLz2qYjJa8CGmj3B1Ea user@host";
-        Findings findings = detect(FileContent.ofText("id_ed25519.pub", "# comment\n" + line + "\n"));
+        String line =
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdamAGCsQq31Uv+08lkBzoO4XLz2qYjJa8CGmj3B1Ea user@host";
+        Findings findings =
+                detect(FileContent.ofText("id_ed25519.pub", "# comment\n" + line + "\n"));
         PublicKey key = (PublicKey) findings.nodes().getFirst();
         assertEquals(2, key.getDetectionContext().lineNumber());
         assertEquals("Ed25519", key.getName());
@@ -457,11 +555,14 @@ class KeyMaterialDetectorTest {
 
     @Test
     void sshCommentsOptionsAndMalformedEntriesCannotSupplyAdditionalKeys() throws Exception {
+        // Reuse a real key blob in valid entries and misleading text.
         var generator = KeyPairGenerator.getInstance("Ed25519");
         var key = generator.generateKeyPair().getPublic();
         String blob = Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(key));
         String line = "ssh-ed25519 " + blob;
-        String text = """
+
+        String text =
+                """
                 # %1$s
                 command="echo %1$s"
                 restrict ssh-ed25519 AAAA
@@ -475,7 +576,10 @@ class KeyMaterialDetectorTest {
                 ---- END SSH2 PUBLIC KEY ----
                 \tcommand="echo %1$s",restrict\t%1$s %1$s
                 %1$s
-                """.formatted(line, blob);
+                """
+                        .formatted(line, blob);
+
+        // Only complete entries should contribute keys and source locations.
         Findings findings = detect(FileContent.ofText("authorized_keys", text));
         assertEquals(3, findings.nodes().size());
         int i = 0;
@@ -484,6 +588,8 @@ class KeyMaterialDetectorTest {
             assertEquals(lineNumber, found.getDetectionContext().lineNumber());
             assertArrayEquals(key.getEncoded(), found.getPublicKeyContent().orElseThrow());
         }
+
+        // Check the full SSH2 block range as well as the single-line keys.
         for (int n = 1; n <= 14; n++) {
             assertEquals(n >= 7 && n <= 13, findings.claimed(n), "line " + n);
         }
@@ -491,16 +597,21 @@ class KeyMaterialDetectorTest {
 
     @Test
     void malformedSsh2BlockDoesNotHideTheNextKey() throws Exception {
+        // Prepare an SSH2 block with interchangeable valid and malformed payloads.
         var key = OpenSshKeys.ed25519().getPublic();
         byte[] blob = OpenSshKeys.publicBlob(key);
-        String block = """
+        String block =
+                """
                 ---- BEGIN SSH2 PUBLIC KEY ----
                 Comment: ignored
                 %s
                 ---- END SSH2 PUBLIC KEY ----
                 """;
+
         String broken = block.formatted("AAAA");
         String valid = block.formatted(Base64.getEncoder().encodeToString(blob));
+
+        // A malformed first block must leave the second header available.
         Findings findings = detect(FileContent.ofText("keys", broken + valid));
         assertFalse(findings.claimed(1));
         assertEquals(1, findings.nodes().size());
@@ -511,6 +622,7 @@ class KeyMaterialDetectorTest {
 
     @Test
     void truncatedSshCertificatesDoNotClaimLinesOrHideLaterSubjectsAndCas() throws Exception {
+        // Follow each truncated certificate with its complete version on the next line.
         var ca = OpenSshKeys.ed25519();
         for (String algorithm : List.of("RSA", "EC")) {
             var subject = KeyPairGenerator.getInstance(algorithm).generateKeyPair().getPublic();
@@ -518,42 +630,56 @@ class KeyMaterialDetectorTest {
             String truncated = certificate.substring(0, certificate.length() - 8);
             String text = truncated + "\nrestrict " + certificate;
             Findings findings = detect(FileContent.ofText("keys", text));
+
+            // Both the subject and CA keys should come from the complete certificate.
             assertFalse(findings.claimed(1));
             assertTrue(findings.claimed(2));
             assertEquals(2, findings.nodes().size());
             PublicKey certified = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
             PublicKey signer = assertInstanceOf(PublicKey.class, findings.nodes().getLast());
             assertArrayEquals(subject.getEncoded(), certified.getPublicKeyContent().orElseThrow());
-            assertArrayEquals(ca.getPublic().getEncoded(), signer.getPublicKeyContent().orElseThrow());
+            assertArrayEquals(
+                    ca.getPublic().getEncoded(), signer.getPublicKeyContent().orElseThrow());
         }
     }
 
     @Test
     void aRequestLabelAloneCannotTurnOtherDerObjectsIntoRequests() throws Exception {
+        // Give a certificate a request label without changing the encoded object.
         byte[] issued = Pkcs7Bundles.certificate("issued").getEncoded();
-        String text = pem("CERTIFICATE REQUEST", issued)
-                + pem("NEW CERTIFICATE REQUEST", EC_PUBLIC_KEY);
+        String text =
+                pem("CERTIFICATE REQUEST", issued) + pem("NEW CERTIFICATE REQUEST", EC_PUBLIC_KEY);
+
         Findings invalid = detect(FileContent.ofText("invalid.csr", text));
         assertTrue(invalid.nodes().isEmpty());
         assertFalse(invalid.claimed(1));
+
+        // The original binary object should still decode as a certificate.
         Findings certificate = detect(FileContent.ofBytes("issued.csr", issued));
         assertInstanceOf(Certificate.class, certificate.nodes().getFirst());
     }
 
     @Test
     void openPgpPublicRingsPreserveEcRolesAndLegacyCurve25519Encodings() throws Exception {
+        // Generate a ring with distinct signing and encryption roles.
         var generator = new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_4);
         var ec =
-                generator.withPrimaryKey(PGPKeyPairGenerator::generateNistP256ECDSAKeyPair)
+                generator
+                        .withPrimaryKey(PGPKeyPairGenerator::generateNistP256ECDSAKeyPair)
                         .addEncryptionSubkey(PGPKeyPairGenerator::generateNistP256ECDHKeyPair)
                         .addEncryptionSubkey(PGPKeyPairGenerator::generateNistP384ECDHKeyPair)
                         .build()
                         .toCertificate();
+
+        // Include a second ring using the legacy Curve25519 encodings.
         var legacy =
-                generator.withPrimaryKey(PGPKeyPairGenerator::generateLegacyEd25519KeyPair)
+                generator
+                        .withPrimaryKey(PGPKeyPairGenerator::generateLegacyEd25519KeyPair)
                         .addEncryptionSubkey(PGPKeyPairGenerator::generateLegacyX25519KeyPair)
                         .build()
                         .toCertificate();
+
+        // Check both rings in a single packet stream.
         byte[] rings = Arrays.concatenate(ec.getEncoded(), legacy.getEncoded());
         Findings findings = detect(FileContent.ofBytes("keyring", rings));
         assertTrue(findings.claimed(1));
@@ -567,12 +693,15 @@ class KeyMaterialDetectorTest {
 
     @Test
     void openPgpDsaAndElGamalKeysReportTheirModulusSizes() throws Exception {
+        // Choose different modulus sizes to distinguish the primary key from the subkey.
         var provider = new BouncyCastleProvider();
         var dsa = KeyPairGenerator.getInstance("DSA", provider);
         dsa.initialize(1024);
         var elGamal = KeyPairGenerator.getInstance("ElGamal", provider);
         var group = DHStandardGroups.rfc7919_ffdhe2048;
         elGamal.initialize(new DHParameterSpec(group.getP(), group.getG()));
+
+        // Combine the DSA and ElGamal public packets in one ring.
         var primary =
                 new JcaPGPKeyPair(
                         PublicKeyPacket.VERSION_4,
@@ -586,10 +715,13 @@ class KeyMaterialDetectorTest {
                                 elGamal.generateKeyPair(),
                                 new Date())
                         .asSubkey(new BcKeyFingerprintCalculator());
+
+        // Verify the role and size of each decoded key.
         var ring = new PGPPublicKeyRing(List.of(primary.getPublicKey(), subkey.getPublicKey()));
         Findings findings = detect(FileContent.ofBytes("pubring.gpg", ring.getEncoded()));
         assertEquals(2, findings.nodes().size());
         assertPgpPublicKey(findings.nodes().getFirst(), "DSA", 1024);
+
         var algorithm = assertPgpPublicKey(findings.nodes().getLast(), "ElGamal", 2048);
         assertEquals(PublicKeyEncryption.class, algorithm.getKind());
         assertEquals(
@@ -600,6 +732,7 @@ class KeyMaterialDetectorTest {
     private static INode assertPgpPublicKey(INode node, String name, int bits) {
         PublicKey key = assertInstanceOf(PublicKey.class, node);
         assertEquals(Integer.toString(bits), key.getChildren().get(KeyLength.class).asString());
+
         var algorithm =
                 key.getChildren().values().stream()
                         .filter(Algorithm.class::isInstance)
@@ -607,11 +740,13 @@ class KeyMaterialDetectorTest {
                         .orElseThrow();
         assertEquals(name, algorithm.asString());
         assertNull(key.getDetectionContext().lineNumber());
+
         return algorithm;
     }
 
     @Test
     void onlyDecodedOpenPgpBlocksClaimTheirLines() throws Exception {
+        // A truncated binary packet should leave the file unclaimed.
         var key =
                 new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_6)
                         .withPrimaryKey(PGPKeyPairGenerator::generateEd25519KeyPair)
@@ -619,16 +754,20 @@ class KeyMaterialDetectorTest {
         byte[] truncated = Arrays.copyOf(key.getEncoded(), 12);
         assertFalse(detect(FileContent.ofBytes("bad.gpg", truncated)).claimed(1));
 
+        // Put the truncated packet in armor before a complete key.
         var bytes = new ByteArrayOutputStream();
         try (var armor = ArmoredOutputStream.builder().build(bytes)) {
             armor.write(truncated);
         }
         String broken = bytes.toString(StandardCharsets.US_ASCII);
         String block = key.toAsciiArmoredString();
+
         Findings findings = detect(FileContent.ofText("keys.asc", broken + block + "after\n"));
         assertEquals(1, findings.nodes().size());
         var secret = assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
         assertTrue(secret.getSecuredBy().isEmpty());
+
+        // Check line ownership on both sides of the boundary between the blocks.
         int first = (int) broken.lines().count() + 1;
         int last = (int) (broken + block).lines().count();
         assertFalse(findings.claimed(1));
@@ -641,7 +780,8 @@ class KeyMaterialDetectorTest {
     @Test
     void unrelatedDerIsIgnored() {
         // DigestInfo pairs an identifier with an octet string, like an encrypted key.
-        byte[] digestInfo = Base64.getDecoder().decode("MCEwCQYFKw4DAhoFAAQUEfatjsUqKYSrqv18O1FlA3hcIHI=");
+        byte[] digestInfo =
+                Base64.getDecoder().decode("MCEwCQYFKw4DAhoFAAQUEfatjsUqKYSrqv18O1FlA3hcIHI=");
         assertEquals(List.of(), detect(FileContent.ofBytes("sig.bin", digestInfo)).nodes());
         assertFalse(detect(FileContent.ofBytes("sig.bin", digestInfo)).claimed(1));
         assertEquals(List.of(), detect(FileContent.ofBytes("x", new byte[] {0x30, 0x00})).nodes());
@@ -649,10 +789,12 @@ class KeyMaterialDetectorTest {
 
     @Test
     void integerPairsAndMalformedPkcs1KeysAreNotClaimed() throws Exception {
+        // Start with a valid RSA structure so individual fields can be varied in isolation.
         var rsa = KeyPairGenerator.getInstance("RSA").generateKeyPair();
         var info = PrivateKeyInfo.getInstance(rsa.getPrivate().getEncoded());
         var fields = ASN1Sequence.getInstance(info.parsePrivateKey()).toArray();
         var modulus = (ASN1Integer) fields[1];
+
         // Signatures and DH parameters can also consist of two positive integers.
         assertIgnored(new DERSequence(ASN1Integer.FIVE, ASN1Integer.THREE));
         var large = new ASN1Integer(modulus.getValue().subtract(BigInteger.TWO));
@@ -670,6 +812,8 @@ class KeyMaterialDetectorTest {
         assertIgnored(new DERSequence(multi));
         multi[9] = new DERSequence(new DERSequence(ASN1Integer.ONE, ASN1Integer.TWO));
         assertIgnored(new DERSequence(multi));
+
+        // A two-prime key still needs a positive coefficient.
         fields[0] = ASN1Integer.ZERO;
         fields[8] = ASN1Integer.ZERO;
         assertIgnored(new DERSequence(fields));
@@ -677,43 +821,57 @@ class KeyMaterialDetectorTest {
 
     @Test
     void sec1RequiresVersionOneAndACurveButThePublicPointIsOptional() throws Exception {
+        // A standalone key can omit its public point when the curve is present.
         var curve = X9ObjectIdentifiers.prime256v1;
         var key = new ECPrivateKey(256, BigInteger.ONE, curve);
         var findings = detect(FileContent.ofBytes("key", key.getEncoded()));
         assertTrue(findings.claimed(1));
         assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
 
+        // Reject missing or malformed curve parameters and invalid scalar encodings.
         assertIgnored(new ECPrivateKey(256, BigInteger.ONE));
         assertIgnored(new ECPrivateKey(256, BigInteger.ZERO, curve));
         assertIgnored(new ECPrivateKey(8, BigInteger.ONE, curve));
         assertIgnored(new ECPrivateKey(256, BigInteger.ONE, ASN1Integer.ONE));
+
+        // Check the version and the type of the optional public point independently.
         var parameters = new DERTaggedObject(0, curve);
-        assertIgnored(new DERSequence(new ASN1Encodable[] {
-                ASN1Integer.ZERO, key.getPrivateKey(), parameters
-        }));
-        assertIgnored(new DERSequence(new ASN1Encodable[] {
-                ASN1Integer.ONE, key.getPrivateKey(), parameters, new DERTaggedObject(1, ASN1Integer.ONE)
-        }));
+        assertIgnored(
+                new DERSequence(
+                        new ASN1Encodable[] {ASN1Integer.ZERO, key.getPrivateKey(), parameters}));
+        assertIgnored(
+                new DERSequence(
+                        new ASN1Encodable[] {
+                            ASN1Integer.ONE,
+                            key.getPrivateKey(),
+                            parameters,
+                            new DERTaggedObject(1, ASN1Integer.ONE)
+                        }));
     }
 
     private static void assertIgnored(ASN1Encodable object) throws Exception {
-        Findings findings = detect(FileContent.ofBytes("invalid.der", object.toASN1Primitive().getEncoded()));
+        Findings findings =
+                detect(FileContent.ofBytes("invalid.der", object.toASN1Primitive().getEncoded()));
         assertTrue(findings.nodes().isEmpty());
         assertFalse(findings.claimed(1));
     }
 
     @Test
     void truncatedStoreIsReportedAtItsSecretValue() throws Exception {
+        // Embed a truncated store in a Kubernetes Secret.
         var bag = new PKCS12SafeBagBuilder(Pkcs7Bundles.certificate("ca")).build();
         byte[] store = new PKCS12PfxPduBuilder().addData(bag).build(null, null).getEncoded();
-        String truncated = Base64.getEncoder().encodeToString(Arrays.copyOf(store, store.length / 2));
+        String truncated =
+                Base64.getEncoder().encodeToString(Arrays.copyOf(store, store.length / 2));
         String yaml = "data:\n  bundle: " + truncated + "\nkind: Secret\n";
 
+        // Keep an unreadable-store finding at the encoded value's location.
         Findings findings = detect(FileContent.ofText("manifest.yaml", yaml));
         assertEquals(1, findings.nodes().size());
         var gap = assertInstanceOf(Configuration.class, findings.nodes().getFirst());
         assertEquals("pkcs12", gap.getFormat());
-        assertEquals(new Configuration.Setting(List.of(), "status", "unreadable", 2),
+        assertEquals(
+                new Configuration.Setting(List.of(), "status", "unreadable", 2),
                 gap.getSettings().getFirst());
         assertTrue(findings.claimed(2));
         assertFalse(findings.claimed(3));
@@ -721,14 +879,18 @@ class KeyMaterialDetectorTest {
 
     @Test
     void certificateOnlyPkcs12BagsDoNotImplyTrust() throws Exception {
+        // Export the same certificate with and without a friendly name.
         var ca = Pkcs7Bundles.certificate("standalone");
         var anonymous = new PKCS12SafeBagBuilder(ca).build();
         var named =
                 new PKCS12SafeBagBuilder(ca)
-                        .addBagAttribute(PKCS12SafeBag.friendlyNameAttribute, new DERBMPString("issuer"))
+                        .addBagAttribute(
+                                PKCS12SafeBag.friendlyNameAttribute, new DERBMPString("issuer"))
                         .build();
+
         // A certificate-only export has neither a Java trust attribute nor a key entry.
         var pfx = new PKCS12PfxPduBuilder().addData(anonymous).addData(named).build(null, null);
+
         Findings findings = detect(FileContent.ofBytes("bundle", pfx.getEncoded()));
         assertTrue(findings.claimed(1));
         assertEquals(2, findings.nodes().size());
@@ -736,7 +898,8 @@ class KeyMaterialDetectorTest {
         assertEquals(
                 List.of("PKCS12 certBag", "PKCS12 certBag: issuer"),
                 findings.nodes().stream()
-                        .map(node -> ((Certificate) node).getDetectionContext().keywords().getFirst())
+                        .map(node ->
+                                ((Certificate) node).getDetectionContext().keywords().getFirst())
                         .toList());
     }
 
@@ -746,6 +909,7 @@ class KeyMaterialDetectorTest {
         Certificate certificate =
                 (Certificate) detect(FileContent.ofText("c.pem", text)).nodes().getFirst();
         assertEquals("PEM", certificate.getCertificateFormat().orElseThrow());
+
         // RFC 2253 reverses the certificate's attribute order.
         assertEquals("O=Example,CN=cbomkit test", certificate.getSubjectName().orElseThrow());
         assertTrue(certificate.getSubjectPublicKey().isPresent());
@@ -761,6 +925,7 @@ class KeyMaterialDetectorTest {
 
     @Test
     void pkcs7BundlesReportEachCertificateAtTheBundle() throws Exception {
+        // Encode multiple certificates in a single bundle for both source formats.
         List<org.bouncycastle.asn1.x509.Certificate> chain =
                 List.of(
                         Pkcs7Bundles.certificate("ca").toASN1Structure(),
@@ -783,6 +948,7 @@ class KeyMaterialDetectorTest {
         String text = "# chain\n" + Pkcs7Bundles.pem("PKCS7", der) + "after\n";
         Findings pem = detect(FileContent.ofText("certs/chain.p7b", text));
         assertEquals(2, pem.nodes().size());
+
         int last = text.lines().toList().indexOf("-----END PKCS7-----") + 1;
         for (INode node : pem.nodes()) {
             assertEquals(2, ((Certificate) node).getDetectionContext().lineNumber());
@@ -805,12 +971,16 @@ class KeyMaterialDetectorTest {
 
     @Test
     void pemAndDerCopiesOfACertificateShareItsFingerprint() throws Exception {
+        // Read one certificate from both its PEM and DER representations.
         String text = new String(resource("ec-certificate.pem"), StandardCharsets.US_ASCII);
-        Certificate pem = (Certificate) detect(FileContent.ofText("a.pem", text)).nodes().getFirst();
+        Certificate pem =
+                (Certificate) detect(FileContent.ofText("a.pem", text)).nodes().getFirst();
+
         byte[] der = Base64.getMimeDecoder().decode(text.replaceAll("-----[A-Z ]+-----", ""));
         Certificate binary =
                 (Certificate) detect(FileContent.ofBytes("b.der", der)).nodes().getFirst();
 
+        // Compare both identities with the digest of the original DER bytes.
         String fingerprint =
                 HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(der));
         assertEquals(fingerprint, pem.getIdentity().orElseThrow());

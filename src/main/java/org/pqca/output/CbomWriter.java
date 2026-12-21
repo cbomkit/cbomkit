@@ -17,17 +17,8 @@
  */
 package org.pqca.output;
 
-import jakarta.annotation.Nonnull;
-
 import com.ibm.output.cyclondx.CBOMOptions;
-
-import org.cyclonedx.Version;
-import org.cyclonedx.generators.BomGeneratorFactory;
-import org.cyclonedx.model.Bom;
-import org.cyclonedx.model.Service;
-import org.cyclonedx.model.metadata.ToolInformation;
-import org.pqca.scanning.CBOM;
-
+import jakarta.annotation.Nonnull;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,19 +27,29 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import org.cyclonedx.Version;
+import org.cyclonedx.generators.BomGeneratorFactory;
+import org.cyclonedx.model.Bom;
+import org.cyclonedx.model.Service;
+import org.cyclonedx.model.metadata.ToolInformation;
+import org.pqca.scanning.CBOM;
 
 public final class CbomWriter {
     // Match the tool CBOM.addMetadata adds when the scanner hasn't already named it.
-    @Nonnull public static final CBOMOptions.Tool TOOL = new CBOMOptions.Tool("CBOMkit", "PQCA", null);
+    @Nonnull
+    public static final CBOMOptions.Tool TOOL = new CBOMOptions.Tool("CBOMkit", "PQCA", null);
 
     public static void write(@Nonnull Bom bom, @Nonnull Path output, @Nonnull Version specVersion)
             throws Exception {
         // A plugin can return a plain Bom without a version. Never relabel a version-specific
         // mapping as another schema: the two versions represent some relationships differently.
-        if (bom.getSpecVersion() != null && !specVersion.getVersionString().equals(bom.getSpecVersion())) {
+        if (bom.getSpecVersion() != null
+                && !specVersion.getVersionString().equals(bom.getSpecVersion())) {
             throw new IllegalArgumentException(
-                    "Scanner returned CycloneDX " + bom.getSpecVersion()
-                            + " but the requested version is " + specVersion.getVersionString());
+                    "Scanner returned CycloneDX "
+                            + bom.getSpecVersion()
+                            + " but the requested version is "
+                            + specVersion.getVersionString());
         }
 
         // Identify the standalone scanner consistently across all three commands.
@@ -70,6 +71,8 @@ public final class CbomWriter {
             try (var stream = Files.newOutputStream(temporary)) {
                 BomGeneratorFactory.createJson(specVersion, bom).writeJson(stream, true);
             }
+
+            // Replace the destination atomically when the filesystem supports it.
             try {
                 Files.move(
                         temporary,

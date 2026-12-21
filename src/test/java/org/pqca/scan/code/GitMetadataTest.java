@@ -21,16 +21,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.pqca.scan.code.GitMetadata.discover;
 
 import jakarta.annotation.Nonnull;
-
-import org.eclipse.jgit.api.Git;
-import org.eclipse.jgit.lib.PersonIdent;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.lib.PersonIdent;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class GitMetadataTest {
     @Nonnull @TempDir Path temp;
@@ -40,18 +38,24 @@ class GitMetadataTest {
     void branchAndDetachedActionIdentifyTheScannedCheckout() throws Exception {
         Path root = temp.resolve("checkout");
         try (Git git = checkout(root)) {
+            // Check that branch discovery strips credentials and private URL suffixes.
             String sha = git.getRepository().resolve("HEAD").name();
             origin(
                     git,
                     "https://private-user:private-token@git.example.org/team/project.git"
                             + "?private-query#private-fragment");
             assertEquals(
-                    new GitMetadata(URI.create("https://git.example.org/team/project.git"), "feature/source", sha),
+                    new GitMetadata(
+                            URI.create("https://git.example.org/team/project.git"),
+                            "feature/source",
+                            sha),
                     discover(root, Map.of()));
 
+            // A matching workflow can supply the ref for a detached checkout.
             git.checkout().setName(sha).call();
             assertEquals(
-                    new GitMetadata(URI.create("https://git.example.org/team/project"), "v1.2.3", sha),
+                    new GitMetadata(
+                            URI.create("https://git.example.org/team/project"), "v1.2.3", sha),
                     discover(root, action(root, sha)));
         }
     }
@@ -60,10 +64,13 @@ class GitMetadataTest {
     void scpRemotesCanNameASingleRepositoryWithoutExposingCredentials() throws Exception {
         Path root = temp.resolve("checkout");
         try (Git git = checkout(root)) {
+            // Keep the repository path but drop the SSH user.
             origin(git, "private-user@git.example.org:project.git");
             assertEquals(
-                    URI.create("ssh://git.example.org/project.git"), discover(root, Map.of()).url());
+                    URI.create("ssh://git.example.org/project.git"),
+                    discover(root, Map.of()).url());
 
+            // Reject an ambiguous path that could expose a token.
             origin(git, "user:private-token@git.example.org/team/project.git");
             assertNull(discover(root, Map.of()).url());
         }
@@ -73,6 +80,7 @@ class GitMetadataTest {
     void unrelatedWorkflowCannotSupplyTheRevisionEvenAtTheSameCommit() throws Exception {
         Path root = temp.resolve("other");
         try (Git git = checkout(root)) {
+            // The same commit can be present in a different repository.
             String sha = git.getRepository().resolve("HEAD").name();
             git.checkout().setName(sha).call();
             origin(git, "git@github.com:fork/project.git");
@@ -80,9 +88,11 @@ class GitMetadataTest {
                     new GitMetadata(URI.create("https://github.com/fork/project"), null, sha),
                     discover(root.resolve("src"), action(temp, sha)));
 
+            // A matching repository with a different commit is also insufficient.
             origin(git, "ssh://user@git.example.org/team/project.git");
             assertEquals(
-                    new GitMetadata(URI.create("ssh://git.example.org/team/project.git"), null, sha),
+                    new GitMetadata(
+                            URI.create("ssh://git.example.org/team/project.git"), null, sha),
                     discover(root, action(root, "a".repeat(40))));
         }
     }
@@ -91,11 +101,13 @@ class GitMetadataTest {
     void withoutAnOriginOnlyAnUnambiguousTagNamesDetachedHead() throws Exception {
         Path root = temp.resolve("local");
         try (Git git = checkout(root)) {
+            // Start with a single annotated tag pointing at the detached commit.
             String sha = git.getRepository().resolve("HEAD").name();
             git.checkout().setName(sha).call();
             git.tag().setName("v2").setTagger(AUTHOR).setSigned(false).setMessage("release").call();
             assertEquals(new GitMetadata(null, "v2", sha), discover(root, Map.of()));
 
+            // A second tag makes the revision ambiguous.
             git.tag().setName("other").setAnnotated(false).setSigned(false).call();
             assertEquals(new GitMetadata(null, null, sha), discover(root, Map.of()));
         }
@@ -103,8 +115,10 @@ class GitMetadataTest {
 
     @Test
     void anArchiveMustBeTheActionsWorkspaceItself() throws Exception {
+        // Compare an archive with a parent directory that merely contains it.
         Path root = Files.createDirectory(temp.resolve("archive"));
         String sha = "b".repeat(40);
+
         assertEquals(new GitMetadata(null, null, null), discover(root, action(temp, sha)));
         assertEquals(
                 new GitMetadata(URI.create("https://git.example.org/team/project"), "v1.2.3", sha),
@@ -123,10 +137,13 @@ class GitMetadataTest {
 
     @Nonnull
     private static Git checkout(@Nonnull Path root) throws Exception {
+        // Create a tracked source file in a fresh repository.
         Files.createDirectories(root.resolve("src"));
         Files.writeString(root.resolve("src/file"), "tracked");
         Git git = Git.init().setDirectory(root.toFile()).setInitialBranch("feature/source").call();
         git.add().addFilepattern(".").call();
+
+        // Use an explicit commit identity so the test needs no global Git configuration.
         git.commit()
                 .setAuthor(AUTHOR)
                 .setCommitter(AUTHOR)
@@ -134,6 +151,7 @@ class GitMetadataTest {
                 .setNoVerify(true)
                 .setMessage("initial")
                 .call();
+
         return git;
     }
 
