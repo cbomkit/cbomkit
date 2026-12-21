@@ -270,8 +270,8 @@ class KeyMaterialDetectorTest {
                 apiVersion: v1
                 kind: SecretList
                 items:
-                - kind: ConfigMap
-                  data: {ignored: %1$s}
+                - kind: Secret
+                  stringData: {ignored: %1$s}
                 ---
                 apiVersion: v1
                 kind: ConfigMapList

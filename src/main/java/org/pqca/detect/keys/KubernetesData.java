@@ -121,12 +121,11 @@ final class KubernetesData {
     @Nonnull
     private static List<String> listValues(@Nonnull KubernetesResourceList<?> list) {
         List<String> values = new ArrayList<>();
-        // Fabric8 can return RawExtension for untyped items. In typed lists it supplies
-        // a missing kind but retains an explicitly conflicting one.
+        // Fabric8 can return RawExtension for untyped items in a generic List.
         for (Object item : list.getItems()) {
-            if (item instanceof Secret secret && "Secret".equals(secret.getKind())) {
+            if (item instanceof Secret secret) {
                 values.addAll(secret.getData().values());
-            } else if (item instanceof ConfigMap config && "ConfigMap".equals(config.getKind())) {
+            } else if (item instanceof ConfigMap config) {
                 values.addAll(config.getBinaryData().values());
             }
         }
