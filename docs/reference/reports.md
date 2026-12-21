@@ -13,7 +13,7 @@ In the [sample report](../../examples/assessment.cdx.json), follow the public ke
 
 A `bom-ref` identifies a component within one report and can change on a rescan. A component can have several occurrences, such as copies of a certificate or the same algorithm used in two languages.
 
-Paths are relative to the scan root. Text line numbers start at one when known. Binary findings can omit the line. `additionalContext` can identify a [key store entry](detection.md#key-stores) or the role of a key.
+Paths are relative to the scan root. Text line numbers start at one when known. Binary findings can omit the line. `additionalContext` can identify a [key store entry](detection.md#key-stores), the role of a key or a certificate's [OpenSSL trust settings](detection.md#openssl-trust-settings) in that file.
 
 ## CycloneDX version
 

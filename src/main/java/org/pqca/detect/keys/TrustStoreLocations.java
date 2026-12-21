@@ -90,8 +90,9 @@ public final class TrustStoreLocations {
     boolean contains(@Nonnull Certificate certificate) {
         var source = certificate.getDetectionContext();
         // KeyStores handles trusted entries explicitly. Neither a private-key chain nor an
-        // unclassified PKCS#12 bag inherits trust from the container's location.
-        if (!source.keywords().isEmpty()) {
+        // unclassified PKCS#12 bag inherits trust from the container's location. OpenSSL trust
+        // settings neither grant nor remove it.
+        if (!source.keywords().isEmpty() && !CertificateFields.hasTrustSettings(source)) {
             return false;
         }
         String path = source.filePath();

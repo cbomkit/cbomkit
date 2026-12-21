@@ -46,6 +46,32 @@ The scanner recognizes JKS, JCEKS and PKCS#12 by content, including extensionles
 
 Stores are read without a password or integrity check. Encrypted PKCS#12 contents are skipped even with an empty password. The scanner warns on stderr and reports readable entries. A store that failed to parse appears as a `configuration` with `status: unreadable`.
 
+## OpenSSL trust settings
+
+A PEM block labeled `TRUSTED CERTIFICATE` appends OpenSSL's local trust settings (`X509_AUX`) to the certificate. RHEL, Fedora and UBI store their full CA list in this form in `/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt`. Each block's occurrence records its explicit settings in `additionalContext`:
+
+| `additionalContext` | Settings in the block |
+| --- | --- |
+| `OpenSSL trusted: serverAuth` | A trusted list naming `serverAuth`, without a rejected list |
+| `OpenSSL rejected: serverAuth` | A rejected list naming `serverAuth`, without a trusted list |
+| `OpenSSL trusted: serverAuth, 1.2.3.4; rejected: emailProtection` | Both lists, in file order |
+| `OpenSSL trusted: none` | An empty trusted list, as p11-kit writes for a known but untrusted certificate |
+| `OpenSSL rejected: serverAuth, clientAuth, codeSigning, emailProtection, 1.3.6.1.5.5.7.3.5, 1.3.6.1.5.5.7.3.6, 1.3.6.1.5.5.7.3.7, timeStamping` | The purposes p11-kit 0.26 rejects for a distrusted certificate |
+| `OpenSSL trust settings: unreadable` | Settings that OpenSSL would refuse to load |
+| absent | No trusted or rejected list, as in a plain `CERTIFICATE` or a p11-kit anchor without purpose restrictions |
+
+Known purposes use the same names as `extendedKeyUsage`. Others, such as the IPsec purposes, appear as dotted OIDs. `anyExtendedKeyUsage` is reported as written, not expanded. Purposes not listed are unspecified. The scanner reports the settings without predicting whether a client accepts a chain.
+
+Copies of a certificate still share one component. To compare the settings of each certificate across files, list its occurrences:
+
+```sh
+jq '.components[] | select(.cryptoProperties.assetType == "certificate")
+  | {name, subject: .cryptoProperties.certificateProperties.subjectName,
+     occurrences: [.evidence.occurrences[] | {location, additionalContext}]}' cbom.json
+```
+
+The settings don't add or remove `cbomkit:trustAnchor`. A block follows the [trust location](#trust-store-locations) rules for its file.
+
 ## Certificate issuers and trust
 
 **A verified issuer link confirms a signature.** The scanner does not validate a certification path, CA authorization, dates, revocation or client acceptance. An absent property means the fact is unknown.
@@ -65,11 +91,11 @@ CCADB matches exact certificates by whole-DER SHA-256. An offline issuer lookup 
 
 ### Trust store locations
 
-The scanner recognizes bundles such as `/etc/ssl/certs/ca-certificates.crt` and dedicated directories such as `/etc/pki/ca-trust/source/anchors/`. [Built-in locations](../../src/main/java/org/pqca/detect/keys/TrustStoreLocations.java) exclude `/etc/ssl/certs/server.crt`, blocklists and mixed trust/distrust bundles.
+The scanner recognizes bundles such as `/etc/ssl/certs/ca-certificates.crt` and dedicated directories such as `/etc/pki/ca-trust/source/anchors/`. [Built-in locations](../../src/main/java/org/pqca/detect/keys/TrustStoreLocations.java) exclude `/etc/ssl/certs/server.crt`, blocklists and mixed trust/distrust bundles such as `ca-bundle.trust.crt`, whose entries keep their [OpenSSL trust settings](#openssl-trust-settings).
 
 On Debian and Ubuntu, local PEM `.crt` files under `/usr/local/share/ca-certificates/` qualify. Packaged ones under `/usr/share/ca-certificates/` must be enabled in the scanned `/etc/ca-certificates.conf`.
 
-Use `--trust-store` to designate application anchors. Paths are relative to the directory or image root, even with a leading `/`. Use `/` separators and omit `..`. Directories include descendants. [Exclusions](../scanning.md#ignoring-files-and-directories) still apply. Private-key chains and standalone PKCS#12 bags keep their original roles.
+Use `--trust-store` to designate application anchors. Paths are relative to the directory or image root, even with a leading `/`. Use `/` separators and omit `..`. Directories include descendants. [Exclusions](../scanning.md#ignoring-files-and-directories) still apply. Private-key chains and standalone PKCS#12 bags keep their original roles. A `TRUSTED CERTIFICATE` block in a trust location is an anchor whatever its [settings](#openssl-trust-settings), so policies should also check its occurrence's `additionalContext`.
 
 ```sh
 cbomkit scan dir ./rootfs --trust-store opt/app/roots.pem --trust-store opt/team/anchors/ -o dir.json
