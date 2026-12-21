@@ -17,13 +17,14 @@
  */
 package org.pqca.fixture;
 
+import com.ibm.mapper.model.Credential;
+import com.ibm.mapper.model.INode;
+import com.ibm.output.cyclondx.CBOMOptions;
 import jakarta.annotation.Nonnull;
 import java.util.List;
-import org.cyclonedx.model.Bom;
-import org.cyclonedx.model.Component;
-import org.cyclonedx.model.LifecycleChoice;
-import org.cyclonedx.model.Lifecycles;
-import org.cyclonedx.model.Metadata;
+import java.util.Map;
+import java.util.function.Consumer;
+import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
@@ -36,7 +37,7 @@ public final class ExampleScanner implements ScannerPlugin {
                     .type(String.class)
                     .defaultValue("example:")
                     .paramLabel("TEXT")
-                    .description("Prepend TEXT to the component name.")
+                    .description("Prepend TEXT to the example rule name.")
                     .build();
 
     @Override
@@ -71,28 +72,18 @@ public final class ExampleScanner implements ScannerPlugin {
 
     @Override
     @Nonnull
-    public Bom scan(@Nonnull ScanRequest request) {
-        // Report the phase resolved by the CLI.
-        Bom bom = new Bom();
-        if (request.phase() != null) {
-            var choice = new LifecycleChoice();
-            choice.setPhase(request.phase());
-            var lifecycles = new Lifecycles();
-            lifecycles.setLifecycleChoice(List.of(choice));
-            var metadata = new Metadata();
-            metadata.setLifecycles(lifecycles);
-            bom.setMetadata(metadata);
+    public ScanMetadata scan(
+            @Nonnull ScanRequest request, @Nonnull Consumer<List<INode>> findings) {
+        // The example treats the target as a single file.
+        if (request.ignorePatterns().ignoresFile(request.target())) {
+            return ScanMetadata.EMPTY;
         }
 
-        // Echo the target with the plugin's prefix unless it was excluded.
-        if (!request.ignore().ignoresFile(request.target())) {
-            String label = prefix.getValue();
-            Component component = new Component();
-            component.setType(Component.Type.FILE);
-            component.setName(label + request.target());
-            bom.addComponent(component);
-        }
-
-        return bom;
+        // Report the matching rule and its location without including a credential value.
+        String label = prefix.getValue();
+        findings.accept(List.of(new Credential(label + "token", request.target(), 1)));
+        return ScanMetadata.of(
+                Map.of("example:rulesVersion", "1"),
+                List.of(new CBOMOptions.Tool("Example Scanner", "Example", "2.0")));
     }
 }

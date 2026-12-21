@@ -35,6 +35,12 @@ public final class DirectoryTree implements FileTree {
         this.filter = filter;
     }
 
+    /** The directory that file locations are relative to. */
+    @Nonnull
+    public Path root() {
+        return root;
+    }
+
     @Override
     public void forEach(@Nonnull Visitor visitor) throws IOException {
         // Walk without following links, so every visited file lies below the root.

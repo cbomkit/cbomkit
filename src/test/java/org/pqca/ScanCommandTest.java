@@ -395,6 +395,46 @@ class ScanCommandTest {
     }
 
     @Test
+    void movingTheReportKeepsSourceLocationsRelativeToTheCheckout() throws Exception {
+        // Scan the same modules with the report inside and outside the checkout.
+        Path checkout = Checkout.copy(temp.resolve("checkout"));
+        var inside = scan("code", checkout, checkout.resolve("reports/code.json"));
+        var outside = scan("code", checkout, temp.resolve("code.json"));
+
+        // The expected evidence includes module names and line numbers.
+        Checkout.assertFindings(inside, Checkout.bundledLanguages());
+        Checkout.assertFindings(outside, Checkout.bundledLanguages());
+        assertEquals(locations(inside), locations(outside));
+    }
+
+    @Test
+    void localExclusionsMatchOnlyTheExactFileInsideTheScanRoot() throws Exception {
+        // The output name contains glob syntax and also occurs in another directory.
+        Path root = Files.createDirectory(temp.resolve("files"));
+        Path nested = Files.createDirectory(root.resolve("nested"));
+        String pem = Files.readString(FILES.resolve("ec-certificate.pem"));
+        Path output = Files.writeString(root.resolve("report[1].pem"), pem);
+        Files.writeString(root.resolve("report1.pem"), pem);
+        Files.writeString(nested.resolve("report[1].pem"), pem);
+
+        // Only the file being replaced is excluded from the scan.
+        var report = scan("dir", root, output);
+        assertEquals(List.of("nested/report[1].pem", "report1.pem"), locations(report));
+    }
+
+    @Test
+    void localFileExclusionsDoNotHideFilesInAnImage() throws Exception {
+        // Give a file inside the image the same name as the report in the local layout.
+        Path layout = temp.resolve("image");
+        byte[] certificate = Files.readAllBytes(FILES.resolve("ec-certificate.pem"));
+        OciImages.write(layout, Map.of("report.pem", certificate, "ignored.pem", certificate));
+
+        // Only the explicit ignore pattern applies to the image's filesystem.
+        var report = scan("image", layout, layout.resolve("report.pem"), "--ignore", "ignored.pem");
+        assertEquals(List.of("report.pem"), locations(report));
+    }
+
+    @Test
     void emptyScansExcludeTheOutputAndFailuresPreserveIt() throws Exception {
         // Use an output inside the target and give it content the detector would recognize.
         Path root = Files.createDirectory(temp.resolve("empty"));

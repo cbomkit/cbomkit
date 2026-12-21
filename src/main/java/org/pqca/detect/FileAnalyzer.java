@@ -17,19 +17,16 @@
  */
 package org.pqca.detect;
 
-import com.ibm.output.cyclondx.CBOMOptions;
-import com.ibm.output.cyclondx.CBOMOutputFile;
-import com.ibm.output.cyclondx.CBOMOutputFileFactory;
+import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import org.cyclonedx.Version;
-import org.cyclonedx.model.Bom;
-import org.cyclonedx.model.LifecycleChoice;
-import org.cyclonedx.model.Property;
+import java.util.function.Consumer;
 import org.pqca.detect.config.OpenSslConfigDetector;
 import org.pqca.detect.credentials.Confidence;
 import org.pqca.detect.credentials.CredentialDetector;
@@ -39,54 +36,33 @@ import org.pqca.detect.keys.KeyMaterialDetector;
 import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.FileContent;
 import org.pqca.files.FileTree;
-import org.pqca.output.CbomWriter;
+import org.pqca.scan.ScanMetadata;
 
-/** Runs the file detectors over every file of a tree and collects one report. */
+/** Streams per-file findings and resolves certificate relationships across the whole tree. */
 public final class FileAnalyzer {
     private FileAnalyzer() {}
 
-    /**
-     * @param phase the lifecycle phase of the scanned files, or {@code null} if it is not known
-     */
-    @Nonnull
-    public static Bom analyze(
-            @Nonnull FileTree tree,
-            @Nullable LifecycleChoice.Phase phase,
-            @Nonnull Version specVersion)
-            throws IOException {
-        return analyze(tree, phase, specVersion, Confidence.DEFAULT);
-    }
-
-    @Nonnull
-    public static Bom analyze(
-            @Nonnull FileTree tree,
-            @Nullable LifecycleChoice.Phase phase,
-            @Nonnull Version specVersion,
-            @Nonnull Confidence confidence)
-            throws IOException {
-        return analyze(
-                tree,
-                phase,
-                specVersion,
-                confidence,
-                null,
-                new TrustStoreLocations(List.of(), null));
+    private record FileScanMetadata(@Nonnull LocalDate ccadbDate) implements ScanMetadata {
+        @Override
+        @Nonnull
+        public Map<String, String> properties() {
+            return Map.of("cbomkit:ccadbDate", ccadbDate.toString());
+        }
     }
 
     /**
-     * @param phase the lifecycle phase of the scanned files, or {@code null} if it is not known
      * @param confidence the lowest confidence of the credentials to report
      * @param ccadb a local snapshot, or {@code null} to use the bundled one
      * @param trustStores the trust locations and CA selections for this scan
+     * @param findings receives batches of nodes as they become available
      */
     @Nonnull
-    public static Bom analyze(
+    public static ScanMetadata analyze(
             @Nonnull FileTree tree,
-            @Nullable LifecycleChoice.Phase phase,
-            @Nonnull Version specVersion,
             @Nonnull Confidence confidence,
             @Nullable Path ccadb,
-            @Nonnull TrustStoreLocations trustStores)
+            @Nonnull TrustStoreLocations trustStores,
+            @Nonnull Consumer<List<INode>> findings)
             throws IOException {
         // Keys claim their blocks first, so credentials and settings never repeat them.
         List<Detector> detectors =
@@ -95,49 +71,34 @@ public final class FileAnalyzer {
                         new CredentialDetector(confidence),
                         new OpenSslConfigDetector());
 
-        // Configure one report for the entire tree.
-        CBOMOptions.Builder options =
-                CBOMOptions.builder().specVersion(specVersion).tool(CbomWriter.TOOL);
-        if (phase != null) {
-            options.phase(phase);
-        }
-        CBOMOutputFile output =
-                new CBOMOutputFileFactory(options.build()).createOutputFormat(List.of());
-
         // Keep line claims local to each file and collect certificates across files.
-        var certificates = new CertificateInventory();
+        final var certificates = new CertificateInventory();
         tree.forEach(file -> {
             Optional<FileContent> content = FileContent.read(file);
             if (content.isPresent()) {
                 trustStores.readConfiguration(content.get());
-                Findings findings = new Findings(certificates::add);
+                Findings local = new Findings(certificates::add);
                 for (Detector detector : detectors) {
-                    detector.detect(content.get(), findings);
+                    detector.detect(content.get(), local);
                 }
-                output.add(findings.nodes());
+
+                List<INode> nodes = local.nodes();
+                if (!nodes.isEmpty()) {
+                    findings.accept(nodes);
+                }
             }
         });
 
         // Avoid loading the index for a scan without certificates. Always check an explicit file.
-        @Nullable CcadbSnapshot snapshot = null;
-        if (!certificates.isEmpty() || ccadb != null) {
-            snapshot = CcadbSnapshot.load(ccadb);
-            output.add(certificates.resolve(snapshot, trustStores));
+        if (certificates.isEmpty() && ccadb == null) {
+            return ScanMetadata.EMPTY;
         }
 
-        // Record the snapshot date only when the scan used a certificate index.
-        Bom bom = output.getBom();
-        if (snapshot != null) {
-            bom.getMetadata()
-                    .addProperty(new Property("cbomkit:ccadbDate", snapshot.date().toString()));
+        // Report the snapshot date even when an explicit snapshot was only validated.
+        CcadbSnapshot snapshot = CcadbSnapshot.load(ccadb);
+        if (!certificates.isEmpty()) {
+            findings.accept(certificates.resolve(snapshot, trustStores));
         }
-
-        if (phase == null) {
-            // CBOMOptions requires a phase and defaults to build. A directory alone doesn't
-            // tell us its phase, so omit the default unless the caller supplied --phase.
-            bom.getMetadata().setLifecycles(null);
-        }
-
-        return bom;
+        return new FileScanMetadata(snapshot.date());
     }
 }

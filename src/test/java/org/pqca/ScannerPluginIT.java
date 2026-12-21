@@ -75,6 +75,8 @@ class ScannerPluginIT {
                 PackagedCli.readReport(temp.resolve("reports/example.json"), Version.VERSION_16);
         assertEquals("discovery", defaults.at("/metadata/lifecycles/0/phase").asText());
         assertTrue(defaults.path("components").isEmpty());
+        assertTrue(defaults.at("/metadata/properties").isEmpty());
+        assertEquals(1, defaults.at("/metadata/tools/services").size());
 
         // Explicit exclusions replace the plugin default, so sample.bak is now included.
         PackagedCli.runLauncher(
@@ -97,7 +99,17 @@ class ScannerPluginIT {
 
         var report = PackagedCli.readReport(temp.resolve("custom.json"), Version.VERSION_17);
         assertEquals("pre-build", report.at("/metadata/lifecycles/0/phase").asText());
-        assertEquals("custom:sample.bak", report.at("/components/0/name").asText());
+        assertEquals("credential@custom:token", report.at("/components/0/name").asText());
+        assertEquals("sample.bak", ScanReports.location(report.at("/components/0")));
+        assertEquals("example:rulesVersion", report.at("/metadata/properties/0/name").asText());
+        assertEquals("1", report.at("/metadata/properties/0/value").asText());
+
+        // The CLI lists the analyzer supplied by the plugin after CBOMkit.
+        var tools = report.at("/metadata/tools/services");
+        assertEquals(2, tools.size());
+        assertEquals("Example Scanner", tools.at("/1/name").asText());
+        assertEquals("Example", tools.at("/1/provider/name").asText());
+        assertEquals("2.0", tools.at("/1/version").asText());
     }
 
     private static void writePluginJar(@Nonnull Path path) throws IOException {

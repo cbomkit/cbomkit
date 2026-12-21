@@ -23,69 +23,77 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
-import org.cyclonedx.Version;
-import org.cyclonedx.model.LifecycleChoice;
+import org.pqca.files.DirectoryTree;
 import org.pqca.files.IgnorePatterns;
+import org.pqca.files.PathFilter;
 
-/**
- * The target as entered on the command line, the absolute, normalized report destination, the
- * ignore patterns given with {@code --ignore} and the CycloneDX version to produce.
- *
- * @param phase the requested lifecycle phase, including any scanner default, or {@code null} if
- *     unspecified
- */
-public record ScanRequest(
-        @Nonnull String target,
-        @Nonnull Path output,
-        @Nonnull IgnorePatterns ignore,
-        @Nonnull Version specVersion,
-        @Nullable LifecycleChoice.Phase phase) {
-    @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
+/** The original scan target and the files to leave out. */
+public final class ScanRequest {
+    @Nonnull private final String target;
+    @Nonnull private final IgnorePatterns ignorePatterns;
+    @Nullable private final Path generatedCbom;
 
-    public ScanRequest {
-        Objects.requireNonNull(target, "target");
-        Objects.requireNonNull(ignore, "ignore");
-        Objects.requireNonNull(specVersion, "specVersion");
-
-        // Give all scanners the same absolute destination for report exclusions.
-        output = output.toAbsolutePath().normalize();
-    }
-
+    /** A local scan skips the generated CBOM if it already exists inside the target. */
     public ScanRequest(
             @Nonnull String target,
-            @Nonnull Path output,
-            @Nonnull IgnorePatterns ignore,
-            @Nonnull Version specVersion) {
-        this(target, output, ignore, specVersion, null);
+            @Nonnull IgnorePatterns ignorePatterns,
+            @Nullable Path generatedCbom) {
+        this.target = Objects.requireNonNull(target, "target");
+        this.ignorePatterns = Objects.requireNonNull(ignorePatterns, "ignorePatterns");
+        this.generatedCbom = generatedCbom;
     }
 
-    public ScanRequest(
-            @Nonnull String target, @Nonnull Path output, @Nonnull IgnorePatterns ignore) {
-        this(target, output, ignore, DEFAULT_SPEC_VERSION);
+    public ScanRequest(@Nonnull String target) {
+        this(target, IgnorePatterns.NONE, null);
     }
 
-    public ScanRequest(@Nonnull String target, @Nonnull Path output) {
-        this(target, output, IgnorePatterns.NONE);
-    }
-
-    /** Resolve the target for scanners that accept a local directory. */
     @Nonnull
-    public Path targetDirectory() throws IOException {
-        Path path = Path.of(target).toRealPath();
-        if (!Files.isDirectory(path)) {
+    public String target() {
+        return target;
+    }
+
+    /** Virtual filesystems such as images only use the supplied ignore patterns. */
+    @Nonnull
+    public IgnorePatterns ignorePatterns() {
+        return ignorePatterns;
+    }
+
+    /** Resolve the local target and combine the scanner's filter with the request's exclusions. */
+    @Nonnull
+    public DirectoryTree targetDirectory(@Nonnull PathFilter scannerFilter) throws IOException {
+        // Use the same physical root for exclusions, traversal and evidence paths.
+        final Path root = Path.of(target).toRealPath();
+        if (!Files.isDirectory(root)) {
             throw new IOException("Expected a directory: " + target);
         }
-        return path;
+
+        // Apply .cbomkitignore and --ignore alongside the scanner's own rules.
+        final IgnorePatterns patterns = IgnorePatterns.fromFile(root).and(ignorePatterns);
+        final PathFilter filter = patterns.appliedTo(scannerFilter);
+        return new DirectoryTree(root, excludeGeneratedCbom(root, filter));
     }
 
-    /**
-     * The patterns for a local directory: those of its {@code .cbomkitignore}, then those given
-     * with {@code --ignore}.
-     *
-     * @throws IgnorePatterns.InvalidPatternException if the ignore file holds a malformed pattern
-     */
     @Nonnull
-    public IgnorePatterns ignoreIn(@Nonnull Path directory) throws IOException {
-        return IgnorePatterns.fromFile(directory).and(ignore);
+    private PathFilter excludeGeneratedCbom(@Nonnull Path root, @Nonnull PathFilter filter)
+            throws IOException {
+        // Direct scans can run without a report destination.
+        if (generatedCbom == null) {
+            return filter;
+        }
+
+        // Resolve symlinks in the parent directory without following a link at the filename.
+        final Path file = generatedCbom.toAbsolutePath().normalize();
+        @Nullable final Path parent = file.getParent();
+        final Path report =
+                parent != null && Files.isDirectory(parent)
+                        ? parent.toRealPath().resolve(file.getFileName())
+                        : file;
+        if (!report.startsWith(root)) {
+            return filter;
+        }
+
+        // Match only the report's exact path, even if its name contains glob characters.
+        final String relative = root.relativize(report).toString();
+        return filter.withoutFile(relative.replace(root.getFileSystem().getSeparator(), "/"));
     }
 }

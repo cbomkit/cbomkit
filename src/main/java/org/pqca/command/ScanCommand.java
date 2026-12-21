@@ -20,10 +20,14 @@ package org.pqca.command;
 import static org.pqca.CliLogger.LOG;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
+import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.pqca.files.IgnorePatterns;
-import org.pqca.output.CbomWriter;
+import org.pqca.output.CbomBuilder;
+import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
@@ -39,9 +43,9 @@ public final class ScanCommand implements Callable<Integer> {
     @Nonnull
     public static CommandLine create() {
         // The parent groups the available scanners and has no target of its own.
-        var spec = CommandSpec.create().name("scan");
+        final CommandSpec spec = CommandSpec.create().name("scan");
         spec.usageMessage().description("Scan one target and write a new CBOM.");
-        var scan = new CommandLine(spec);
+        final var scan = new CommandLine(spec);
 
         // Give every provider a separate command and option bindings.
         for (ScannerPlugin plugin : ServiceLoader.load(ScannerPlugin.class)) {
@@ -54,11 +58,15 @@ public final class ScanCommand implements Callable<Integer> {
     private ScanCommand(@Nonnull ScannerPlugin plugin) {
         // Use the provider's metadata for this target's help and usage errors.
         this.plugin = plugin;
-        var spec = CommandSpec.wrapWithoutInspection(this).name(plugin.commandName());
+        final CommandSpec spec = CommandSpec.wrapWithoutInspection(this).name(plugin.commandName());
         spec.usageMessage().description(plugin.description());
 
         // Let the plugin override defaults before Picocli builds the shared options.
-        var options = new ScanOptions();
+        final var options = new ScanOptions();
+        @Nullable final Phase phase = plugin.defaultPhase();
+        if (phase != null) {
+            options.phase().defaultValue(phase.getPhaseName());
+        }
         plugin.configure(options);
         options.addTo(spec);
 
@@ -80,21 +88,23 @@ public final class ScanCommand implements Callable<Integer> {
 
     private int scan() throws Exception {
         try {
-            // Read the resolved values, including defaults for options the caller omitted.
-            var spec = command.getCommandSpec();
-            ScanRequest request =
-                    new ScanRequest(
-                            spec.positionalParameters().getFirst().getValue(),
-                            spec.findOption("--output").getValue(),
-                            IgnorePatterns.of(spec.findOption("--ignore").getValue()),
-                            spec.findOption("--spec-version").getValue(),
-                            spec.findOption("--phase").getValue());
+            // Exclude the previous report from local scans alongside the user's ignore patterns.
+            final CommandSpec spec = command.getCommandSpec();
+            final String target = spec.positionalParameters().getFirst().getValue();
+            final Path output = spec.findOption("--output").getValue();
+            final IgnorePatterns patterns =
+                    IgnorePatterns.of(spec.findOption("--ignore").getValue());
+            final var request = new ScanRequest(target, patterns, output);
 
-            // Publish only after the scanner returns a complete report.
-            var report = plugin.scan(request);
-            CbomWriter.write(report, request.output(), request.specVersion());
+            // Configure the report before the scanner sends its first batch of findings.
+            final var builder =
+                    new CbomBuilder(spec.findOption("--spec-version").getValue())
+                            .phase(spec.findOption("--phase").getValue());
+            final ScanMetadata metadata = plugin.scan(request, builder::add);
 
-            LOG.info("Wrote CBOM to {}", request.output());
+            // Publish only after the scanner has supplied all findings and metadata.
+            builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
+            LOG.info("Wrote CBOM to {}", output.toAbsolutePath().normalize());
             return CommandLine.ExitCode.OK;
         } catch (IgnorePatterns.InvalidPatternException invalid) {
             throw new ParameterException(command, invalid.getMessage());

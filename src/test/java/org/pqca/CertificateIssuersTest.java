@@ -254,11 +254,13 @@ class CertificateIssuersTest {
 
     @Test
     void unreadableOverrideDoesNotFallBackOrOverwriteTheReport() throws Exception {
-        // Start with an existing report and an explicitly selected invalid snapshot.
-        var files = Files.createDirectory(temp.resolve("empty"));
+        // Emit a finding before validating the explicit snapshot, even without certificates.
+        var files = Files.createDirectory(temp.resolve("files"));
+        Files.writeString(files.resolve("openssl.cnf"), "MinProtocol = TLSv1.2\n");
         var snapshot = Files.writeString(temp.resolve("invalid.gz"), "not a snapshot");
         var output = Files.writeString(temp.resolve("existing.json"), "previous report");
 
+        // A late scan failure must leave the previous report intact.
         var result =
                 CommandResult.run(
                         1,

@@ -35,6 +35,13 @@ class GitMetadataTest {
     @Nonnull private static final PersonIdent AUTHOR = new PersonIdent("Test", "test@example.org");
 
     @Test
+    void reportPropertiesOmitUnknownFields() {
+        var commit = "a".repeat(40);
+        assertEquals(Map.of("commit", commit), new GitMetadata(null, null, commit).properties());
+        assertTrue(new GitMetadata(null, null, null).properties().isEmpty());
+    }
+
+    @Test
     void branchAndDetachedActionIdentifyTheScannedCheckout() throws Exception {
         Path root = temp.resolve("checkout");
         try (Git git = checkout(root)) {

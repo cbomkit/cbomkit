@@ -45,7 +45,7 @@ public final class ScanOptions {
             OptionSpec.builder("--spec-version")
                     .type(Version.class)
                     .converters(ScanOptions::parseVersion)
-                    .defaultValue(ScanRequest.DEFAULT_SPEC_VERSION.getVersionString())
+                    .defaultValue(Version.VERSION_17.getVersionString())
                     .paramLabel("VERSION")
                     .description("CycloneDX version: 1.6 or 1.7 (default: ${DEFAULT-VALUE}).");
 
@@ -95,7 +95,7 @@ public final class ScanOptions {
     /** Build the shared options after the scanner has set its defaults. */
     public void addTo(@Nonnull CommandSpec command) {
         // Show output and exclusion defaults only when the plugin supplies them.
-        for (var option : List.of(output, ignore)) {
+        for (final OptionSpec.Builder option : List.of(output, ignore)) {
             if (option.defaultValue() != null) {
                 option.showDefaultValue(Visibility.ALWAYS);
             }

@@ -149,7 +149,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | --- | --- |
 | `command` | Picocli commands, targets, and options |
 | `eval` | Saved CBOM validation, reference indexing, CEL policy compilation and findings |
-| `scan` | Scanner plugin interface, shared scan options and scan request |
+| `scan` | Scanner plugin interface, shared scan options, scan request and metadata |
 | `scan.code` | Git metadata, languages, and module assignment for the upstream analyzers |
 | `scan.directory` | Directory scanner |
 | `scan.image` | Image references, manifest selection, layer application, and the final filesystem |
@@ -159,7 +159,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | `detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
 | `detect.config` | OpenSSL configuration parsing and TLS setting resolution |
 | `detect.mapping` | Shared algorithm identifier mapping |
-| `output` | Publication of the JSON report in the selected CycloneDX version |
+| `output` | CBOM generation and JSON publication in the selected CycloneDX version |
 
 ### Scan messages
 
@@ -177,21 +177,38 @@ When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quan
 
 ## Adding a scanner
 
-1. Implement [`ScannerPlugin`](src/main/java/org/pqca/scan/ScannerPlugin.java) in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. See the [example scanner](src/test/java/org/pqca/fixture/ExampleScanner.java).
-2. Read the original target and absolute output path from [`ScanRequest`](src/main/java/org/pqca/scan/ScanRequest.java). Apply `request.ignore()` before analyzing files. Local scanners can call `targetDirectory()` to validate the directory and `ignoreIn(directory)` to include `.cbomkitignore`.
-3. Return a CycloneDX `Bom`. Use `request.specVersion()` for version-specific fields and `request.phase()` for the lifecycle metadata. Omit the phase when it is `null`. The CLI writes a plain `Bom` in the requested version and rejects a report that declares a different version.
+1. Implement [`ScannerPlugin`](src/main/java/org/pqca/scan/ScannerPlugin.java) in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest, Consumer<List<INode>>)` method. See the [example scanner](src/test/java/org/pqca/fixture/ExampleScanner.java).
+2. For a local scan, call [`request.targetDirectory(PathFilter.ALL)`](src/main/java/org/pqca/scan/ScanRequest.java) or pass a filter with scanner-specific exclusions. The returned `DirectoryTree` applies `.cbomkitignore` and `--ignore` and skips the generated CBOM. Use `tree.root()` for the resolved scan root. For a virtual filesystem, apply `request.ignorePatterns()` to its own paths.
+3. Pass batches of `com.ibm.mapper.model.INode` to `findings.accept(nodes)` as you scan. Supply file locations relative to the scan root, including module directories. Return [`ScanMetadata`](src/main/java/org/pqca/scan/ScanMetadata.java) for report properties and tools, or `ScanMetadata.EMPTY` if there are none.
 4. Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, update the [existing service file](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin) and rebuild. For an external scanner, include the service file in its JAR and put that JAR and any extra dependencies in the development distribution’s `lib/` directory. `jpackage` fixes the classpath when it builds a release bundle.
 5. Run `cbomkit scan --help` with the packaged launcher to see the new command.
+
+[`ScanCommand`](src/main/java/org/pqca/command/ScanCommand.java) passes the output path to `ScanRequest` to exclude a previous report from local scans. After the scan succeeds, it passes the destination to [`CbomBuilder.write`](src/main/java/org/pqca/output/CbomBuilder.java). For a direct call:
+
+```java
+var request = new ScanRequest(target, patterns, output);
+var builder = new CbomBuilder(version).phase(scanner.defaultPhase());
+var metadata = scanner.scan(request, builder::add);
+builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
+```
+
+The builder maps each batch as it arrives, combining occurrences and resolving relationships across batches. Finish sending findings before `scan` returns. If the scan fails, throw an exception so the CLI leaves any previous report intact.
+
+Use `ScanMetadata.of(properties, tools)` to report the tools used during a scan. Each `com.ibm.output.cyclondx.CBOMOptions.Tool` has a name, vendor and optional version. The CLI lists CBOMkit first and adds the supplied tools in order.
+
+Plugins built against `Bom scan(ScanRequest)` must switch to the new method and be rebuilt. The CLI handles `--spec-version` and `--phase` separately from `ScanRequest`. If your scanner uses Sonar Cryptography, pass `findings` directly to `ScannerService.scan(projects, findings)`.
 
 ### Scanner options
 
 Each scanner gets fresh [`ScanOptions`](src/main/java/org/pqca/scan/ScanOptions.java) builders for `--output`, `--spec-version`, `--ignore` and `--phase`. Override `configure` to set defaults or add Picocli options. Explicit arguments take precedence over scanner defaults, which take precedence over shared defaults. The first explicit `--ignore` replaces any default pattern. Repeat it to add more patterns.
 
+Override `defaultPhase()` when a lifecycle phase applies to both CLI and direct scans. For example, `code` returns `Phase.BUILD`. A default set on `options.phase()` in `configure` applies only to the CLI.
+
 ```java
 private final OptionSpec prefix = OptionSpec.builder("--prefix")
         .type(String.class)
         .defaultValue("example:")
-        .description("Prepend TEXT to the component name.")
+        .description("Prepend TEXT to the example rule name.")
         .paramLabel("TEXT")
         .build();
 

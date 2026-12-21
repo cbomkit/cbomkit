@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,13 +31,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.cyclonedx.Version;
-import org.cyclonedx.generators.BomGeneratorFactory;
-import org.pqca.files.IgnorePatterns;
+import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.directory.DirectoryScanner;
 
-/** Inspect the scanner's version-specific JSON without starting the CLI or publishing a file. */
+/** Inspect the scanner's version-specific JSON without starting the CLI. */
 final class ScanReports {
     static final ObjectMapper JSON = new ObjectMapper();
 
@@ -51,18 +51,23 @@ final class ScanReports {
     }
 
     static JsonNode scan(ScannerPlugin scanner, Path root, Version version) throws Exception {
-        // Invoke the scanner directly using the requested report version.
-        var request =
-                new ScanRequest(
-                        root.toString(),
-                        root.resolveSibling("report.json"),
-                        IgnorePatterns.NONE,
-                        version);
+        // Run the scanner before choosing a report destination.
+        var request = new ScanRequest(root.toString());
+        var builder = new CbomBuilder(version).phase(scanner.defaultPhase());
+        var metadata = scanner.scan(request, builder::add);
 
-        // Check the serialized relationships, including those added by the generator.
-        var report = BomGeneratorFactory.createJson(version, scanner.scan(request)).toJsonNode();
-        assertReferences(report);
-        return report;
+        // Keep each report separate from the fixtures and any other scan of the same root.
+        Path output = Files.createTempFile("cbomkit-report-", ".json");
+        try {
+            builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
+
+            // Check the serialized relationships, including those added by the generator.
+            var report = JSON.readTree(output.toFile());
+            assertReferences(report);
+            return report;
+        } finally {
+            Files.deleteIfExists(output);
+        }
     }
 
     static void assertReferences(JsonNode report) {

@@ -19,42 +19,48 @@ package org.pqca.detect;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.ibm.mapper.model.Configuration;
+import com.ibm.mapper.model.INode;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.cyclonedx.Version;
-import org.cyclonedx.model.Bom;
-import org.cyclonedx.model.LifecycleChoice;
-import org.cyclonedx.model.Service;
+import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.pqca.detect.credentials.Confidence;
+import org.pqca.detect.keys.TrustStoreLocations;
 import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
 import org.pqca.fixture.Pkcs7Bundles;
+import org.pqca.output.CbomBuilder;
 
 class FileAnalyzerTest {
     @Test
-    void reportsNameCbomkitAndTheGivenPhase() throws Exception {
-        // An empty tree isolates the metadata supplied by the file scanner.
-        Bom bom =
+    void emitsFindingsDuringTheWalkWithoutLoadingACertificateIndex(@TempDir Path root)
+            throws Exception {
+        // Check the callback before the tree offers the next file.
+        Path config = Files.writeString(root.resolve("openssl.cnf"), "MinProtocol = TLSv1.2\n");
+        var batches = new ArrayList<List<INode>>();
+        FileTree tree =
+                visitor -> {
+                    visitor.visit(new ScanFile("a/openssl.cnf", config));
+                    assertEquals(1, batches.size());
+                    visitor.visit(new ScanFile("b/openssl.cnf", config));
+                };
+
+        // The analyzer leaves the nodes separate for the report collector.
+        var metadata =
                 FileAnalyzer.analyze(
-                        visitor -> {}, LifecycleChoice.Phase.POST_BUILD, Version.VERSION_17);
-
-        List<Service> tools = bom.getMetadata().getToolChoice().getServices();
-        assertEquals(List.of("CBOMkit"), tools.stream().map(Service::getName).toList());
-        assertEquals("PQCA", tools.getFirst().getProvider().getName());
-        assertEquals(
-                List.of(LifecycleChoice.Phase.POST_BUILD),
-                bom.getMetadata().getLifecycles().getLifecycleChoice().stream()
-                        .map(LifecycleChoice::getPhase)
-                        .toList());
-    }
-
-    @Test
-    void anUnknownPhaseIsLeftOut() throws Exception {
-        Bom bom = FileAnalyzer.analyze(visitor -> {}, null, Version.VERSION_16);
-        assertNull(bom.getMetadata().getLifecycles());
-        assertNotNull(bom.getMetadata().getTimestamp());
+                        tree,
+                        Confidence.DEFAULT,
+                        null,
+                        new TrustStoreLocations(List.of(), root),
+                        batches::add);
+        assertEquals(2, batches.size());
+        assertInstanceOf(Configuration.class, batches.getFirst().getFirst());
+        assertTrue(metadata.properties().isEmpty());
     }
 
     @Test
@@ -75,9 +81,22 @@ class FileAnalyzerTest {
                             visitor.visit(file);
                         }
                     };
-            Bom bom = FileAnalyzer.analyze(tree, null, Version.VERSION_17);
+            Path output = root.resolve("report.json");
+            var builder = new CbomBuilder(Version.VERSION_17);
+            var metadata =
+                    FileAnalyzer.analyze(
+                            tree,
+                            Confidence.DEFAULT,
+                            null,
+                            new TrustStoreLocations(List.of(), root),
+                            builder::add);
+            builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
 
             // Check that merging keeps both occurrences without picking one encoding.
+            var bom = new JsonParser().parse(output.toFile());
+            assertTrue(
+                    bom.getMetadata().getProperties().stream()
+                            .anyMatch(property -> property.getName().equals("cbomkit:ccadbDate")));
             var certificates =
                     bom.getComponents().stream()
                             .filter(c -> c.getCryptoProperties().getCertificateProperties() != null)

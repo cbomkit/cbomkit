@@ -17,9 +17,9 @@
  */
 package org.pqca.scan.code;
 
+import com.ibm.mapper.model.INode;
+import com.ibm.output.Constants;
 import com.ibm.output.cyclondx.CBOMOptions;
-import com.ibm.output.cyclondx.CBOMOutputFile;
-import com.ibm.output.cyclondx.CBOMOutputFileFactory;
 import com.sonarsource.scanner.engine.sensor.test.fixtures.TestInputFileBuilder;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -39,14 +39,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.cyclonedx.model.Bom;
+import java.util.function.Consumer;
 import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.pqca.files.DirectoryTree;
-import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
 import org.pqca.files.ScanFile;
 import org.pqca.indexing.IndexingService;
 import org.pqca.indexing.ProjectModule;
+import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
@@ -56,7 +56,10 @@ import picocli.CommandLine.Model.OptionSpec;
 import picocli.CommandLine.TypeConversionException;
 
 public final class CodeScanner implements ScannerPlugin {
-    @Nonnull private static final Phase DEFAULT_PHASE = Phase.BUILD;
+    @Nonnull
+    private static final CBOMOptions.Tool SONAR =
+            new CBOMOptions.Tool(
+                    Constants.SCANNER_NAME, Constants.SCANNER_VENDOR, Constants.SCANNER_VERSION);
 
     @Nonnull
     private final OptionSpec languages =
@@ -90,8 +93,13 @@ public final class CodeScanner implements ScannerPlugin {
     }
 
     @Override
+    @Nonnull
+    public Phase defaultPhase() {
+        return Phase.BUILD;
+    }
+
+    @Override
     public void configure(@Nonnull ScanOptions options) {
-        options.phase().defaultValue(DEFAULT_PHASE.getPhaseName());
         options.addOption(languages);
     }
 
@@ -117,7 +125,8 @@ public final class CodeScanner implements ScannerPlugin {
 
     @Override
     @Nonnull
-    public Bom scan(@Nonnull ScanRequest request) throws Exception {
+    public ScanMetadata scan(@Nonnull ScanRequest request, @Nonnull Consumer<List<INode>> findings)
+            throws Exception {
         // A direct scan or an omitted --language uses every bundled analyzer.
         Set<Language> selected =
                 Objects.requireNonNullElse(languages.getValue(), Language.bundled());
@@ -126,24 +135,14 @@ public final class CodeScanner implements ScannerPlugin {
         }
 
         // Group the selected sources by module in a single walk of the checkout.
-        Path root = request.targetDirectory();
-        GitMetadata git = GitMetadata.discover(root, System.getenv());
-        File checkout = root.toFile();
-        Map<Language, Map<Path, List<InputFile>>> modules =
-                modules(root, request.ignoreIn(root), selected);
+        final DirectoryTree sources =
+                request.targetDirectory(PathFilter.ALL.withoutDirectoriesNamed(".git"));
+        final Path root = sources.root();
+        final GitMetadata git = GitMetadata.discover(root, System.getenv());
+        final File checkout = root.toFile();
+        final Map<Language, Map<Path, List<InputFile>>> modules = modules(sources, selected);
 
-        // Every analyzer sends its findings to one collector, so an asset found in several
-        // languages becomes one component with all of its occurrences. The collector and each
-        // analyzer report evidence relative to the checkout.
-        CBOMOptions options =
-                CBOMOptions.builder()
-                        .projectDirectory(root)
-                        .specVersion(request.specVersion())
-                        .phase(Objects.requireNonNullElse(request.phase(), DEFAULT_PHASE))
-                        .build();
-        CBOMOutputFile report = new CBOMOutputFileFactory(options).createOutputFormat(List.of());
-
-        // Skip analyzers that have no matching sources.
+        // Send findings from every language with matching sources to the same collector.
         for (Language language : selected) {
             List<ProjectModule> projects =
                     modules.getOrDefault(language, Map.of()).entrySet().stream()
@@ -155,14 +154,12 @@ public final class CodeScanner implements ScannerPlugin {
                             .toList();
             if (!projects.isEmpty()) {
                 ScannerService scanner = language.scanner(checkout);
-                scanner.scan(projects, report::add);
+                scanner.scan(projects, findings);
             }
         }
 
-        // Attach checkout metadata once to the combined report.
-        Bom bom = report.getBom();
-        git.addTo(bom);
-        return bom;
+        // All language analyzers belong to the same Sonar Cryptography distribution.
+        return ScanMetadata.of(git.properties(), List.of(SONAR));
     }
 
     /**
@@ -176,10 +173,10 @@ public final class CodeScanner implements ScannerPlugin {
      */
     @Nonnull
     private static Map<Language, Map<Path, List<InputFile>>> modules(
-            @Nonnull Path root, @Nonnull IgnorePatterns ignore, @Nonnull Set<Language> languages)
-            throws IOException {
+            @Nonnull DirectoryTree sources, @Nonnull Set<Language> languages) throws IOException {
         // Reuse one indexer per language throughout the walk.
-        File checkout = root.toFile();
+        final Path root = sources.root();
+        final File checkout = root.toFile();
         Map<Language, IndexingService> indexers = new EnumMap<>(Language.class);
         for (Language language : languages) {
             indexers.put(language, language.indexer(checkout));
@@ -188,31 +185,29 @@ public final class CodeScanner implements ScannerPlugin {
         // A directory's module per language is its own if it has the build files, or its parent's.
         Map<Path, Map<Language, Path>> owners = new HashMap<>();
         Map<Language, Map<Path, List<InputFile>>> modules = new EnumMap<>(Language.class);
-        PathFilter filter = ignore.appliedTo(PathFilter.ALL.withoutDirectoriesNamed(".git"));
 
         // Assign each source to the first language that recognizes its filename.
-        new DirectoryTree(root, filter)
-                .forEach(file -> {
-                    String filename = file.contents().getFileName().toString();
-                    for (Language language : languages) {
-                        @Nullable String key = language.inputKey(filename);
-                        if (key == null) {
-                            continue;
-                        }
+        sources.forEach(file -> {
+            String filename = file.contents().getFileName().toString();
+            for (Language language : languages) {
+                @Nullable String key = language.inputKey(filename);
+                if (key == null) {
+                    continue;
+                }
 
-                        Path module =
-                                owner(
-                                        root,
-                                        file.contents().getParent(),
-                                        language,
-                                        indexers.get(language),
-                                        owners);
-                        modules.computeIfAbsent(language, unused -> new LinkedHashMap<>())
-                                .computeIfAbsent(module, unused -> new ArrayList<>())
-                                .add(input(root, file, key));
-                        return;
-                    }
-                });
+                Path module =
+                        owner(
+                                root,
+                                file.contents().getParent(),
+                                language,
+                                indexers.get(language),
+                                owners);
+                modules.computeIfAbsent(language, unused -> new LinkedHashMap<>())
+                        .computeIfAbsent(module, unused -> new ArrayList<>())
+                        .add(input(root, file, key));
+                return;
+            }
+        });
 
         return modules;
     }

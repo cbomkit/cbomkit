@@ -24,31 +24,44 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.cyclonedx.model.Bom;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Ref;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
 import org.eclipse.jgit.transport.URIish;
-import org.pqca.scanning.CBOM;
 
 /** Source identity for the entire checkout, read without fetching any refs or objects. */
 record GitMetadata(@Nullable URI url, @Nullable String revision, @Nullable String commit) {
     @Nonnull private static final GitMetadata NONE = new GitMetadata(null, null, null);
 
-    void addTo(@Nonnull Bom bom) {
-        new CBOM(bom).addMetadata(url == null ? null : url.toASCIIString(), revision, commit, null);
+    @Nonnull
+    Map<String, String> properties() {
+        // A checkout can have a local branch without a remote or a detached commit without a ref.
+        final var properties = new LinkedHashMap<String, String>();
+        if (url != null) {
+            properties.put("gitUrl", url.toASCIIString());
+        }
+        if (revision != null) {
+            properties.put("revision", revision);
+        }
+        if (commit != null) {
+            properties.put("commit", commit);
+        }
+        return properties;
     }
 
     @Nonnull
     static GitMetadata discover(@Nonnull Path root, @Nonnull Map<String, String> env) {
         // Start at the target, irrespective of the caller's working directory or GIT_DIR.
-        var builder = new FileRepositoryBuilder().setMustExist(true).findGitDir(root.toFile());
+        final var builder =
+                new FileRepositoryBuilder().setMustExist(true).findGitDir(root.toFile());
         if (builder.getGitDir() == null) {
             // actions/checkout can download an archive instead of creating a Git work tree.
             String workspace = env.getOrDefault("GITHUB_WORKSPACE", "");
@@ -123,8 +136,8 @@ record GitMetadata(@Nullable URI url, @Nullable String revision, @Nullable Strin
     @Nullable private static String exactTag(@Nonnull Repository repo, @Nonnull ObjectId id) {
         try {
             // JGit resolves annotated and lightweight tags to the commits they point at.
-            var refs = repo.getAllRefsByPeeledObjectId().getOrDefault(id, Set.of());
-            var tags =
+            final Set<Ref> refs = repo.getAllRefsByPeeledObjectId().getOrDefault(id, Set.of());
+            final List<String> tags =
                     refs.stream()
                             .map(Ref::getName)
                             .filter(name -> name.startsWith(Constants.R_TAGS))
