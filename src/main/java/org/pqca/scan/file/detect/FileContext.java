@@ -27,11 +27,8 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.BitSet;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.SortedMap;
-import java.util.TreeMap;
 import java.util.function.IntPredicate;
 import org.bouncycastle.cert.X509CertificateHolder;
 
@@ -40,21 +37,11 @@ import org.bouncycastle.cert.X509CertificateHolder;
  * resolves overlaps and {@link ScanContext} keeps the certificates and trust declarations.
  */
 public final class FileContext {
-    @Nonnull
-    private static final Comparator<DetectionLocation> SOURCE_ORDER =
-            Comparator.comparingInt(DetectionLocation::lineNumber)
-                    .thenComparing(
-                            DetectionLocation::offSet, Comparator.nullsFirst(Integer::compare));
-
     @Nonnull private final FileContent file;
     @Nullable private final DetectionLocation enclosingValue;
 
-    // One block can yield several keys, such as the subject and CA keys of an SSH certificate.
-    @Nonnull
-    private final SortedMap<DetectionLocation, List<Key>> inlineKeys = new TreeMap<>(SOURCE_ORDER);
-
-    // Binary keys, store entries and embedded values keep their discovery order.
-    @Nonnull private final List<INode> otherMaterial = new ArrayList<>();
+    // Keys and unreadable store reports, including those from decoded fields.
+    @Nonnull private final List<INode> material = new ArrayList<>();
 
     // Certificate issuers and trust can depend on other files in the scan.
     @Nonnull private final List<CertificateOccurrence> certificates = new ArrayList<>();
@@ -90,20 +77,11 @@ public final class FileContext {
     }
 
     public void addKey(@Nonnull Key key) {
-        otherMaterial.add(key);
-    }
-
-    /** Sort by the local block position even when all keys point to the same enclosing field. */
-    public void addKey(@Nonnull Key key, @Nonnull DetectionLocation start) {
-        if (start.lineNumber() == null) {
-            addKey(key);
-        } else {
-            inlineKeys.computeIfAbsent(start, ignored -> new ArrayList<>(1)).add(key);
-        }
+        material.add(key);
     }
 
     public void addUnreadableStore(@Nonnull Configuration status) {
-        otherMaterial.add(status);
+        material.add(status);
     }
 
     public void addCertificate(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
@@ -136,8 +114,8 @@ public final class FileContext {
             return;
         }
 
-        // Sort keys within the decoded field and claim its lines in the enclosing document.
-        otherMaterial.addAll(embedded.orderedMaterial());
+        // Keep the findings and claim the field's lines in the enclosing document.
+        material.addAll(embedded.material);
         certificates.addAll(embedded.certificates());
         claimMaterial(firstLine, lastLine);
     }
@@ -177,7 +155,7 @@ public final class FileContext {
     /** Evaluate overlaps once all detectors have contributed, regardless of their visit order. */
     @Nonnull
     public List<INode> evaluate() {
-        var nodes = orderedMaterial();
+        var nodes = new ArrayList<>(material);
 
         // A whole-file match leaves no text for credentials or configuration.
         if (!wholeFileClaimed) {
@@ -185,15 +163,6 @@ public final class FileContext {
             appendSafeConfigurations(nodes);
         }
         return List.copyOf(nodes);
-    }
-
-    @Nonnull
-    private List<INode> orderedMaterial() {
-        // Inline blocks come first, followed by store entries and decoded fields.
-        var nodes = new ArrayList<INode>(inlineKeys.size() + otherMaterial.size());
-        inlineKeys.values().forEach(nodes::addAll);
-        nodes.addAll(otherMaterial);
-        return nodes;
     }
 
     private void appendCredentialsOutsideMaterial(@Nonnull List<INode> nodes) {

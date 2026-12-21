@@ -96,10 +96,10 @@ final class MaterialMapper {
             return;
         }
 
-        // Keep the signed certificate for issuer resolution and the local position for key order.
+        // Collect keys and retain signed certificates for issuer resolution.
         for (int i = 0; i < nodes.size(); i++) {
             if (nodes.get(i) instanceof Key key) {
-                context.addKey(key, object.location());
+                context.addKey(key);
             } else if (materials.get(i) instanceof DecodedCertificate certificate) {
                 context.addCertificate((Certificate) nodes.get(i), certificate.holder());
             }

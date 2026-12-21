@@ -105,6 +105,17 @@ class MaterialDetectorTest {
         boolean claimed(int line) {
             return context.claimed(line);
         }
+
+        List<Integer> linesForPublicKey(byte[] encoded) {
+            return nodes.stream()
+                    .filter(PublicKey.class::isInstance)
+                    .map(PublicKey.class::cast)
+                    .filter(key ->
+                            Arrays.areEqual(encoded, key.getPublicKeyContent().orElseThrow()))
+                    .map(key -> key.getDetectionContext().lineNumber())
+                    .sorted()
+                    .toList();
+        }
     }
 
     private static Findings detect(FileContent file) {
@@ -173,27 +184,26 @@ class MaterialDetectorTest {
     }
 
     @Test
-    void mixedKeyFormatsKeepTheirSourceOrderAndLocations() throws Exception {
-        // Place an SSH key between two PEM keys so registration order differs from file order.
+    void mixedKeyFormatsKeepTheirSourceLocations() throws Exception {
+        // Place an SSH key between two copies of the same PEM key.
         String pem = pem("PUBLIC KEY", EC_PUBLIC_KEY);
-        byte[] blob = OpenSshKeys.publicBlob(OpenSshKeys.ed25519().getPublic());
-        String ssh = "ssh-ed25519 " + Base64.getEncoder().encodeToString(blob) + "\n";
-        Findings findings = detect(FileContent.ofText("keys", pem + ssh + pem));
+        var ssh = OpenSshKeys.ed25519().getPublic();
+        String blob = Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(ssh));
+        String text = pem + "ssh-ed25519 " + blob + "\n" + pem;
+        Findings findings = detect(FileContent.ofText("keys", text));
 
-        // Both detectors should see the same boundaries and report each key once.
+        // Check each occurrence by key content, independent of detector order.
         int sshLine = (int) pem.lines().count() + 1;
-        assertEquals(
-                List.of(1, sshLine, sshLine + 1),
-                findings.nodes().stream()
-                        .map(node -> ((PublicKey) node).getDetectionContext().lineNumber())
-                        .toList());
+        assertEquals(3, findings.nodes().size());
+        assertEquals(List.of(1, sshLine + 1), findings.linesForPublicKey(EC_PUBLIC_KEY));
+        assertEquals(List.of(sshLine), findings.linesForPublicKey(ssh.getEncoded()));
         assertTrue(findings.claimed(sshLine));
         assertTrue(findings.claimed(sshLine + 1));
     }
 
     @Test
-    void inlineKeysComeFirstAndEmbeddedKeysKeepTheirLocalOrder() throws Exception {
-        // The SSH detector runs before PEM, but the decoded bundle starts with the PEM key.
+    void embeddedKeysShareTheFieldLocationAndInlineKeysKeepTheirOwn() throws Exception {
+        // Encode two different key formats in one field.
         String pem = pem("PUBLIC KEY", EC_PUBLIC_KEY);
         var ssh = OpenSshKeys.ed25519().getPublic();
         String blob = Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(ssh));
@@ -201,7 +211,7 @@ class MaterialDetectorTest {
         String encoded =
                 Base64.getEncoder().encodeToString(bundle.getBytes(StandardCharsets.US_ASCII));
 
-        // The inline key appears later in the manifest but is reported first.
+        // Repeat the PEM key as plain text in the same manifest.
         String yaml =
                 """
                 kind: Secret
@@ -212,18 +222,12 @@ class MaterialDetectorTest {
                 %s
                 """
                         .formatted(encoded, pem.indent(4));
-        var nodes = detect(FileContent.ofText("keys.yaml", yaml)).nodes();
-        assertEquals(3, nodes.size());
-        var inline = assertInstanceOf(PublicKey.class, nodes.getFirst());
-        assertEquals(6, inline.getDetectionContext().lineNumber());
+        Findings findings = detect(FileContent.ofText("keys.yaml", yaml));
 
-        // Both embedded keys point to the same field, so their contents distinguish their order.
-        var first = assertInstanceOf(PublicKey.class, nodes.get(1));
-        var second = assertInstanceOf(PublicKey.class, nodes.get(2));
-        assertEquals(3, first.getDetectionContext().lineNumber());
-        assertEquals(3, second.getDetectionContext().lineNumber());
-        assertArrayEquals(EC_PUBLIC_KEY, first.getPublicKeyContent().orElseThrow());
-        assertArrayEquals(ssh.getEncoded(), second.getPublicKeyContent().orElseThrow());
+        // Both embedded keys point to the bundle, while the inline copy points to its header.
+        assertEquals(3, findings.nodes().size());
+        assertEquals(List.of(3, 6), findings.linesForPublicKey(EC_PUBLIC_KEY));
+        assertEquals(List.of(3), findings.linesForPublicKey(ssh.getEncoded()));
     }
 
     @Test
