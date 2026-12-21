@@ -22,6 +22,7 @@ import static org.pqca.ScanReports.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.sec.ECPrivateKey;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
@@ -30,10 +31,14 @@ import org.bouncycastle.asn1.x9.ECNamedCurveTable;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.cert.X509v3CertificateBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pqca.fixture.Pkcs7Bundles;
+import org.pqca.scan.image.ImageScanner;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -41,12 +46,120 @@ import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 class KeyEncodingTest {
+    @Test
+    void traditionalDerKeysMatchPemInDirectoryAndImage(@TempDir Path temp) throws Exception {
+        var rsa = KeyPairGenerator.getInstance("RSA");
+        rsa.initialize(2048);
+        var pair = rsa.generateKeyPair();
+        byte[] pkcs8 = pair.getPrivate().getEncoded();
+        byte[] spki = pair.getPublic().getEncoded();
+        byte[] privateRsa = PrivateKeyInfo.getInstance(pkcs8).getPrivateKey().getOctets();
+        byte[] publicRsa = SubjectPublicKeyInfo.getInstance(spki).getPublicKeyData().getOctets();
+
+        var ec = KeyPairGenerator.getInstance("EC");
+        ec.initialize(new ECGenParameterSpec("secp256r1"));
+        var ecPair = ec.generateKeyPair();
+        var point = SubjectPublicKeyInfo.getInstance(ecPair.getPublic().getEncoded());
+        // Standalone SEC1 includes the curve parameters that PKCS#8 carries in its header.
+        byte[] sec1 = new ECPrivateKey(256,
+                ((java.security.interfaces.ECPrivateKey) ecPair.getPrivate()).getS(),
+                point.getPublicKeyData(), point.getAlgorithm().getParameters()).getEncoded();
+
+        var files = Map.of(
+                "rsa.der", privateRsa,
+                "rsa.pem", pem("RSA PRIVATE KEY", privateRsa),
+                "rsa-pkcs8.der", pkcs8,
+                "public.der", publicRsa,
+                "public.pem", pem("RSA PUBLIC KEY", publicRsa),
+                "public-spki.der", spki,
+                "ec.der", sec1,
+                "ec.pem", pem("EC PRIVATE KEY", sec1),
+                "ec-pkcs8.der", ecPair.getPrivate().getEncoded(),
+                "copy", privateRsa);
+        var inputs = new HashMap<>(files);
+        inputs.put("truncated.der", Arrays.copyOf(privateRsa, privateRsa.length - 1));
+        // The SEC1 sequence fits in a short length. A long-form length is BER, but invalid DER.
+        byte[] nonMinimal = new byte[sec1.length + 1];
+        nonMinimal[0] = 0x30;
+        nonMinimal[1] = (byte) 0x81;
+        System.arraycopy(sec1, 1, nonMinimal, 2, sec1.length - 1);
+        inputs.put("nonminimal.der", nonMinimal);
+        Path root = Files.createDirectory(temp.resolve("keys"));
+        for (var entry : inputs.entrySet()) {
+            Files.write(root.resolve(entry.getKey()), entry.getValue());
+        }
+        Path layout = temp.resolve("image");
+        OciImages.write(layout, inputs);
+
+        var log = new StringWriter();
+        var writer = new PrintWriter(log);
+        var directory = CliLogger.LOG.withWriter(writer, () -> directory(root));
+        var image = CliLogger.LOG.withWriter(
+                writer, () -> scan(new ImageScanner(), layout, Version.VERSION_17));
+        String output = directory.toString() + image + log;
+        // Interior PEM lines also occur in the unwrapped base64 of the corresponding DER.
+        assertFalse(output.contains(Pkcs7Bundles.pem("RSA PRIVATE KEY", privateRsa).lines().toList().get(10)));
+        assertFalse(output.contains(Pkcs7Bundles.pem("EC PRIVATE KEY", sec1).lines().toList().get(1)));
+        assertTraditionalKeys(directory, files.keySet(), spki);
+        assertEquals(graph(directory), graph(image));
+    }
+
+    private static void assertTraditionalKeys(JsonNode report, Set<String> files, byte[] spki) {
+        var components = byReference(report);
+        var keys = new HashSet<String>();
+        for (var component : components.values()) {
+            var material = component.at("/cryptoProperties/relatedCryptoMaterialProperties");
+            if (!material.isObject()) {
+                continue;
+            }
+            String file = location(component);
+            assertTrue(keys.add(file), file);
+            assertEquals(1, component.at("/evidence/occurrences").size(), file);
+            var hit = component.at("/evidence/occurrences/0");
+            if (file.endsWith(".pem")) {
+                assertEquals(1, hit.path("line").asInt(), file);
+            } else {
+                assertEquals(1, hit.size(), file); // Binary evidence carries only the path.
+            }
+            String ref = material.path("algorithmRef").asText();
+            assertEquals(List.of(ref), dependsOn(report, component), file);
+            var algorithm = components.get(ref);
+            if (file.startsWith("ec")) {
+                assertEquals("EC-secp256r1", algorithm.path("name").asText(), file);
+                assertEquals("secp256r1",
+                        algorithm.at("/cryptoProperties/algorithmProperties/curve").asText(), file);
+            } else {
+                assertEquals("RSA-2048", algorithm.path("name").asText(), file);
+                assertEquals(2048, material.path("size").asInt(), file);
+            }
+            if (file.startsWith("public")) {
+                assertEquals("public-key", material.path("type").asText(), file);
+                assertEquals("DER", material.path("format").asText(), file);
+                assertArrayEquals(spki, Base64.getDecoder().decode(material.path("value").asText()), file);
+            } else {
+                assertEquals("private-key", material.path("type").asText(), file);
+                assertEquals(file.endsWith(".pem") ? "PEM" : "DER", material.path("format").asText(), file);
+                assertFalse(material.has("value"), file);
+            }
+        }
+        assertEquals(files, keys);
+        assertEquals(files.size() + 2, components.size());
+    }
+
+    private static byte[] pem(String label, byte[] der) {
+        return Pkcs7Bundles.pem(label, der).getBytes(StandardCharsets.US_ASCII);
+    }
+
     @Test
     void mixedKubernetesListsKeepEachOccurrenceAndRedactPrivateKeys(@TempDir Path temp) throws Exception {
         Path root = Files.createDirectory(temp.resolve("manifests"));
@@ -165,6 +278,7 @@ class KeyEncodingTest {
         var privateKey = new ECPrivateKey(p256.getN().bitLength(),
                 ((java.security.interfaces.ECPrivateKey) pair.getPrivate()).getS(), named.getPublicKeyData(), p256);
         Files.writeString(root.resolve("explicit.key"), Pkcs7Bundles.pem("EC PRIVATE KEY", privateKey.getEncoded()));
+        Files.write(root.resolve("explicit.der"), privateKey.getEncoded());
         var name = new X500Name("CN=explicit");
         var now = new Date();
         var certificate = new X509v3CertificateBuilder(name, BigInteger.ONE, now,
@@ -186,6 +300,7 @@ class KeyEncodingTest {
         assertNotNull(ref);
         assertEquals(ref, keys.get("public-key explicit.pub"));
         assertEquals(ref, keys.get("private-key explicit.key"));
+        assertEquals(ref, keys.get("private-key explicit.der"));
         assertEquals(ref, keys.get("public-key explicit.crt"));
         assertEquals("EC-secp256r1", components.get(ref).get("name").asText());
         var signature = components.get(report.findValue("signatureAlgorithmRef").asText());
