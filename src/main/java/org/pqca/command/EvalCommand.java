@@ -17,46 +17,62 @@
  */
 package org.pqca.command;
 
+import jakarta.annotation.Nonnull;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.pqca.eval.PolicyLoader;
 
 import picocli.CommandLine;
-import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
-import picocli.CommandLine.Option;
-import picocli.CommandLine.Parameters;
-import picocli.CommandLine.Spec;
+import picocli.CommandLine.Model.OptionSpec;
+import picocli.CommandLine.Model.PositionalParamSpec;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
 
-@Command(
-        name = "eval",
-        description = "Evaluate a saved CycloneDX 1.6 or 1.7 JSON CBOM and print JSON findings.",
-        footer =
-                "Exit codes: 0 pass, 1 evaluation error, 2 invalid arguments, 3 policy violations.")
 public final class EvalCommand implements Callable<Integer> {
     private static final int VIOLATIONS = 3;
 
-    @Spec private CommandSpec spec;
+    @Nonnull private final CommandLine command;
 
-    @Parameters(index = "0", paramLabel = "REPORT", description = "Read the CBOM from REPORT.")
-    private Path report;
+    @Nonnull
+    public static CommandLine create() {
+        return new EvalCommand().command;
+    }
 
-    @Option(
-            names = "--policy",
-            required = true,
-            paramLabel = "FILE",
-            description = "Read a local CEL-Java YAML policy.")
-    private Path policy;
+    private EvalCommand() {
+        var spec = CommandSpec.wrapWithoutInspection(this).name("eval");
+        spec.usageMessage()
+                .description("Evaluate a saved CycloneDX 1.6 or 1.7 JSON CBOM and print JSON findings.")
+                .footer("Exit codes: 0 pass, 1 evaluation error, 2 invalid arguments, 3 policy violations.");
+        spec.addPositional(
+                PositionalParamSpec.builder()
+                        .index("0")
+                        .type(Path.class)
+                        .required(true)
+                        .paramLabel("REPORT")
+                        .description("Read the CBOM from REPORT.")
+                        .build());
+        spec.addOption(
+                OptionSpec.builder("--policy")
+                        .type(Path.class)
+                        .required(true)
+                        .paramLabel("FILE")
+                        .description("Read a local CEL-Java YAML policy.")
+                        .build());
+        command = new CommandLine(spec);
+    }
 
     @Override
     public Integer call() throws IOException {
+        var args = command.getParseResult();
+        Path report = args.matchedPositionalValue(0, null);
+        Path policy = args.matchedOptionValue("--policy", null);
         var result = PolicyLoader.load(policy).evaluate(report);
         // Publish only a complete evaluation, even if a later rule fails.
-        var out = spec.commandLine().getOut();
+        var out = command.getOut();
         out.println(new ObjectMapper().writeValueAsString(result));
         if (out.checkError()) {
             throw new IOException("Could not write evaluation result");

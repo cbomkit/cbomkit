@@ -23,22 +23,13 @@ import org.pqca.command.EvalCommand;
 import org.pqca.command.ScanCommand;
 
 import picocli.CommandLine;
-import picocli.CommandLine.Command;
-import picocli.CommandLine.Option;
+import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Model.OptionSpec;
 import picocli.CommandLine.ScopeType;
 
 import java.util.ServiceConfigurationError;
 
-@Command(name = "cbomkit", description = "Create or evaluate a CycloneDX JSON cryptography bill of materials.")
 public final class Main {
-    @SuppressWarnings("unused") // Picocli handles usage help directly.
-    @Option(
-            names = {"-h", "--help"},
-            usageHelp = true,
-            scope = ScopeType.INHERIT,
-            description = "Show help for this command.")
-    private boolean help;
-
     private Main() {}
 
     public static void main(@Nonnull String[] args) {
@@ -56,15 +47,23 @@ public final class Main {
 
     @Nonnull
     static CommandLine commandLine() {
-        CommandLine cli = new CommandLine(new Main());
-        cli.addSubcommand(ScanCommand.create());
-        cli.addSubcommand(new EvalCommand());
+        var spec = CommandSpec.create().name("cbomkit");
+        spec.usageMessage()
+                .description("Create or evaluate a CycloneDX JSON cryptography bill of materials.");
+        spec.addOption(
+                OptionSpec.builder("-h", "--help")
+                        .usageHelp(true)
+                        .scopeType(ScopeType.INHERIT)
+                        .description("Show help for this command.")
+                        .build());
 
-        // Keep failures concise. Picocli handles invalid arguments and usage help.
-        return cli.setExecutionExceptionHandler(
-                (error, command, parsed) -> {
-                    command.getErr().println(CliLogger.errorMessage(error));
-                    return CommandLine.ExitCode.SOFTWARE;
-                });
+        return new CommandLine(spec)
+                .addSubcommand(ScanCommand.create())
+                .addSubcommand(EvalCommand.create())
+                .setExecutionExceptionHandler(
+                        (error, command, parsed) -> {
+                            command.getErr().println(CliLogger.errorMessage(error));
+                            return CommandLine.ExitCode.SOFTWARE;
+                        });
     }
 }

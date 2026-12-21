@@ -70,6 +70,7 @@ class EvalCommandTest {
     void errorsAreDistinctFromViolationsAndPublishNoPartialResult() throws Exception {
         assertTrue(run(0, "eval", "--help").out().contains("--policy"));
         run(2, "eval", EXAMPLE.toString());
+        run(2, "eval", "--policy", MD5.toString());
 
         var bad =
                 Files.writeString(
