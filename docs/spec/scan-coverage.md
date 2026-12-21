@@ -29,7 +29,7 @@ Each entry that is not a directory gets the first outcome below that applies. In
 
 | Outcome | Rule |
 | --- | --- |
-| Ignored | An ignore pattern matches, or the entry is the root `.cbomkitignore` or the directory scan's report. |
+| Ignored | An ignore pattern matches. Directory scans also ignore the root `.cbomkitignore` and the report. |
 | Skipped | The first [skip reason](#skip-reasons) that applies. |
 | Examined | The whole file was read and every detector finished with it. |
 
@@ -49,8 +49,16 @@ Size is checked twice: first the size listed in the walk's attributes or the tar
 
 ### Ignore file and report
 
-- Directory scans apply `--ignore` and the root `.cbomkitignore`. Image scans apply only `--ignore` and count the image's root `.cbomkitignore` as ignored.
-- In directory and code scans, a root `.cbomkitignore` that is a symbolic link exits `2` without being read.
+Both scanners keep their [existing ignore rules](../scanning.md#ignoring-files-and-directories).
+
+`scan dir` combines `--ignore` with patterns from the root `.cbomkitignore` so a project can share exclusions across local and CI runs. The scanner counts the ignore file itself as ignored.
+
+`scan image` applies only `--ignore` and treats `/.cbomkitignore` like any other image entry. Applying patterns from that file would let the image publisher exclude files from a consumer's scan. Excluding the path itself would hide any credentials stored there.
+
+For example, suppose the target contains only a root `.cbomkitignore` with the line `*.pem`. `scan dir` examines no files and exits `1`. `scan image` examines one file and exits `0`.
+
+Two rules cover links and aliases:
+- If the root `.cbomkitignore` is a symbolic link, `scan dir` and `scan code` exit `2` without reading it.
 - Before the walk, `DirectoryScanner` reads the `fileKey()` of the report and of the root ignore file, if they exist. `DirectoryTree` ignores every entry that has one of these keys. This also covers case aliases, Unicode normalization variants and hard links. A distinct `REPORT.json` on a case-sensitive volume is still examined. Where file keys are unavailable, as on Windows, `Files.isSameFile` compares entries in the same directory.
 
 ### Images
@@ -68,7 +76,7 @@ The first matching row applies. Only exit `0` replaces the report. A failed writ
 
 | Condition | Exit | stderr |
 | --- | --- | --- |
-| Invalid arguments or ignore patterns, or a linked root `.cbomkitignore` | `2` | Usage error |
+| Invalid arguments or ignore patterns, or a linked root `.cbomkitignore` in a directory or code scan | `2` | Usage error |
 | Fatal error | `1` | `[ERROR] <path>: <cause>`, `[ERROR] <layer digest>: <message>` or the existing message |
 | Zero files examined | `1` | `[ERROR] No files examined: …` |
 | Partial with `--fail-on-partial` | `1` | `[ERROR] Partial scan: …` |
@@ -240,9 +248,11 @@ Pull requests run `mvn -B clean spotless:check test`, which skips `*IT` classes,
 | --- | --- | --- |
 | No files, zero layers or a top layer that deletes the last file | Both | `1`, `… has no files.` |
 | `--ignore '**'` over a nested tree | Directory | `1`, ignored and pruned counts and the ignore hint |
-| Only the root ignore file, or only the previous report under its own name or a case alias | Directory | `1`, `ignored 1`. On a case-sensitive volume, a distinct `REPORT.json` is examined and the scan exits `0`. |
+| Only a root `.cbomkitignore` containing `*.pem` | Both | Directory: `1`, `ignored 1`, no ignore hint. Image: `0`, `Examined 1 file.` |
+| A certificate stored as `/.cbomkitignore` | Image | `0`, `Examined 1 file.` and the certificate. With `--ignore '/.cbomkitignore'`: `1`, `ignored 1` and `Check --ignore.` |
+| A certificate `a.pem` and a root `.cbomkitignore` that names it | Both | Directory: `1`, `ignored 2` and the ignore hint. Image: `0`, `Examined 2 files.` and the certificate. |
+| Only the previous report under its own name or a case alias | Directory | `1`, `ignored 1`. On a case-sensitive volume, a distinct `REPORT.json` is examined and the scan exits `0`. |
 | Only the previous report and a hard link to it in a subdirectory | Directory | `1`, `ignored 2` |
-| A root `.cbomkitignore` that names `a.pem` | Image | `0`, `a.pem` examined |
 | Only a symlink, a self-referencing symlink, a FIFO or a zero-byte file | Both | `1`, the reason and the `--show-skipped` hint |
 | Only a file of 4 MiB + 1 byte | Both | `1`, `1 over 4 MiB` |
 | Plain text, exactly 4 MiB of text or a binary file | Both | `0`, `Examined 1 file.` and a valid CBOM without components |
@@ -251,7 +261,7 @@ Pull requests run `mvn -B clean spotless:check test`, which skips `*IT` classes,
 | A readable file with `--fail-on-partial` | Image | `0` |
 | Only an inaccessible file | Directory | `1`, `1 unreadable` |
 | An inaccessible directory, first included, then ignored beside a readable file | Directory | Included: `1`, `<path>: permission denied`. Ignored: `0`, `pruned 1 directory`. |
-| A linked root `.cbomkitignore` | Directory, code | `2` |
+| Only a symlink named `.cbomkitignore` at the root | Directory, code, image | Directory and code: `2`. Image: `1`, `1 symlink` and the `--show-skipped` hint. |
 | A hard link that survives deletion of its original, then a hard link to a symlink | Image | The first is examined, the second is skipped as `symlink` |
 | An invalid upper layer | Image | `1` |
 | Empty files whose names contain a newline, ESC, U+0085, U+202E or `##[` | Both | One escaped skip line each |
