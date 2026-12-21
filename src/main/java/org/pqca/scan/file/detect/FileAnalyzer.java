@@ -32,10 +32,10 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.Confidence;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
-import org.pqca.scan.file.detect.keys.CcadbSnapshot;
-import org.pqca.scan.file.detect.keys.CertificateInventory;
-import org.pqca.scan.file.detect.keys.KeyMaterialDetector;
-import org.pqca.scan.file.detect.keys.TrustStoreLocations;
+import org.pqca.scan.file.detect.material.CcadbSnapshot;
+import org.pqca.scan.file.detect.material.CertificateInventory;
+import org.pqca.scan.file.detect.material.MaterialDetector;
+import org.pqca.scan.file.detect.material.TrustStoreLocations;
 
 /** Streams per-file findings and resolves certificate relationships across the whole tree. */
 public final class FileAnalyzer {
@@ -63,10 +63,10 @@ public final class FileAnalyzer {
             @Nonnull TrustStoreLocations trustStores,
             @Nonnull Consumer<List<INode>> findings)
             throws IOException {
-        // Keys claim their blocks first, so credentials and settings never repeat them.
+        // Claim key and certificate blocks first so later detectors skip them.
         List<Detector> detectors =
                 List.of(
-                        new KeyMaterialDetector(),
+                        new MaterialDetector(),
                         new CredentialDetector(confidence),
                         new OpenSslConfigDetector());
 

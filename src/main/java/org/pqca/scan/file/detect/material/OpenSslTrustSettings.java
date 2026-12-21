@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.Sha256Fingerprint;
@@ -25,7 +25,7 @@ import java.io.IOException;
 import java.util.List;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSslTrust;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSslTrust;
 
 /** Component properties for the OpenSSL trust settings of a {@code TRUSTED CERTIFICATE} block. */
 final class OpenSslTrustSettings {

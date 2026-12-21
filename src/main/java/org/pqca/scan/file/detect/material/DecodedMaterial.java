@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
 import jakarta.annotation.Nonnull;

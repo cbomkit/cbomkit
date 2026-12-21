@@ -156,7 +156,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | `scan.file.directory` | Directory scanner |
 | `scan.file.image` | Image references, manifest selection, layer application, and the final filesystem |
 | `scan.file.detect` | File analysis, text or binary classification, detector interface, per-file findings, and claimed lines |
-| `scan.file.detect.keys` | Key and certificate decoding and mapping |
+| `scan.file.detect.material` | Key and certificate decoding, key stores, issuer relationships, and trust settings |
 | `scan.file.detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
 | `scan.file.detect.config` | OpenSSL configuration parsing and TLS setting resolution |
 | `scan.file.detect.mapping` | Shared algorithm identifier mapping |

@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
 import jakarta.annotation.Nonnull;
@@ -38,8 +38,8 @@ import org.bouncycastle.openpgp.PGPSecretKeyRing;
 import org.bouncycastle.openpgp.PGPUtil;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyConverter;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenPgpKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenPgpProtection;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenPgpKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenPgpProtection;
 
 /** Reads armored and binary key rings without decrypting secret packets or exporting user IDs. */
 final class OpenPgpDecoder {

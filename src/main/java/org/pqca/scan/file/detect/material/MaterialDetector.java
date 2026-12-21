@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
@@ -29,13 +29,13 @@ import java.util.Optional;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.Findings;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedCertificate;
+import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedCertificate;
 
 /**
  * Reports keys and certificates, then claims their source lines so later detectors skip them. A
  * binary match claims the whole file; an embedded match claims only its enclosing value.
  */
-public final class KeyMaterialDetector implements Detector {
+public final class MaterialDetector implements Detector {
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull Findings findings) {
         // A recognized binary object accounts for the entire file.

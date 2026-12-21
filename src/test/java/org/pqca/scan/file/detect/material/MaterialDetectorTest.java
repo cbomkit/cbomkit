@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -73,7 +73,7 @@ import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.Findings;
 
-class KeyMaterialDetectorTest {
+class MaterialDetectorTest {
     private static final byte[] EC_PUBLIC_KEY = ecPublicKey();
 
     private static byte[] ecPublicKey() {
@@ -99,7 +99,7 @@ class KeyMaterialDetectorTest {
 
     private static Findings detect(FileContent file) {
         Findings findings = new Findings();
-        new KeyMaterialDetector().detect(file, findings);
+        new MaterialDetector().detect(file, findings);
         return findings;
     }
 
@@ -989,7 +989,7 @@ class KeyMaterialDetectorTest {
     }
 
     private static byte[] resource(String name) throws Exception {
-        try (var input = KeyMaterialDetectorTest.class.getResourceAsStream("/fixtures/" + name)) {
+        try (var input = MaterialDetectorTest.class.getResourceAsStream("/fixtures/" + name)) {
             assertNotNull(input, "Missing test fixture: " + name);
             return input.readAllBytes();
         }

@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import static org.pqca.CliLogger.LOG;
 
@@ -40,7 +40,7 @@ import java.util.Locale;
 import java.util.Set;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.scan.file.detect.Findings;
-import org.pqca.scan.file.detect.keys.Pkcs12Contents.CertificateBag;
+import org.pqca.scan.file.detect.material.Pkcs12Contents.CertificateBag;
 
 /**
  * Reports certificates and private key presence without reading private key bytes. A trusted entry

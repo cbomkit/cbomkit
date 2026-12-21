@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -48,14 +48,14 @@ import org.junit.jupiter.api.Test;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.fixture.TrustedCertificates;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedCertificate;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.EncryptedPrivateKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSshCipher;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSshPrivateKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSslTrust;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.PemCipher;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.Pkcs8Scheme;
-import org.pqca.scan.file.detect.keys.EncodedObject.Encoding;
+import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedCertificate;
+import org.pqca.scan.file.detect.material.DecodedMaterial.EncryptedPrivateKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSshCipher;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSshPrivateKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSslTrust;
+import org.pqca.scan.file.detect.material.DecodedMaterial.PemCipher;
+import org.pqca.scan.file.detect.material.DecodedMaterial.Pkcs8Scheme;
+import org.pqca.scan.file.detect.material.EncodedObject.Encoding;
 
 class MaterialDecoderTest {
     private static final DetectionLocation LOCATION = new DetectionLocation("k.pem", 1);

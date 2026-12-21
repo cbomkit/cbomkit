@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -64,13 +64,13 @@ import org.bouncycastle.openssl.PEMParser;
 import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.bouncycastle.util.io.pem.PemObject;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedCertificate;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedPrivateKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedPublicKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.EncryptedPrivateKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSslTrust;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.PemCipher;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.Pkcs8Scheme;
+import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedCertificate;
+import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedPrivateKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedPublicKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.EncryptedPrivateKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSslTrust;
+import org.pqca.scan.file.detect.material.DecodedMaterial.PemCipher;
+import org.pqca.scan.file.detect.material.DecodedMaterial.Pkcs8Scheme;
 
 /** Decodes keys and certificates. Private key bytes stay in the decoder. */
 final class MaterialDecoder {

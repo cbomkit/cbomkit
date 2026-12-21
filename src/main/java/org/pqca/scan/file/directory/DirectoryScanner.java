@@ -31,7 +31,7 @@ import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.detect.FileAnalyzer;
-import org.pqca.scan.file.detect.keys.TrustStoreLocations;
+import org.pqca.scan.file.detect.material.TrustStoreLocations;
 
 public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull private final FileScanOptions files = new FileScanOptions();

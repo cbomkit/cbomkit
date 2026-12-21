@@ -34,7 +34,7 @@ import org.pqca.files.ScanFile;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.output.CbomBuilder;
 import org.pqca.scan.file.detect.credentials.Confidence;
-import org.pqca.scan.file.detect.keys.TrustStoreLocations;
+import org.pqca.scan.file.detect.material.TrustStoreLocations;
 
 class FileAnalyzerTest {
     @Test

@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -35,9 +35,9 @@ import org.apache.sshd.common.util.buffer.ByteArrayBuffer;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.crypto.util.OpenSSHPublicKeyUtil;
 import org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedPublicKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSshCipher;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSshPrivateKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedPublicKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSshCipher;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSshPrivateKey;
 
 /** Reads SSH public keys, OpenSSH certificates and the clear headers of private keys. */
 final class OpenSshDecoder {

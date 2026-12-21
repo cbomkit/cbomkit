@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import com.ibm.mapper.mapper.openpgp.OpenPgpCipherMapper;
 import com.ibm.mapper.mapper.openssh.OpenSshCipherMapper;
@@ -41,11 +41,11 @@ import org.bouncycastle.asn1.pkcs.PBES2Parameters;
 import org.bouncycastle.asn1.pkcs.PBKDF2Params;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenPgpProtection;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSshCipher;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.PemCipher;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.Pkcs8Scheme;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.Protection;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenPgpProtection;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSshCipher;
+import org.pqca.scan.file.detect.material.DecodedMaterial.PemCipher;
+import org.pqca.scan.file.detect.material.DecodedMaterial.Pkcs8Scheme;
+import org.pqca.scan.file.detect.material.DecodedMaterial.Protection;
 
 /**
  * Maps an envelope's encryption to the key's securedBy, never to the key's own algorithm. Unknown

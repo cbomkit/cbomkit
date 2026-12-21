@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import jakarta.annotation.Nonnull;
@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 import org.apache.sshd.common.config.keys.loader.KeyPairResourceParser;
 import org.apache.sshd.common.config.keys.loader.ssh2.Ssh2PublicKeyEntryDecoder;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.keys.EncodedObject.Encoding;
+import org.pqca.scan.file.detect.material.EncodedObject.Encoding;
 
 /** Locates armored blocks, OpenSSH public-key lines and whole-file binary key material. */
 final class EncodedObjects {

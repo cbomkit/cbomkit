@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import com.ibm.mapper.mapper.openpgp.OpenPgpPublicKeyMapper;
 import com.ibm.mapper.model.Algorithm;
@@ -49,15 +49,15 @@ import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedCertificate;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedPrivateKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedPublicKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.EncryptedPrivateKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenPgpKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSshPrivateKey;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSslTrust;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.Protection;
 import org.pqca.scan.file.detect.mapping.AlgorithmIdentifiers;
+import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedCertificate;
+import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedPrivateKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedPublicKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.EncryptedPrivateKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenPgpKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSshPrivateKey;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSslTrust;
+import org.pqca.scan.file.detect.material.DecodedMaterial.Protection;
 
 /** Maps decoded keys and certificates to the shared mapper's key and certificate nodes. */
 final class MaterialMapper {

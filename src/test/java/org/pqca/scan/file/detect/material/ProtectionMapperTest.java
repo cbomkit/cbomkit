@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.keys;
+package org.pqca.scan.file.detect.material;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -41,10 +41,10 @@ import org.bouncycastle.asn1.pkcs.PKCS12PBEParams;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.junit.jupiter.api.Test;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSshCipher;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.PemCipher;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.Pkcs8Scheme;
-import org.pqca.scan.file.detect.keys.DecodedMaterial.Protection;
+import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSshCipher;
+import org.pqca.scan.file.detect.material.DecodedMaterial.PemCipher;
+import org.pqca.scan.file.detect.material.DecodedMaterial.Pkcs8Scheme;
+import org.pqca.scan.file.detect.material.DecodedMaterial.Protection;
 
 class ProtectionMapperTest {
     private static final DetectionLocation LOCATION = new DetectionLocation("k.pem", 1);
