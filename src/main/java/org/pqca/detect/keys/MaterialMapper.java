@@ -134,11 +134,10 @@ final class MaterialMapper {
             @Nullable OpenSslTrust trust)
             throws IOException {
         PublicKey subject = publicKey(holder.getSubjectPublicKeyInfo(), location);
-        // Group copies by the entire certificate and its trust settings. CycloneDX fingerprints
-        // only the signed portion.
+        // CycloneDX fingerprints only the signed portion.
         byte[] tbs = holder.toASN1Structure().getTBSCertificate().getEncoded(ASN1Encoding.DER);
         Certificate certificate = Certificate.builder(location)
-                .identity(OpenSslTrustSettings.identity(holder, trust))
+                .identity(CertificateIdentity.of(holder, trust))
                 .fingerprint(Sha256Fingerprint.of(tbs))
                 .subjectName(name(holder.getSubject()))
                 .issuerName(name(holder.getIssuer()))

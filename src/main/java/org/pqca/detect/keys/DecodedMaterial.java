@@ -28,6 +28,7 @@ import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
 
+import java.util.Comparator;
 import java.util.List;
 
 /** A key or certificate decoded from an {@link EncodedObject}, before it is mapped to nodes. */
@@ -59,11 +60,35 @@ sealed interface DecodedMaterial {
             @Nullable List<ASN1ObjectIdentifier> rejected) {
         @Nonnull static final OpenSslTrust UNREADABLE = new OpenSslTrust(false, null, null);
 
+        // OpenSSL tests membership, so neither the order nor repetition of a purpose matters.
+        @Nonnull
+        private static final Comparator<ASN1ObjectIdentifier> OID_ORDER =
+                (a, b) -> {
+                    String[] x = a.getId().split("\\.");
+                    String[] y = b.getId().split("\\.");
+                    for (int i = 0; i < Math.min(x.length, y.length); i++) {
+                        int order = Integer.compare(x[i].length(), y[i].length());
+                        if (order == 0) {
+                            order = x[i].compareTo(y[i]);
+                        }
+                        if (order != 0) {
+                            return order;
+                        }
+                    }
+                    return Integer.compare(x.length, y.length);
+                };
+
         @Nonnull
         static OpenSslTrust of(
                 @Nullable List<ASN1ObjectIdentifier> trusted,
                 @Nullable List<ASN1ObjectIdentifier> rejected) {
             return new OpenSslTrust(true, trusted, rejected);
+        }
+
+        /** The distinct purposes of a list, in OID order. */
+        @Nonnull
+        static ASN1ObjectIdentifier[] sorted(@Nonnull List<ASN1ObjectIdentifier> purposes) {
+            return purposes.stream().distinct().sorted(OID_ORDER).toArray(ASN1ObjectIdentifier[]::new);
         }
     }
 
