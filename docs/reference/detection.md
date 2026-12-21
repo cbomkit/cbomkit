@@ -19,7 +19,11 @@ Each X.509 certificate links to its subject key, signature algorithm and [verifi
 
 Escaped quotes in `authorized_keys` options or empty SSH2 header values can prevent detection.
 
-**Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker. In Kubernetes, it decodes one layer of base64 in `Secret.data`, `ConfigMap.binaryData` and the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates and stores point to the start of the encoded value.
+**Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker.
+
+**Kubernetes.** The scanner decodes one layer of base64 in `Secret.data` and `ConfigMap.binaryData`, both in standalone resources and in YAML or JSON lists. It also decodes the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates and stores point to the start of the encoded value.
+
+In a `List`, each Secret or ConfigMap needs `apiVersion: v1` and `kind`. In `SecretList` and `ConfigMapList`, items can omit both fields. If Fabric8 cannot parse a list, the scanner skips that list and continues with the next document.
 
 **Fingerprints.** The certificate component name hashes the full DER certificate with SHA-256, together with any [OpenSSL trust settings](#openssl-trust-settings). The CycloneDX 1.7 `fingerprint` covers only `TBSCertificate`, excluding the signature. Public key fingerprints cover DER `SubjectPublicKeyInfo`. Version 1.7 also records the serial number and available constraints, usages, alternative names and key identifiers.
 

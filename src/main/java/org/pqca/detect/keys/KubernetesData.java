@@ -26,7 +26,11 @@ import com.ibm.mapper.utils.DetectionLocation;
 
 import io.fabric8.kubernetes.api.model.Config;
 import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.api.model.ConfigMapList;
+import io.fabric8.kubernetes.api.model.KubernetesList;
+import io.fabric8.kubernetes.api.model.KubernetesResourceList;
 import io.fabric8.kubernetes.api.model.Secret;
+import io.fabric8.kubernetes.api.model.SecretList;
 
 import org.pqca.files.FileContent;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -101,14 +105,31 @@ final class KubernetesData {
                 case "Secret" -> MODELS.convertValue(resource, Secret.class).getData().values();
                 case "ConfigMap" ->
                         MODELS.convertValue(resource, ConfigMap.class).getBinaryData().values();
+                case "List" -> listValues(MODELS.convertValue(resource, KubernetesList.class));
+                case "SecretList" -> listValues(MODELS.convertValue(resource, SecretList.class));
+                case "ConfigMapList" -> listValues(MODELS.convertValue(resource, ConfigMapList.class));
                 // A kubeconfig may omit kind and apiVersion.
                 case "Config", "" -> kubeconfigValues(MODELS.convertValue(resource, Config.class));
                 default -> List.of();
             };
         } catch (JacksonException | IllegalArgumentException malformed) {
-            // A malformed resource does not invalidate later documents in the same file.
+            // A malformed resource or list does not invalidate later documents in the same file.
             return List.of();
         }
+    }
+
+    @Nonnull
+    private static List<String> listValues(@Nonnull KubernetesResourceList<?> list) {
+        List<String> values = new ArrayList<>();
+        // Fabric8 can return RawExtension for untyped items in a generic List.
+        for (Object item : list.getItems()) {
+            if (item instanceof Secret secret) {
+                values.addAll(secret.getData().values());
+            } else if (item instanceof ConfigMap config) {
+                values.addAll(config.getBinaryData().values());
+            }
+        }
+        return values;
     }
 
     @Nonnull
