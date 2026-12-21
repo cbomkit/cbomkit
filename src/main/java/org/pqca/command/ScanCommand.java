@@ -76,7 +76,7 @@ public final class ScanCommand implements Callable<Integer> {
                         .index("0")
                         .type(String.class)
                         .required(true)
-                        .paramLabel(plugin.targetLabel())
+                        .paramLabel(plugin.targetPlaceholder())
                         .build());
         command = new CommandLine(spec);
     }

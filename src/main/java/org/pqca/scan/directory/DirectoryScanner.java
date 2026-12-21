@@ -50,7 +50,7 @@ public final class DirectoryScanner implements ScannerPlugin {
 
     @Override
     @Nonnull
-    public String targetLabel() {
+    public String targetPlaceholder() {
         return "DIRECTORY";
     }
 

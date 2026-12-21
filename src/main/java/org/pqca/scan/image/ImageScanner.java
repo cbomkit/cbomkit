@@ -72,7 +72,7 @@ public final class ImageScanner implements ScannerPlugin {
 
     @Override
     @Nonnull
-    public String targetLabel() {
+    public String targetPlaceholder() {
         return "IMAGE";
     }
 

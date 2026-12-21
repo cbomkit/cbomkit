@@ -34,9 +34,12 @@ public interface ScannerPlugin {
     @Nonnull
     String description();
 
-    /** Label for the required positional argument, for example {@code IMAGE}. */
+    /**
+     * Placeholder shown in CLI help for the target to scan. For example, the image scanner returns
+     * {@code "IMAGE"} so the help shows {@code cbomkit scan image IMAGE}.
+     */
     @Nonnull
-    String targetLabel();
+    String targetPlaceholder();
 
     /** Lifecycle phase for both CLI and direct scans when the caller has not specified one. */
     @Nullable default Phase defaultPhase() {
