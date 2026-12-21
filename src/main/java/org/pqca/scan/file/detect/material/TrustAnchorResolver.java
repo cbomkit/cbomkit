@@ -72,16 +72,22 @@ public final class TrustAnchorResolver implements Resolver {
     @Override
     public void resolve(@Nonnull ScanContext context) {
         // One trusted occurrence is sufficient for the merged component.
-        for (var entry : context.certificates()) {
-            if (entry.trustedEntry()
-                    || entry.occurrences().stream().anyMatch(copy -> contains(copy, context))) {
-                entry.first().addProperty("cbomkit:trustAnchor", "true");
+        for (var certificate : context.certificates()) {
+            var copies = context.occurrencesOf(certificate);
+            if (copies.stream().anyMatch(copy -> isTrusted(copy, context))) {
+                certificate.node().addProperty("cbomkit:trustAnchor", "true");
             }
         }
     }
 
-    private boolean contains(@Nonnull Certificate certificate, @Nonnull ScanContext context) {
+    private boolean isTrusted(@Nonnull ObservedCertificate copy, @Nonnull ScanContext context) {
+        // A trusted certificate entry explicitly declares trust at any store location.
+        if (copy.trustedEntry()) {
+            return true;
+        }
+
         // Neither a private-key chain nor an unclassified PKCS#12 bag inherits the store's trust.
+        Certificate certificate = copy.node();
         var source = certificate.getDetectionContext();
         if (!source.keywords().isEmpty()) {
             return false;

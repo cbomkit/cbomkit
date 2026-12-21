@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.IntPredicate;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.file.detect.material.ObservedCertificate;
 
 /**
  * Collects detector findings for one file or decoded value. After detection, {@link #evaluate()}
@@ -44,7 +45,7 @@ public final class FileContext {
     @Nonnull private final List<INode> material = new ArrayList<>();
 
     // Certificate issuers and trust can depend on other files in the scan.
-    @Nonnull private final List<CertificateOccurrence> certificates = new ArrayList<>();
+    @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
     @Nonnull private final List<String> trustAnchors = new ArrayList<>();
 
     // Record credential locations now and read configuration values after detection.
@@ -85,11 +86,11 @@ public final class FileContext {
     }
 
     public void addCertificate(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
-        certificates.add(new CertificateOccurrence(node, holder, false));
+        certificates.add(new ObservedCertificate(node, holder, false));
     }
 
     public void addTrustedEntry(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
-        certificates.add(new CertificateOccurrence(node, holder, true));
+        certificates.add(new ObservedCertificate(node, holder, true));
     }
 
     public void addTrustAnchor(@Nonnull String path) {
@@ -143,7 +144,7 @@ public final class FileContext {
     }
 
     @Nonnull
-    List<CertificateOccurrence> certificates() {
+    List<ObservedCertificate> certificates() {
         return certificates;
     }
 
@@ -180,11 +181,6 @@ public final class FileContext {
             source.read(file, this::claimed).ifPresent(nodes::add);
         }
     }
-
-    record CertificateOccurrence(
-            @Nonnull Certificate node,
-            @Nonnull X509CertificateHolder holder,
-            boolean trustedEntry) {}
 
     /** Read configuration values only after every detector has identified sensitive lines. */
     @FunctionalInterface

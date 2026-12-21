@@ -34,33 +34,34 @@ public final class CertificateIssuerResolver implements Resolver {
     @Override
     public void resolve(@Nonnull ScanContext context) throws IOException {
         // Index all subjects before linking children, independently of traversal order.
+        var certificates = context.certificates();
         Map<X500Principal, List<ObservedCertificate>> subjects = new HashMap<>();
-        for (var entry : context.certificates()) {
-            var subject = new X500Principal(entry.holder().getSubject().getEncoded());
-            subjects.computeIfAbsent(subject, ignored -> new ArrayList<>()).add(entry);
+        for (var certificate : certificates) {
+            var subject = new X500Principal(certificate.holder().getSubject().getEncoded());
+            subjects.computeIfAbsent(subject, ignored -> new ArrayList<>()).add(certificate);
         }
 
         // Resolve multiple matching issuers in a stable order.
         for (var candidates : subjects.values()) {
-            candidates.sort(
-                    Comparator.comparing(
-                            candidate -> candidate.first().getIdentity().orElseThrow()));
+            candidates.sort(Comparator.comparing(ObservedCertificate::identity));
         }
 
         // Check every possible signing key for the child's issuer name.
-        for (var child : context.certificates()) {
+        for (var child : certificates) {
             var issuer = new X500Principal(child.holder().getIssuer().getEncoded());
             for (var candidate : subjects.getOrDefault(issuer, List.of())) {
-                linkIssuer(child, candidate);
+                linkIssuer(context, child, candidate);
             }
         }
     }
 
     private static void linkIssuer(
-            @Nonnull ObservedCertificate child, @Nonnull ObservedCertificate candidate) {
+            @Nonnull ScanContext context,
+            @Nonnull ObservedCertificate child,
+            @Nonnull ObservedCertificate candidate) {
         // Discard candidates whose key identifiers contradict the child's authority identifier.
-        @Nullable String authority = child.first().getExtensions().authorityKeyIdentifier();
-        @Nullable String subject = candidate.first().getExtensions().subjectKeyIdentifier();
+        @Nullable String authority = child.node().getExtensions().authorityKeyIdentifier();
+        @Nullable String subject = candidate.node().getExtensions().subjectKeyIdentifier();
         if (authority != null && subject != null && !authority.equals(subject)) {
             return;
         }
@@ -73,8 +74,8 @@ public final class CertificateIssuerResolver implements Resolver {
 
         // Copies of the signed certificate with different trust settings are still self-signatures.
         if (!child.holder().equals(candidate.holder())) {
-            child.first().addIssuer(candidate.first());
+            child.node().addIssuer(candidate.node());
         }
-        child.signedBy(candidate.first().getSubjectPublicKey().orElseThrow());
+        context.recordSigningKey(child, candidate.node().getSubjectPublicKey().orElseThrow());
     }
 }

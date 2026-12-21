@@ -20,58 +20,19 @@ package org.pqca.scan.file.detect.material;
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.PublicKey;
 import jakarta.annotation.Nonnull;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 import org.bouncycastle.cert.X509CertificateHolder;
 
-/** One certificate component, including all copies with the same OpenSSL trust settings. */
-public final class ObservedCertificate {
-    @Nonnull private final X509CertificateHolder holder;
-    @Nonnull private final List<Certificate> occurrences = new ArrayList<>();
-    private boolean trustedEntry;
-    private boolean signingKeyKnown;
-
-    public ObservedCertificate(@Nonnull X509CertificateHolder holder) {
-        this.holder = holder;
-    }
-
-    public void add(@Nonnull Certificate node, boolean trustedEntry) {
-        occurrences.add(node);
-        this.trustedEntry |= trustedEntry;
-    }
-
+/** One certificate discovery and whether its keystore entry explicitly declares trust. */
+public record ObservedCertificate(
+        @Nonnull Certificate node, @Nonnull X509CertificateHolder holder, boolean trustedEntry) {
+    /** Copies with different OpenSSL trust settings have distinct component identities. */
     @Nonnull
-    public List<Certificate> occurrences() {
-        return Collections.unmodifiableList(occurrences);
+    public String identity() {
+        return node.getIdentity().orElseThrow();
     }
 
-    @Nonnull
-    X509CertificateHolder holder() {
-        return holder;
-    }
-
-    @Nonnull
-    Certificate first() {
-        return occurrences.getFirst();
-    }
-
-    boolean trustedEntry() {
-        return trustedEntry;
-    }
-
-    boolean signingKeyKnown() {
-        return signingKeyKnown;
-    }
-
-    void signedBy(@Nonnull PublicKey key) {
-        // A verified self-signature supplies a key without creating an issuer edge.
-        signingKeyKnown = true;
-
-        // The writer merges issuer links by identity but maps each signature separately.
-        for (Certificate copy : occurrences) {
-            copy.getSignatureAlgorithm()
-                    .ifPresent(signature -> CertificateSignature.useSigningKey(signature, key));
-        }
+    public void useSigningKey(@Nonnull PublicKey key) {
+        node.getSignatureAlgorithm()
+                .ifPresent(signature -> CertificateSignature.useSigningKey(signature, key));
     }
 }

@@ -23,15 +23,19 @@ import com.ibm.mapper.model.AssetProperty;
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.Credential;
+import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.output.cyclondx.CBOMOptions;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
@@ -43,6 +47,10 @@ import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.detect.material.CertificateIssuerResolver;
+import org.pqca.scan.file.detect.material.DerDetector;
+import org.pqca.scan.file.detect.material.KeyStoreDetector;
+import org.pqca.scan.file.detect.material.TrustAnchorResolver;
 
 class FileAnalyzerTest {
     private static FileAnalyzer newAnalyzer(Path root, Consumer<List<INode>> findings) {
@@ -156,6 +164,60 @@ class FileAnalyzerTest {
             assertEquals(
                     order.contains(selection),
                     ca.getProperties().contains(new AssetProperty("cbomkit:trustAnchor", "true")));
+        }
+    }
+
+    @Test
+    void certificateCopiesShareOneHolderAndKeepTheirOwnTrustAndLocations() throws Exception {
+        // Put a trusted copy of the standalone certificate in a keystore.
+        var ca = Pkcs7Bundles.certificate("shared");
+        var store = KeyStore.getInstance("JKS");
+        store.load(null, null);
+        store.setCertificateEntry("anchor", new JcaX509CertificateConverter().getCertificate(ca));
+        var bytes = new ByteArrayOutputStream();
+        store.store(bytes, new char[0]);
+
+        // Inspect the grouped copies after issuer and trust resolution.
+        Resolver checkCopies =
+                context -> {
+                    var certificates = context.certificates();
+                    assertEquals(1, certificates.size());
+                    var copies = context.occurrencesOf(certificates.getFirst());
+                    assertEquals(2, copies.size());
+                    assertSame(copies.getFirst().holder(), copies.getLast().holder());
+                    assertFalse(copies.getFirst().trustedEntry());
+                    assertTrue(copies.getLast().trustedEntry());
+                    assertTrue(context.signingKeyKnown(copies.getLast()));
+                };
+        var nodes = new ArrayList<INode>();
+        var analyzer =
+                new FileAnalyzer(
+                        new DetectorChain(List.of(new KeyStoreDetector(), new DerDetector())),
+                        List.of(
+                                new CertificateIssuerResolver(),
+                                new TrustAnchorResolver(List.of(), null),
+                                checkCopies),
+                        nodes::addAll);
+
+        // The scan groups both copies, but each file still owns just its discovery.
+        var plain = analyzer.analyze(FileContent.ofBytes("ca.der", ca.getEncoded()));
+        var trusted = analyzer.analyze(FileContent.ofBytes("store.jks", bytes.toByteArray()));
+        analyzer.finish();
+        assertEquals(1, plain.certificates().size());
+        assertEquals(1, trusted.certificates().size());
+        var first = plain.certificates().getFirst().node();
+        var second = trusted.certificates().getFirst().node();
+        assertEquals(2, nodes.size());
+        assertSame(first, nodes.getFirst());
+        assertSame(second, nodes.getLast());
+        assertTrue(
+                first.getProperties().contains(new AssetProperty("cbomkit:trustAnchor", "true")));
+
+        // A self-signature supplies the curve for both copies without an issuer link.
+        for (var copy : List.of(first, second)) {
+            assertTrue(copy.getIssuers().isEmpty());
+            var signature = copy.getSignatureAlgorithm().orElseThrow();
+            assertTrue(signature.hasChildOfType(EllipticCurve.class).isPresent());
         }
     }
 
