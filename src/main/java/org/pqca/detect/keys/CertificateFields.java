@@ -37,7 +37,6 @@ import org.bouncycastle.asn1.x509.KeyPurposeId;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.asn1.x509.SubjectKeyIdentifier;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.pqca.detect.keys.DecodedMaterial.OpenSslTrust;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -77,55 +76,7 @@ final class CertificateFields {
                     KeyPurposeId.id_kp_timeStamping, "timeStamping",
                     KeyPurposeId.id_kp_OCSPSigning, "OCSPSigning");
 
-    // Each context starts with one of these, so no key store context can be mistaken for one.
-    @Nonnull private static final String TRUSTED = "OpenSSL trusted: ";
-    @Nonnull private static final String REJECTED = "OpenSSL rejected: ";
-    @Nonnull private static final String UNREADABLE = "OpenSSL trust settings: unreadable";
-
     private CertificateFields() {}
-
-    /**
-     * The occurrence context of an OpenSSL trusted certificate block, such as {@code OpenSSL
-     * trusted: serverAuth; rejected: none}. An absent list is omitted.
-     */
-    @Nullable
-    static String trustSettings(@Nullable OpenSslTrust trust) {
-        if (trust == null) {
-            return null;
-        }
-        if (!trust.readable()) {
-            return UNREADABLE;
-        }
-        if (trust.trusted() == null) {
-            return REJECTED + purposeList(trust.rejected());
-        }
-        String context = TRUSTED + purposeList(trust.trusted());
-        return trust.rejected() == null ? context : context + "; rejected: " + purposeList(trust.rejected());
-    }
-
-    /** Unlike a key store entry, a trusted certificate block keeps the rules for its location. */
-    static boolean hasTrustSettings(@Nonnull DetectionLocation location) {
-        if (location.keywords().isEmpty()) {
-            return false;
-        }
-        String context = location.keywords().getFirst();
-        return context.startsWith(TRUSTED) || context.startsWith(REJECTED) || context.equals(UNREADABLE);
-    }
-
-    @Nonnull
-    private static String purposeList(@Nonnull List<ASN1ObjectIdentifier> purposes) {
-        if (purposes.isEmpty()) {
-            return "none";
-        }
-        return String.join(
-                ", ", purposes.stream().map(oid -> purpose(KeyPurposeId.getInstance(oid))).toList());
-    }
-
-    /** The name an extended key usage uses for a known purpose, otherwise the dotted OID. */
-    @Nonnull
-    private static String purpose(@Nonnull KeyPurposeId purpose) {
-        return PURPOSES.getOrDefault(purpose, purpose.getId());
-    }
 
     @Nullable
     static String fileExtension(@Nonnull DetectionLocation location) {
@@ -199,7 +150,7 @@ final class CertificateFields {
     @Nonnull
     private static List<String> purposes(@Nonnull ASN1Encodable value) {
         return Arrays.stream(ExtendedKeyUsage.getInstance(value).getUsages())
-                .map(CertificateFields::purpose)
+                .map(purpose -> PURPOSES.getOrDefault(purpose, purpose.getId()))
                 .toList();
     }
 

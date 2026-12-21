@@ -125,7 +125,7 @@ final class MaterialMapper {
         return certificate(holder, format, location, null);
     }
 
-    /** OpenSSL trust settings describe this occurrence only, not its key or signature. */
+    /** Trust settings distinguish this certificate's component, not its key or signature. */
     @Nonnull
     private static Certificate certificate(
             @Nonnull X509CertificateHolder holder,
@@ -134,10 +134,11 @@ final class MaterialMapper {
             @Nullable OpenSslTrust trust)
             throws IOException {
         PublicKey subject = publicKey(holder.getSubjectPublicKeyInfo(), location);
-        // Group copies by the entire certificate. CycloneDX fingerprints only its signed portion.
+        // Group copies by the entire certificate and its trust settings. CycloneDX fingerprints
+        // only the signed portion.
         byte[] tbs = holder.toASN1Structure().getTBSCertificate().getEncoded(ASN1Encoding.DER);
-        return Certificate.builder(withRole(location, CertificateFields.trustSettings(trust)))
-                .identity(Sha256Fingerprint.of(holder.getEncoded()).hex())
+        Certificate certificate = Certificate.builder(location)
+                .identity(OpenSslTrustSettings.identity(holder, trust))
                 .fingerprint(Sha256Fingerprint.of(tbs))
                 .subjectName(name(holder.getSubject()))
                 .issuerName(name(holder.getIssuer()))
@@ -150,6 +151,8 @@ final class MaterialMapper {
                 .subjectPublicKey(subject)
                 .signatureAlgorithm(CertificateSignature.algorithm(holder, location))
                 .build();
+        OpenSslTrustSettings.describe(certificate, holder, trust);
+        return certificate;
     }
 
     @Nonnull
