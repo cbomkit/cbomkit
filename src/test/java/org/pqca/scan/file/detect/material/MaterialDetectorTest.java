@@ -192,6 +192,41 @@ class MaterialDetectorTest {
     }
 
     @Test
+    void inlineKeysComeFirstAndEmbeddedKeysKeepTheirLocalOrder() throws Exception {
+        // The SSH detector runs before PEM, but the decoded bundle starts with the PEM key.
+        String pem = pem("PUBLIC KEY", EC_PUBLIC_KEY);
+        var ssh = OpenSshKeys.ed25519().getPublic();
+        String blob = Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(ssh));
+        String bundle = pem + "ssh-ed25519 " + blob + "\n";
+        String encoded =
+                Base64.getEncoder().encodeToString(bundle.getBytes(StandardCharsets.US_ASCII));
+
+        // The inline key appears later in the manifest but is reported first.
+        String yaml =
+                """
+                kind: Secret
+                data:
+                  bundle: %s
+                stringData:
+                  key: |
+                %s
+                """
+                        .formatted(encoded, pem.indent(4));
+        var nodes = detect(FileContent.ofText("keys.yaml", yaml)).nodes();
+        assertEquals(3, nodes.size());
+        var inline = assertInstanceOf(PublicKey.class, nodes.getFirst());
+        assertEquals(6, inline.getDetectionContext().lineNumber());
+
+        // Both embedded keys point to the same field, so their contents distinguish their order.
+        var first = assertInstanceOf(PublicKey.class, nodes.get(1));
+        var second = assertInstanceOf(PublicKey.class, nodes.get(2));
+        assertEquals(3, first.getDetectionContext().lineNumber());
+        assertEquals(3, second.getDetectionContext().lineNumber());
+        assertArrayEquals(EC_PUBLIC_KEY, first.getPublicKeyContent().orElseThrow());
+        assertArrayEquals(ssh.getEncoded(), second.getPublicKeyContent().orElseThrow());
+    }
+
+    @Test
     void kubernetesDecodesOnlyOneLayerOfMaterial() {
         // A manifest inside a Secret is data and must not trigger another Kubernetes pass.
         String key = Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);

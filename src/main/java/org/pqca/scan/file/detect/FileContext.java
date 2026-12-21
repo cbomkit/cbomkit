@@ -30,40 +30,44 @@ import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.function.IntPredicate;
 import org.bouncycastle.cert.X509CertificateHolder;
 
-/** Discoveries for one input. Only certificate occurrences and trust declarations outlive it. */
+/**
+ * Collects detector findings for one file or decoded value. After detection, {@link #evaluate()}
+ * resolves overlaps and {@link ScanContext} keeps the certificates and trust declarations.
+ */
 public final class FileContext {
-    /** Read configuration values only after every detector has identified sensitive lines. */
-    @FunctionalInterface
-    public interface ConfigurationSource {
-        @Nonnull
-        Optional<Configuration> read(@Nonnull FileContent file, @Nonnull IntPredicate sensitive);
-    }
-
-    record CertificateOccurrence(
-            @Nonnull Certificate node,
-            @Nonnull X509CertificateHolder holder,
-            boolean trustedEntry) {}
-
-    private record Block(@Nonnull Key key, int line, int column) {}
-
     @Nonnull
-    private static final Comparator<Block> SOURCE_ORDER =
-            Comparator.comparingInt(Block::line).thenComparingInt(Block::column);
+    private static final Comparator<DetectionLocation> SOURCE_ORDER =
+            Comparator.comparingInt(DetectionLocation::lineNumber)
+                    .thenComparing(
+                            DetectionLocation::offSet, Comparator.nullsFirst(Integer::compare));
 
     @Nonnull private final FileContent file;
     @Nullable private final DetectionLocation enclosingValue;
-    @Nonnull private final List<INode> material = new ArrayList<>();
-    @Nonnull private final List<Block> blocks = new ArrayList<>();
+
+    // One block can yield several keys, such as the subject and CA keys of an SSH certificate.
+    @Nonnull
+    private final SortedMap<DetectionLocation, List<Key>> inlineKeys = new TreeMap<>(SOURCE_ORDER);
+
+    // Binary keys, store entries and embedded values keep their discovery order.
+    @Nonnull private final List<INode> otherMaterial = new ArrayList<>();
+
+    // Certificate issuers and trust can depend on other files in the scan.
     @Nonnull private final List<CertificateOccurrence> certificates = new ArrayList<>();
     @Nonnull private final List<String> trustAnchors = new ArrayList<>();
+
+    // Record credential locations now and read configuration values after detection.
     @Nonnull private final List<Credential> credentials = new ArrayList<>();
-    @Nonnull private final List<ConfigurationSource> configurations = new ArrayList<>();
+    @Nonnull private final List<ConfigurationSource> pendingConfigurations = new ArrayList<>();
+
+    // Material suppresses overlapping credentials. Both mark lines as sensitive.
     @Nonnull private final BitSet materialLines = new BitSet();
     @Nonnull private final BitSet credentialLines = new BitSet();
-    private boolean wholeFile;
+    private boolean wholeFileClaimed;
 
     public FileContext(@Nonnull FileContent file) {
         this(file, null);
@@ -86,20 +90,20 @@ public final class FileContext {
     }
 
     public void addKey(@Nonnull Key key) {
-        material.add(key);
+        otherMaterial.add(key);
     }
 
-    /** Interleaved formats must retain their original order, including blocks on the same line. */
+    /** Sort by the local block position even when all keys point to the same enclosing field. */
     public void addKey(@Nonnull Key key, @Nonnull DetectionLocation start) {
         if (start.lineNumber() == null) {
             addKey(key);
         } else {
-            blocks.add(new Block(key, start.lineNumber(), start.offSet()));
+            inlineKeys.computeIfAbsent(start, ignored -> new ArrayList<>(1)).add(key);
         }
     }
 
     public void addUnreadableStore(@Nonnull Configuration status) {
-        material.add(status);
+        otherMaterial.add(status);
     }
 
     public void addCertificate(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
@@ -114,6 +118,52 @@ public final class FileContext {
         trustAnchors.add(path);
     }
 
+    /** Retain only the rule and source coordinates, including optional parts for redaction. */
+    public void addCredential(@Nonnull String rule, int line, @Nonnull List<Integer> partLines) {
+        credentials.add(new Credential(rule, file.path(), line));
+        credentialLines.set(line);
+        partLines.forEach(credentialLines::set);
+    }
+
+    public void addConfiguration(@Nonnull ConfigurationSource source) {
+        pendingConfigurations.add(source);
+    }
+
+    /** A decoded field can contain several keys or only deferred certificates. */
+    public void addEmbedded(@Nonnull FileContext embedded, int firstLine, int lastLine) {
+        // A failed decode leaves the original field available to other detectors.
+        if (!embedded.hasClaims()) {
+            return;
+        }
+
+        // Sort keys within the decoded field and claim its lines in the enclosing document.
+        otherMaterial.addAll(embedded.orderedMaterial());
+        certificates.addAll(embedded.certificates());
+        claimMaterial(firstLine, lastLine);
+    }
+
+    public void claimMaterial(int firstLine, int lastLine) {
+        materialLines.set(firstLine, lastLine + 1);
+    }
+
+    /** Marks the whole file as reported, e.g. when it is a single binary certificate. */
+    public void claimFile() {
+        wholeFileClaimed = true;
+    }
+
+    public boolean fileClaimed() {
+        return wholeFileClaimed;
+    }
+
+    public boolean hasClaims() {
+        return wholeFileClaimed || !materialLines.isEmpty() || !credentialLines.isEmpty();
+    }
+
+    /** Whether the line must be excluded from configuration settings. */
+    public boolean claimed(int line) {
+        return wholeFileClaimed || materialLines.get(line) || credentialLines.get(line);
+    }
+
     @Nonnull
     List<CertificateOccurrence> certificates() {
         return certificates;
@@ -124,79 +174,53 @@ public final class FileContext {
         return trustAnchors;
     }
 
-    /** Retain only the rule and source coordinates, including optional parts for redaction. */
-    public void addCredential(@Nonnull String rule, int line, @Nonnull List<Integer> partLines) {
-        credentials.add(new Credential(rule, file.path(), line));
-        credentialLines.set(line);
-        partLines.forEach(credentialLines::set);
-    }
-
-    public void addConfiguration(@Nonnull ConfigurationSource source) {
-        configurations.add(source);
-    }
-
-    /** A decoded field can contain several keys or only deferred certificates. */
-    public void addEmbedded(@Nonnull FileContext embedded, int firstLine, int lastLine) {
-        // A failed decode leaves the original field available to other detectors.
-        if (!embedded.hasClaims()) {
-            return;
-        }
-
-        // Keep only the discoveries and the physical range in the enclosing document.
-        material.addAll(embedded.orderedMaterial());
-        certificates.addAll(embedded.certificates);
-        claimMaterial(firstLine, lastLine);
-    }
-
-    public void claimMaterial(int first, int last) {
-        materialLines.set(first, last + 1);
-    }
-
-    /** Marks the whole file as reported, e.g. when it is a single binary certificate. */
-    public void claimFile() {
-        wholeFile = true;
-    }
-
-    public boolean fileClaimed() {
-        return wholeFile;
-    }
-
-    public boolean hasClaims() {
-        return wholeFile || !materialLines.isEmpty() || !credentialLines.isEmpty();
-    }
-
-    public boolean claimed(int line) {
-        return wholeFile || materialLines.get(line) || credentialLines.get(line);
-    }
-
     /** Evaluate overlaps once all detectors have contributed, regardless of their visit order. */
     @Nonnull
     public List<INode> evaluate() {
-        // A decoded key takes precedence over a credential; multiple credentials can share a line.
         var nodes = orderedMaterial();
-        if (wholeFile) {
-            return List.copyOf(nodes);
-        }
-        for (Credential credential : credentials) {
-            if (!materialLines.get(credential.getDetectionContext().lineNumber())) {
-                nodes.add(credential);
-            }
-        }
 
-        // Only now is it safe to copy configuration values into the report.
-        for (ConfigurationSource source : configurations) {
-            source.read(file, this::claimed).ifPresent(nodes::add);
+        // A whole-file match leaves no text for credentials or configuration.
+        if (!wholeFileClaimed) {
+            appendCredentialsOutsideMaterial(nodes);
+            appendSafeConfigurations(nodes);
         }
         return List.copyOf(nodes);
     }
 
     @Nonnull
     private List<INode> orderedMaterial() {
-        // Inline blocks precede store entries and decoded Kubernetes values.
-        var nodes = new ArrayList<INode>(blocks.size() + material.size());
-        blocks.sort(SOURCE_ORDER);
-        blocks.forEach(block -> nodes.add(block.key()));
-        nodes.addAll(material);
+        // Inline blocks come first, followed by store entries and decoded fields.
+        var nodes = new ArrayList<INode>(inlineKeys.size() + otherMaterial.size());
+        inlineKeys.values().forEach(nodes::addAll);
+        nodes.addAll(otherMaterial);
         return nodes;
+    }
+
+    private void appendCredentialsOutsideMaterial(@Nonnull List<INode> nodes) {
+        // Multiple credentials can share a line, so only check material claims here.
+        for (Credential credential : credentials) {
+            int line = credential.getDetectionContext().lineNumber();
+            if (!materialLines.get(line)) {
+                nodes.add(credential);
+            }
+        }
+    }
+
+    private void appendSafeConfigurations(@Nonnull List<INode> nodes) {
+        for (ConfigurationSource source : pendingConfigurations) {
+            source.read(file, this::claimed).ifPresent(nodes::add);
+        }
+    }
+
+    record CertificateOccurrence(
+            @Nonnull Certificate node,
+            @Nonnull X509CertificateHolder holder,
+            boolean trustedEntry) {}
+
+    /** Read configuration values only after every detector has identified sensitive lines. */
+    @FunctionalInterface
+    public interface ConfigurationSource {
+        @Nonnull
+        Optional<Configuration> read(@Nonnull FileContent file, @Nonnull IntPredicate sensitive);
     }
 }
