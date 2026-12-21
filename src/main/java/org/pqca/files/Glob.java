@@ -88,7 +88,12 @@ final class Glob {
 
     /** Whether the whole path matches. A malformed pattern matches nothing. */
     static boolean matches(@Nonnull String pattern, @Nonnull String path) {
-        return isValid(pattern) && match(pattern, path, -1, -1, -1, -1, 0, 0);
+        return isValid(pattern) && matchesValidated(pattern, path);
+    }
+
+    /** Match a pattern already checked by {@link #isValid} when the ignore rules were loaded. */
+    static boolean matchesValidated(@Nonnull String pattern, @Nonnull String path) {
+        return match(pattern, path, -1, -1, -1, -1, 0, 0);
     }
 
     private static boolean match(

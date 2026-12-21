@@ -137,8 +137,8 @@ public final class IgnorePatterns {
 
         for (Pattern pattern : patterns) {
             if (ignoresTree(pattern.glob(), file)
-                    || Glob.matches(pattern.glob(), file)
-                    || (!pattern.anchored() && Glob.matches(pattern.glob(), name))) {
+                    || Glob.matchesValidated(pattern.glob(), file)
+                    || (!pattern.anchored() && Glob.matchesValidated(pattern.glob(), name))) {
                 return true;
             }
         }
@@ -211,7 +211,7 @@ public final class IgnorePatterns {
             return false;
         }
 
-        return Glob.matches(tree, path);
+        return Glob.matchesValidated(tree, path);
     }
 
     @Nonnull

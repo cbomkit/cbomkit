@@ -128,7 +128,7 @@ public final class CodeScanner implements ScannerPlugin {
     public ScanMetadata scan(@Nonnull ScanRequest request, @Nonnull Consumer<List<INode>> findings)
             throws Exception {
         // A direct scan or an omitted --language uses every bundled analyzer.
-        Set<Language> selected =
+        final Set<Language> selected =
                 Objects.requireNonNullElse(languages.getValue(), Language.bundled());
         if (selected.isEmpty()) {
             throw new IllegalStateException("No source languages are bundled with this CLI");
@@ -137,11 +137,10 @@ public final class CodeScanner implements ScannerPlugin {
         // Read Git metadata once for the whole checkout.
         final DirectoryTree sources =
                 request.targetDirectory(PathFilter.ALL.withoutDirectoriesNamed(".git"));
-        final Path root = sources.root();
-        final Map<String, String> git = GitMetadata.properties(root);
+        final Map<String, String> git = GitMetadata.properties(sources.root());
 
         // Group the selected sources by module in a single walk of the checkout.
-        final File checkout = root.toFile();
+        final File checkout = sources.root().toFile();
         final Map<Language, Map<Path, List<InputFile>>> modules = modules(sources, selected);
 
         // Send findings from every language with matching sources to the same collector.
@@ -150,7 +149,7 @@ public final class CodeScanner implements ScannerPlugin {
                     modules.getOrDefault(language, Map.of()).entrySet().stream()
                             .map(module ->
                                     new ProjectModule(
-                                            root.relativize(module.getKey()).toString(),
+                                            sources.root().relativize(module.getKey()).toString(),
                                             module.getKey(),
                                             module.getValue()))
                             .toList();
