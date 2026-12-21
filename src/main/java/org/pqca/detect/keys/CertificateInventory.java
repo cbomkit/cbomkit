@@ -29,6 +29,7 @@ import org.bouncycastle.cert.X509CertificateHolder;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,7 +37,10 @@ import java.util.Map;
 
 import javax.security.auth.x500.X500Principal;
 
-/** Keep one signed object per whole-certificate digest, plus every occurrence for the writer. */
+/**
+ * Keep one signed object per certificate component, plus every occurrence for the writer. A
+ * component is one whole certificate with one set of OpenSSL trust settings.
+ */
 public final class CertificateInventory {
     @Nonnull private final Map<String, Observed> certificates = new LinkedHashMap<>();
 
@@ -75,7 +79,7 @@ public final class CertificateInventory {
         for (Observed entry : certificates.values()) {
             var subject = new X500Principal(entry.holder().getSubject().getEncoded());
             subjects.computeIfAbsent(subject, ignored -> new ArrayList<>()).add(entry);
-            snapshot.markMembership(entry.first());
+            snapshot.markMembership(entry.first(), entry.holder());
             if (entry.occurrences().stream().anyMatch(trustStores::contains)) {
                 entry.first().addProperty("cbomkit:trustAnchor", "true");
             }
@@ -96,7 +100,10 @@ public final class CertificateInventory {
     private static boolean linkIssuers(@Nonnull Observed child, @Nonnull List<Observed> candidates) {
         @Nullable String authority = child.first().getExtensions().authorityKeyIdentifier();
         boolean verified = false;
-        for (Observed candidate : candidates) {
+        // Several components can share an issuer. Link them in an order independent of the walk.
+        List<Observed> ordered = new ArrayList<>(candidates);
+        ordered.sort(Comparator.comparing(candidate -> candidate.first().getIdentity().orElseThrow()));
+        for (Observed candidate : ordered) {
             @Nullable String subject = candidate.first().getExtensions().subjectKeyIdentifier();
             if (authority != null && subject != null && !authority.equals(subject)) {
                 continue;
@@ -105,7 +112,8 @@ public final class CertificateInventory {
             if (!CertificateSignature.verifies(child.holder(), key)) {
                 continue;
             }
-            if (child != candidate) {
+            // Components of one certificate with different trust settings are not its issuers.
+            if (!child.holder().equals(candidate.holder())) {
                 child.first().addIssuer(candidate.first());
             }
             child.signedBy(candidate.first().getSubjectPublicKey().orElseThrow());

@@ -52,6 +52,7 @@ import org.pqca.detect.keys.DecodedMaterial.DecodedPublicKey;
 import org.pqca.detect.keys.DecodedMaterial.EncryptedPrivateKey;
 import org.pqca.detect.keys.DecodedMaterial.OpenPgpKey;
 import org.pqca.detect.keys.DecodedMaterial.OpenSshPrivateKey;
+import org.pqca.detect.keys.DecodedMaterial.OpenSslTrust;
 import org.pqca.detect.keys.DecodedMaterial.Protection;
 import org.pqca.detect.mapping.AlgorithmIdentifiers;
 
@@ -83,7 +84,7 @@ final class MaterialMapper {
             throws IOException {
         return switch (material) {
             case DecodedCertificate certificate ->
-                    certificate(certificate.holder(), certificate.format(), location);
+                    certificate(certificate.holder(), certificate.format(), location, certificate.trust());
             case DecodedPublicKey key -> publicKey(key.info(), withRole(location, key.role()));
             case DecodedPrivateKey key -> privateKey(key.info(), key.format(), location);
             // The envelope hides the key algorithm. Never infer it from the encryption scheme.
@@ -121,11 +122,22 @@ final class MaterialMapper {
             @Nonnull String format,
             @Nonnull DetectionLocation location)
             throws IOException {
+        return certificate(holder, format, location, null);
+    }
+
+    /** Trust settings distinguish this certificate's component, not its key or signature. */
+    @Nonnull
+    private static Certificate certificate(
+            @Nonnull X509CertificateHolder holder,
+            @Nonnull String format,
+            @Nonnull DetectionLocation location,
+            @Nullable OpenSslTrust trust)
+            throws IOException {
         PublicKey subject = publicKey(holder.getSubjectPublicKeyInfo(), location);
-        // Group copies by the entire certificate. CycloneDX fingerprints only its signed portion.
+        // CycloneDX fingerprints only the signed portion.
         byte[] tbs = holder.toASN1Structure().getTBSCertificate().getEncoded(ASN1Encoding.DER);
-        return Certificate.builder(location)
-                .identity(Sha256Fingerprint.of(holder.getEncoded()).hex())
+        Certificate certificate = Certificate.builder(location)
+                .identity(CertificateIdentity.of(holder, trust))
                 .fingerprint(Sha256Fingerprint.of(tbs))
                 .subjectName(name(holder.getSubject()))
                 .issuerName(name(holder.getIssuer()))
@@ -138,6 +150,8 @@ final class MaterialMapper {
                 .subjectPublicKey(subject)
                 .signatureAlgorithm(CertificateSignature.algorithm(holder, location))
                 .build();
+        OpenSslTrustSettings.describe(certificate, holder, trust);
+        return certificate;
     }
 
     @Nonnull
