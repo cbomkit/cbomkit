@@ -105,7 +105,7 @@ public final class CertificateMapper {
                         .certificateFileExtension(CertificateFields.fileExtension(location))
                         .extensions(CertificateFields.extensions(holder))
                         .subjectPublicKey(subject)
-                        .signatureAlgorithm(CertificateSignature.algorithm(holder, location))
+                        .signatureAlgorithm(CertificateSignatureMapper.algorithm(holder, location))
                         .build();
 
         OpenSslTrustSettings.describe(certificate, holder, trust);

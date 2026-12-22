@@ -17,11 +17,13 @@
  */
 package org.pqca.scan.file.material;
 
+import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.SecuredBy;
+import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -54,6 +56,15 @@ public final class KeyMapper {
             @Nonnull DetectionLocation location) {
         return new PrivateKey(
                 location, format, null, Pkcs8ProtectionMapper.securedBy(scheme, location));
+    }
+
+    /** Preserve a protection label the container's mapper rejected, even if JCA knows the name. */
+    @Nonnull
+    public static Algorithm unmappedProtection(
+            @Nonnull String name, @Nonnull DetectionLocation location) {
+        Algorithm algorithm = new Algorithm(name, Unknown.class, location);
+        algorithm.put(new Unknown(location));
+        return algorithm;
     }
 
     /** A PKCS#10 request carries the subject's public key and must use version zero. */
@@ -100,7 +111,7 @@ public final class KeyMapper {
                 new PublicKey(
                         location,
                         "DER",
-                        AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
+                        Asn1AlgorithmMapper.keyAlgorithm(id, location).orElse(null),
                         info.getEncoded(ASN1Encoding.DER));
 
         return withKeyLength(key, id, () -> rsaModulus(info), location);
@@ -116,7 +127,7 @@ public final class KeyMapper {
                 new PrivateKey(
                         location,
                         format,
-                        AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null));
+                        Asn1AlgorithmMapper.keyAlgorithm(id, location).orElse(null));
 
         return withKeyLength(
                 key,
@@ -142,7 +153,7 @@ public final class KeyMapper {
                 new PrivateKey(
                         location,
                         format,
-                        AlgorithmIdentifiers.keyAlgorithm(id, location).orElse(null),
+                        Asn1AlgorithmMapper.keyAlgorithm(id, location).orElse(null),
                         securedBy);
 
         return withKeyLength(privateKey, id, () -> rsaModulus(info), location);

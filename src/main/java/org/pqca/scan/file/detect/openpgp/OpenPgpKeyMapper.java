@@ -33,7 +33,8 @@ import java.io.IOException;
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.pqca.scan.file.detect.openpgp.OpenPgpParser.OpenPgpKey;
 import org.pqca.scan.file.detect.openpgp.OpenPgpParser.OpenPgpProtection;
-import org.pqca.scan.file.material.AlgorithmIdentifiers;
+import org.pqca.scan.file.material.Asn1AlgorithmMapper;
+import org.pqca.scan.file.material.KeyMapper;
 
 /** Resolves the packet's algorithm, role and protection together. */
 final class OpenPgpKeyMapper {
@@ -47,7 +48,7 @@ final class OpenPgpKeyMapper {
             throws IOException {
         // Refine the public key algorithm with the usage encoded in the OpenPGP packet.
         @Nullable IAlgorithm algorithm =
-                AlgorithmIdentifiers.keyAlgorithm(packet.info().getAlgorithm(), location)
+                Asn1AlgorithmMapper.keyAlgorithm(packet.info().getAlgorithm(), location)
                         .orElse(null);
         if (algorithm instanceof Algorithm decoded) {
             algorithm = OPENPGP.resolve(packet.algorithmTag(), decoded);
@@ -84,6 +85,6 @@ final class OpenPgpKeyMapper {
         // Keep the numeric identifier when the cipher has no known mapping.
         String name = "OpenPGP-cipher-" + pgp.cipher();
         return CIPHERS.parseProtection(pgp.usage(), pgp.cipher(), pgp.aead(), pgp.s2k(), location)
-                .orElseGet(() -> new SecuredBy(AlgorithmIdentifiers.unknown(name, location)));
+                .orElseGet(() -> new SecuredBy(KeyMapper.unmappedProtection(name, location)));
     }
 }

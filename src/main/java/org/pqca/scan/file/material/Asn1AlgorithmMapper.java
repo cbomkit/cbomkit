@@ -24,7 +24,6 @@ import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.Signature;
-import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -39,13 +38,8 @@ import org.bouncycastle.asn1.x9.X9ECParametersHolder;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.operator.DefaultAlgorithmNameFinder;
 
-/**
- * Maps ASN.1 algorithm identifiers from keys and certificates to shared mapper nodes.
- *
- * <p>Bouncy Castle supplies a registered name or the OID itself. The shared JCA mappers accept
- * both. Keep the original OID on every mapping.
- */
-public final class AlgorithmIdentifiers {
+/** Decodes ASN.1 parameters for the shared JCA mappers and preserves the encoded algorithm OID. */
+public final class Asn1AlgorithmMapper {
     @Nonnull
     private static final DefaultAlgorithmNameFinder NAMES = new DefaultAlgorithmNameFinder();
 
@@ -53,25 +47,29 @@ public final class AlgorithmIdentifiers {
     @Nonnull private static final JcaCurveMapper CURVES = new JcaCurveMapper();
     @Nonnull private static final JcaSignatureMapper SIGNATURES = new JcaSignatureMapper();
 
-    private AlgorithmIdentifiers() {}
+    private Asn1AlgorithmMapper() {}
 
     /** The algorithm of a key, including its curve when the parameters identify one. */
     @Nonnull
     public static Optional<IAlgorithm> keyAlgorithm(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
-        return ellipticCurve(id, location)
-                .or(() -> keyAlgorithm(NAMES.getAlgorithmName(id), location))
-                .map(algorithm -> withOid(algorithm, id, location));
-    }
+        // EC keys share one algorithm OID. Their parameters identify the curve.
+        boolean ec = X9ObjectIdentifiers.id_ecPublicKey.equals(id.getAlgorithm());
+        @Nullable ASN1ObjectIdentifier curve = ec ? curveOid(id.getParameters()) : null;
+        Optional<IAlgorithm> algorithm =
+                Optional.ofNullable(curve).flatMap(oid -> CURVES.parse(oid.getId(), location));
 
-    /** Maps a key name or dotted OID, including names from legacy PEM labels. */
-    @Nonnull
-    public static Optional<IAlgorithm> keyAlgorithm(
-            @Nonnull String name, @Nonnull DetectionLocation location) {
-        return ALGORITHMS
-                .parse(name, location)
-                .filter(IAlgorithm.class::isInstance)
-                .map(IAlgorithm.class::cast);
+        // Keep the generic EC type when the parameters do not identify a known curve.
+        if (algorithm.isEmpty()) {
+            String name = ec ? "EC" : NAMES.getAlgorithmName(id);
+            algorithm =
+                    ALGORITHMS
+                            .parse(name, location)
+                            .filter(IAlgorithm.class::isInstance)
+                            .map(IAlgorithm.class::cast);
+        }
+
+        return algorithm.map(key -> withOid(key, id, location));
     }
 
     /**
@@ -79,7 +77,7 @@ public final class AlgorithmIdentifiers {
      * registered name, so a certificate still references it.
      */
     @Nonnull
-    public static Optional<Algorithm> signatureAlgorithm(
+    static Optional<Algorithm> signatureAlgorithm(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
         String name = NAMES.getAlgorithmName(id);
         return SIGNATURES
@@ -91,20 +89,6 @@ public final class AlgorithmIdentifiers {
                                 ? Optional.empty()
                                 : Optional.of(new Algorithm(name, Signature.class, location)))
                 .map(algorithm -> withOid(algorithm, id, location));
-    }
-
-    @Nonnull
-    private static Optional<IAlgorithm> ellipticCurve(
-            @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
-        if (!X9ObjectIdentifiers.id_ecPublicKey.equals(id.getAlgorithm())) {
-            return Optional.empty();
-        }
-
-        // Named and explicit parameters resolve to the same OID. The mapper supplies the name.
-        Optional<IAlgorithm> curve =
-                Optional.ofNullable(curveOid(id.getParameters()))
-                        .flatMap(oid -> CURVES.parse(oid.getId(), location));
-        return curve.or(() -> keyAlgorithm("EC", location));
     }
 
     @Nullable private static ASN1ObjectIdentifier curveOid(@Nullable ASN1Encodable parameters) {
@@ -143,13 +127,6 @@ public final class AlgorithmIdentifiers {
         }
 
         return null;
-    }
-
-    @Nonnull
-    public static Algorithm unknown(@Nonnull String name, @Nonnull DetectionLocation location) {
-        Algorithm algorithm = new Algorithm(name, Unknown.class, location);
-        algorithm.put(new Unknown(location));
-        return algorithm;
     }
 
     @Nonnull

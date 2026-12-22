@@ -23,14 +23,22 @@ import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
+import java.security.Provider;
 import java.util.ArrayList;
 import java.util.List;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
+import org.bouncycastle.cert.CertException;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.operator.OperatorCreationException;
+import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder;
 
 /** One certificate discovery and whether its keystore entry explicitly declares trust. */
 public record ObservedCertificate(
         @Nonnull Certificate node, @Nonnull X509CertificateHolder holder, boolean trustedEntry) {
+    // The JDK's EC provider accepts named curves but rejects explicit curve parameters.
+    @Nonnull private static final Provider BC = new BouncyCastleProvider();
+
     @Nonnull
     public static ObservedCertificate from(
             @Nonnull X509CertificateHolder holder,
@@ -84,11 +92,16 @@ public record ObservedCertificate(
     }
 
     public boolean verifiesWith(@Nonnull SubjectPublicKeyInfo issuerKey) {
-        return CertificateSignature.verifies(holder, issuerKey);
+        try {
+            var verifier = new JcaContentVerifierProviderBuilder().setProvider(BC);
+            return holder.isSignatureValid(verifier.build(issuerKey));
+        } catch (CertException | OperatorCreationException | RuntimeException unverifiable) {
+            return false;
+        }
     }
 
     public void useSigningKey(@Nonnull PublicKey key) {
         node.getSignatureAlgorithm()
-                .ifPresent(signature -> CertificateSignature.useSigningKey(signature, key));
+                .ifPresent(signature -> CertificateSignatureMapper.useSigningKey(signature, key));
     }
 }

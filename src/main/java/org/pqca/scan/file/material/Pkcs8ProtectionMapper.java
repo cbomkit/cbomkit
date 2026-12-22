@@ -145,7 +145,7 @@ final class Pkcs8ProtectionMapper {
 
     @Nonnull
     private static Algorithm unknownOid(@Nonnull String oid, @Nonnull DetectionLocation location) {
-        Algorithm algorithm = AlgorithmIdentifiers.unknown(oid, location);
+        Algorithm algorithm = KeyMapper.unmappedProtection(oid, location);
         algorithm.put(new Oid(oid, location));
         return algorithm;
     }

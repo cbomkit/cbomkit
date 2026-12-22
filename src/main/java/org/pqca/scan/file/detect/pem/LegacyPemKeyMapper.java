@@ -17,17 +17,20 @@
  */
 package org.pqca.scan.file.detect.pem;
 
+import com.ibm.mapper.mapper.jca.JcaAlgorithmMapper;
 import com.ibm.mapper.mapper.openssl.OpenSslCipherMapper;
 import com.ibm.mapper.model.Algorithm;
+import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-import org.pqca.scan.file.material.AlgorithmIdentifiers;
+import org.pqca.scan.file.material.KeyMapper;
 
 /** A legacy encrypted PEM names the key type in the label and the cipher in DEK-Info. */
 final class LegacyPemKeyMapper {
+    @Nonnull private static final JcaAlgorithmMapper ALGORITHMS = new JcaAlgorithmMapper();
     @Nonnull private static final OpenSslCipherMapper OPENSSL = new OpenSslCipherMapper();
 
     private LegacyPemKeyMapper() {}
@@ -37,23 +40,22 @@ final class LegacyPemKeyMapper {
             @Nonnull String label,
             @Nonnull String cipherName,
             @Nonnull DetectionLocation location) {
-        // The cipher and the key have independent algorithms.
+        // DEK-Info uses OpenSSL cipher names.
         String name = cipherName.strip();
         Algorithm cipher =
                 OPENSSL.parse(name, location)
                         .filter(Algorithm.class::isInstance)
                         .map(Algorithm.class::cast)
-                        .orElseGet(() -> AlgorithmIdentifiers.unknown(name, location));
+                        .orElseGet(() -> KeyMapper.unmappedProtection(name, location));
 
         // Unknown key types still retain their envelope protection.
-        String type = legacyKeyType(label);
-        return new PrivateKey(
-                location,
-                "PEM",
-                type == null
-                        ? null
-                        : AlgorithmIdentifiers.keyAlgorithm(type, location).orElse(null),
-                new SecuredBy(cipher));
+        @Nullable IAlgorithm keyAlgorithm =
+                ALGORITHMS
+                        .parse(legacyKeyType(label), location)
+                        .filter(IAlgorithm.class::isInstance)
+                        .map(IAlgorithm.class::cast)
+                        .orElse(null);
+        return new PrivateKey(location, "PEM", keyAlgorithm, new SecuredBy(cipher));
     }
 
     @Nullable private static String legacyKeyType(@Nonnull String label) {

@@ -29,30 +29,21 @@ import com.ibm.mapper.model.algorithms.RSAssaPSS;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-import java.security.Provider;
-import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
-import org.bouncycastle.cert.CertException;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
-import org.bouncycastle.operator.OperatorCreationException;
-import org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder;
 
-/** Decode the signature first, then supply signing-key parameters after verification. */
-final class CertificateSignature {
-    // The JDK's EC provider accepts named curves but rejects explicit curve parameters.
-    @Nonnull private static final Provider BC = new BouncyCastleProvider();
-
-    private CertificateSignature() {}
+/** Maps certificate signatures and adds parameters from the verified signing key. */
+final class CertificateSignatureMapper {
+    private CertificateSignatureMapper() {}
 
     @Nullable static Algorithm algorithm(
             @Nonnull X509CertificateHolder holder, @Nonnull DetectionLocation location) {
+        // The certificate identifies the signature scheme before its issuer is known.
         @Nullable Algorithm signature =
-                AlgorithmIdentifiers.signatureAlgorithm(holder.getSignatureAlgorithm(), location)
+                Asn1AlgorithmMapper.signatureAlgorithm(holder.getSignatureAlgorithm(), location)
                         .orElse(null);
 
+        // RFC 8017: the signature is the size of the issuer's modulus rounded up to whole octets.
         if (signature instanceof RSA || signature instanceof RSAssaPSS) {
-            // RFC 8017: a PKCS#1 v1.5 or PSS signature is the size of the issuer's modulus
-            // rounded up to a whole octet.
             int bytes = holder.getSignature().length;
             if (bytes > 0) {
                 signature.put(new KeyLength(bytes * Byte.SIZE, location));
@@ -71,16 +62,6 @@ final class CertificateSignature {
                 || signature instanceof RSAssaPSS
                 || signature instanceof DSA) {
             key.hasChildOfType(KeyLength.class).ifPresent(signature::put);
-        }
-    }
-
-    static boolean verifies(
-            @Nonnull X509CertificateHolder holder, @Nonnull SubjectPublicKeyInfo key) {
-        try {
-            var verifier = new JcaContentVerifierProviderBuilder().setProvider(BC);
-            return holder.isSignatureValid(verifier.build(key));
-        } catch (CertException | OperatorCreationException | RuntimeException unverifiable) {
-            return false;
         }
     }
 }

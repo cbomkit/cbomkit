@@ -25,7 +25,7 @@ import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import org.pqca.scan.file.detect.openssh.OpenSshParser.OpenSshCipher;
-import org.pqca.scan.file.material.AlgorithmIdentifiers;
+import org.pqca.scan.file.material.KeyMapper;
 
 /** Maps the cipher and optional bcrypt parameters from an OpenSSH private key. */
 final class OpenSshProtectionMapper {
@@ -41,7 +41,7 @@ final class OpenSshProtectionMapper {
         // Preserve the cipher even when the key uses an unfamiliar KDF.
         Algorithm cipher =
                 OPENSSH.parse(ssh.cipher(), location)
-                        .orElseGet(() -> AlgorithmIdentifiers.unknown(ssh.cipher(), location));
+                        .orElseGet(() -> KeyMapper.unmappedProtection(ssh.cipher(), location));
         if (!ssh.kdf().equals("bcrypt")) {
             return new SecuredBy(cipher);
         }

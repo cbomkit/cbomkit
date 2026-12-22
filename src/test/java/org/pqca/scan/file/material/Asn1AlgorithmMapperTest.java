@@ -39,7 +39,7 @@ import org.bouncycastle.asn1.x9.X9ECPoint;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.junit.jupiter.api.Test;
 
-class AlgorithmIdentifiersTest {
+class Asn1AlgorithmMapperTest {
     private static final DetectionLocation LOCATION = new DetectionLocation("etc/cert.pem", 1);
 
     @Test
@@ -55,19 +55,19 @@ class AlgorithmIdentifiersTest {
 
         // Check both lookups against the same encoded identifier.
         names.forEach((oid, name) -> {
-            IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
+            IAlgorithm key = Asn1AlgorithmMapper.keyAlgorithm(id(oid), LOCATION).orElseThrow();
             assertEquals(name, key.asString(), oid);
             assertEquals(oid, oid(key));
-            assertTrue(AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).isEmpty());
+            assertTrue(Asn1AlgorithmMapper.signatureAlgorithm(id(oid), LOCATION).isEmpty());
         });
     }
 
     @Test
     void rsaPssKeysAndIssuerSignaturesUseTheSameAlgorithm() {
         String oid = "1.2.840.113549.1.1.10";
-        IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
+        IAlgorithm key = Asn1AlgorithmMapper.keyAlgorithm(id(oid), LOCATION).orElseThrow();
         Algorithm signature =
-                AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
+                Asn1AlgorithmMapper.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
 
         assertEquals("RSA-PSS", key.asString());
         assertTrue(key.is(ProbabilisticSignatureScheme.class));
@@ -88,7 +88,7 @@ class AlgorithmIdentifiersTest {
 
         // Resolve the parameters after an ASN.1 round trip.
         AlgorithmIdentifier decoded = AlgorithmIdentifier.getInstance(id.getEncoded());
-        IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(decoded, LOCATION).orElseThrow();
+        IAlgorithm key = Asn1AlgorithmMapper.keyAlgorithm(decoded, LOCATION).orElseThrow();
         assertEquals("EC-secp384r1", key.asString());
         assertEquals("secp384r1", key.hasChildOfType(EllipticCurve.class).orElseThrow().asString());
     }
@@ -108,7 +108,7 @@ class AlgorithmIdentifiersTest {
         for (var parameters : List.of(otherGenerator, otherOrder, new DERSequence())) {
             AlgorithmIdentifier id =
                     new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, parameters);
-            IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id, LOCATION).orElseThrow();
+            IAlgorithm key = Asn1AlgorithmMapper.keyAlgorithm(id, LOCATION).orElseThrow();
             assertEquals("EC", key.asString());
             assertTrue(key.hasChildOfType(EllipticCurve.class).isEmpty());
         }
@@ -117,12 +117,12 @@ class AlgorithmIdentifiersTest {
     @Test
     void slhDsaKeysAndSignaturesKeepTheirParameterSetAndOid() {
         String oid = "2.16.840.1.101.3.4.3.20";
-        IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
+        IAlgorithm key = Asn1AlgorithmMapper.keyAlgorithm(id(oid), LOCATION).orElseThrow();
         assertEquals("SLH-DSA-SHA2-128s", key.asString());
         assertEquals(oid, oid(key));
 
         Algorithm signature =
-                AlgorithmIdentifiers.signatureAlgorithm(id("2.16.840.1.101.3.4.3.31"), LOCATION)
+                Asn1AlgorithmMapper.signatureAlgorithm(id("2.16.840.1.101.3.4.3.31"), LOCATION)
                         .orElseThrow();
         assertEquals("SLH-DSA-SHAKE-256f", signature.asString());
         assertTrue(signature.is(Signature.class));
@@ -131,13 +131,13 @@ class AlgorithmIdentifiersTest {
     @Test
     void preHashSignaturesNameTheirDigest() {
         Algorithm slhDsa =
-                AlgorithmIdentifiers.signatureAlgorithm(id("2.16.840.1.101.3.4.3.35"), LOCATION)
+                Asn1AlgorithmMapper.signatureAlgorithm(id("2.16.840.1.101.3.4.3.35"), LOCATION)
                         .orElseThrow();
         assertEquals("HashSLH-DSA-SHA2-128s-SHA-256", slhDsa.asString());
         assertEquals("2.16.840.1.101.3.4.3.35", oid(slhDsa));
 
         Algorithm mlDsa =
-                AlgorithmIdentifiers.signatureAlgorithm(id("2.16.840.1.101.3.4.3.32"), LOCATION)
+                Asn1AlgorithmMapper.signatureAlgorithm(id("2.16.840.1.101.3.4.3.32"), LOCATION)
                         .orElseThrow();
         assertEquals("HashML-DSA-44-SHA-512", mlDsa.asString());
     }
@@ -146,17 +146,17 @@ class AlgorithmIdentifiersTest {
     void anUnassignedIdentifierIsNotGuessed() {
         // The generic mapper keeps an unknown name as is, and no signature is invented for it.
         String oid = "2.16.840.1.101.3.4.3.47";
-        IAlgorithm key = AlgorithmIdentifiers.keyAlgorithm(id(oid), LOCATION).orElseThrow();
+        IAlgorithm key = Asn1AlgorithmMapper.keyAlgorithm(id(oid), LOCATION).orElseThrow();
         assertEquals(oid, key.asString());
         assertEquals(oid, oid(key));
-        assertTrue(AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).isEmpty());
+        assertTrue(Asn1AlgorithmMapper.signatureAlgorithm(id(oid), LOCATION).isEmpty());
     }
 
     @Test
     void anUnmodeledSignatureKeepsItsRegisteredNameAndOid() {
         String oid = "1.2.156.10197.1.501";
         Algorithm signature =
-                AlgorithmIdentifiers.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
+                Asn1AlgorithmMapper.signatureAlgorithm(id(oid), LOCATION).orElseThrow();
         assertEquals("SM3WITHSM2", signature.asString());
         assertTrue(signature.is(Signature.class));
         assertEquals(oid, oid(signature));
@@ -165,13 +165,13 @@ class AlgorithmIdentifiersTest {
     @Test
     void classicalSignaturesAreNamedThroughBouncyCastle() {
         Algorithm rsa =
-                AlgorithmIdentifiers.signatureAlgorithm(id("1.2.840.113549.1.1.11"), LOCATION)
+                Asn1AlgorithmMapper.signatureAlgorithm(id("1.2.840.113549.1.1.11"), LOCATION)
                         .orElseThrow();
         assertEquals("RSA-PKCS1-1.5-SHA-256", rsa.asString());
         assertEquals("1.2.840.113549.1.1.11", oid(rsa));
 
         Algorithm dsa =
-                AlgorithmIdentifiers.signatureAlgorithm(id("2.16.840.1.101.3.4.3.2"), LOCATION)
+                Asn1AlgorithmMapper.signatureAlgorithm(id("2.16.840.1.101.3.4.3.2"), LOCATION)
                         .orElseThrow();
         assertEquals("DSA-SHA-256", dsa.asString());
     }

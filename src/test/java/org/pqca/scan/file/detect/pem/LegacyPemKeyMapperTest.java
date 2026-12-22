@@ -36,6 +36,13 @@ class LegacyPemKeyMapperTest {
         assertTrue(pem.is(Unknown.class));
     }
 
+    @Test
+    void aKnownDigestInDekInfoRemainsAnUnknownCipher() {
+        Algorithm cipher = algorithm("SHA-256");
+        assertEquals("SHA-256", cipher.asString());
+        assertTrue(cipher.is(Unknown.class));
+    }
+
     private static Algorithm algorithm(String name) {
         var key =
                 LegacyPemKeyMapper.privateKey(
