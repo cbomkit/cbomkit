@@ -30,16 +30,16 @@ import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
-import org.pqca.scan.file.detect.material.CcadbResolver;
-import org.pqca.scan.file.detect.material.CertificateIssuerResolver;
-import org.pqca.scan.file.detect.material.DebianTrustConfigDetector;
-import org.pqca.scan.file.detect.material.DerDetector;
-import org.pqca.scan.file.detect.material.KeyStoreDetector;
-import org.pqca.scan.file.detect.material.KubernetesDetector;
-import org.pqca.scan.file.detect.material.OpenPgpDetector;
-import org.pqca.scan.file.detect.material.OpenSshDetector;
-import org.pqca.scan.file.detect.material.PemDetector;
-import org.pqca.scan.file.detect.material.TrustAnchorResolver;
+import org.pqca.scan.file.detect.debian.DebianTrustConfigDetector;
+import org.pqca.scan.file.detect.der.DerDetector;
+import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
+import org.pqca.scan.file.detect.kubernetes.KubernetesDetector;
+import org.pqca.scan.file.detect.openpgp.OpenPgpDetector;
+import org.pqca.scan.file.detect.openssh.OpenSshDetector;
+import org.pqca.scan.file.detect.pem.PemDetector;
+import org.pqca.scan.file.detect.postprocess.CcadbResolver;
+import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
+import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 
 /** Configures the detectors and post-processors for one directory or image scan. */
 public final class FileDetectors {

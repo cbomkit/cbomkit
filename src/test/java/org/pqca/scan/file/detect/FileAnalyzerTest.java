@@ -48,10 +48,10 @@ import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
-import org.pqca.scan.file.detect.material.CertificateIssuerResolver;
-import org.pqca.scan.file.detect.material.DerDetector;
-import org.pqca.scan.file.detect.material.KeyStoreDetector;
-import org.pqca.scan.file.detect.material.TrustAnchorResolver;
+import org.pqca.scan.file.detect.der.DerDetector;
+import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
+import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
+import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 
 class FileAnalyzerTest {
     private static FileAnalyzer newAnalyzer(Path root, Consumer<List<INode>> findings) {

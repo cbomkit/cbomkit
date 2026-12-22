@@ -24,6 +24,7 @@ import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.Signature;
+import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -142,6 +143,13 @@ public final class AlgorithmIdentifiers {
         }
 
         return null;
+    }
+
+    @Nonnull
+    public static Algorithm unknown(@Nonnull String name, @Nonnull DetectionLocation location) {
+        Algorithm algorithm = new Algorithm(name, Unknown.class, location);
+        algorithm.put(new Unknown(location));
+        return algorithm;
     }
 
     @Nonnull

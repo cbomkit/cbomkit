@@ -147,6 +147,8 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 [`FileAnalyzer`](src/main/java/org/pqca/scan/file/detect/FileAnalyzer.java) creates a [`FileContext`](src/main/java/org/pqca/scan/file/detect/FileContext.java) for each input. Each [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) checks `supports(file)` and reports findings through `detect(file, context)`. Choose the narrowest reporting interface for `C`: for example, OpenSSH uses `KeyContext`, while PEM uses `MaterialContext` for both keys and certificates.
 
+Give each detector its own package and keep its parsers and format-specific helpers package-private. Register it in `FileDetectors.create`. Detector packages must stay independent of each other. For example, PEM, OpenPGP and OpenSSH read the same [cached armored blocks](src/main/java/org/pqca/scan/file/detect/parsing/ArmoredBlocks.java). Each detector selects its own labels. OpenSSH handles `OPENSSH PRIVATE KEY` alongside its public key formats.
+
 Every file reporting interface takes a [`FindingLocation`](src/main/java/org/pqca/scan/file/detect/FindingLocation.java). Use `wholeFile()`, `line(5)`, `lines(5, 12)` or `ranges(LineRange.of(10, 10), LineRange.of(13, 13))`. Lines are one-based and inclusive. The first range gives the reported position, even if a supporting part occurs earlier. Use `atColumn()` for a zero-based column and [`FileContent.location(location)`](src/main/java/org/pqca/scan/file/detect/FileContent.java) to build mapper evidence.
 
 `FileContext` decides how each location affects other detectors. A whole-file key, certificate or store stops detection on that input. Credentials hide all their matched lines from configuration output and leave gaps between ranges available. Trust declarations retain their location without reserving any lines.
@@ -170,10 +172,19 @@ After a successful walk, `FileAnalyzer.finish()` calls `process(context)` on eac
 | `scan.file.directory` | Directory scanner |
 | `scan.file.image` | Image references, manifest selection, layer application, and the final filesystem |
 | `scan.file.detect` | File analysis, text or binary classification, detectors, post-processors, and file and scan contexts |
-| `scan.file.detect.material` | Key and certificate decoding, key stores, issuer relationships, and trust settings |
+| `scan.file.detect.pem` | PEM keys, certificates, requests, bundles, and OpenSSL trust trailers |
+| `scan.file.detect.der` | Binary keys, certificates, requests, and DER/BER bundles |
+| `scan.file.detect.openssh` | OpenSSH private keys, authorized keys, SSH certificates, and RFC 4716 public keys |
+| `scan.file.detect.openpgp` | Binary and armored OpenPGP key rings |
+| `scan.file.detect.keystore` | JKS, JCEKS, and PKCS#12 stores |
+| `scan.file.detect.kubernetes` | Embedded values in Kubernetes manifests and kubeconfigs |
+| `scan.file.detect.debian` | Trust declarations in Debian's CA configuration |
 | `scan.file.detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
 | `scan.file.detect.config` | OpenSSL configuration parsing and TLS setting resolution |
-| `scan.file.detect.mapping` | Shared algorithm identifier mapping |
+| `scan.file.detect.parsing` | Shared ASCII armor and PKCS#7 certificate parsing |
+| `scan.file.detect.mapping` | Shared algorithm, key, and PKCS#8 protection mapping |
+| `scan.file.detect.certificate` | X.509 mapping, identity, signatures, trust settings, and certificate occurrences |
+| `scan.file.detect.postprocess` | Scan-wide issuer verification, trust anchors, and CCADB lookups |
 | `output` | CBOM generation and JSON publication in the selected CycloneDX version |
 
 ### Scan messages

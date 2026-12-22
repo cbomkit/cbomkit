@@ -35,9 +35,9 @@ import org.pqca.fixture.OpenSshKeys;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.Confidence;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
-import org.pqca.scan.file.detect.material.DebianTrustConfigDetector;
-import org.pqca.scan.file.detect.material.KeyStoreDetector;
-import org.pqca.scan.file.detect.material.PemDetector;
+import org.pqca.scan.file.detect.debian.DebianTrustConfigDetector;
+import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
+import org.pqca.scan.file.detect.openssh.OpenSshDetector;
 
 class DetectorChainTest {
     @Test
@@ -293,7 +293,7 @@ class DetectorChainTest {
         String config = "CipherString = DEFAULT:\\\n" + token + "\nMinProtocol = TLSv1.2\n" + key;
         List<Detector<? super Detector.Findings>> detectors =
                 List.of(
-                        new PemDetector(),
+                        new OpenSshDetector(),
                         new CredentialDetector(Confidence.DEFAULT),
                         new OpenSslConfigDetector());
 

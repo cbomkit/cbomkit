@@ -31,8 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.config.ConfigurationMapper;
-import org.pqca.scan.file.detect.material.ObservedCertificate;
 
 /**
  * Collects detector findings for one file or decoded value. After detection, {@link #evaluate()}
