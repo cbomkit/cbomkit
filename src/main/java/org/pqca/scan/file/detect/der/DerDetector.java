@@ -22,13 +22,12 @@ import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.MaterialContext;
 
-/** A DER key, certificate or request, or a DER/BER bundle spanning the whole input. */
+/** Checks whether a single DER or BER sequence spans the whole input. */
 public final class DerDetector implements Detector<MaterialContext> {
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull MaterialContext context) {
-        byte[] bytes = file.bytes();
-        if (looksLikeSequence(bytes)) {
-            DerParser.parse(bytes, file.location(), context);
+        if (looksLikeSequence(file.bytes())) {
+            DerParser.parse(file, context);
         }
     }
 

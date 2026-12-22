@@ -40,6 +40,7 @@ import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.crypto.agreement.DHStandardGroups;
 import org.junit.jupiter.api.Test;
 import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.FindingLocation;
 
 class DerDetectorTest {
     @Test
@@ -49,6 +50,27 @@ class DerDetectorTest {
         assertNull(key.getDetectionContext().lineNumber());
         assertArrayEquals(EC_PUBLIC_KEY, key.getPublicKeyContent().orElseThrow());
         assertTrue(der.claimed(1));
+    }
+
+    @Test
+    void embeddedPkcs1PublicKeyKeepsTheFieldLocationWhenWrappedAsSpki() throws Exception {
+        // Supply the bare RSA key as a decoded field.
+        byte[] spki =
+                KeyPairGenerator.getInstance("RSA").generateKeyPair().getPublic().getEncoded();
+        byte[] pkcs1 = SubjectPublicKeyInfo.getInstance(spki).getPublicKeyData().getOctets();
+        var file =
+                FileContent.ofText(
+                        "keys.yaml", "data:\n  key: " + Base64.getEncoder().encodeToString(pkcs1));
+        var embedded = file.embedded(pkcs1, FindingLocation.line(2).atColumn(7));
+
+        // The key value is normalized, while evidence still points to the enclosing field.
+        var findings = detect(new DerDetector(), embedded);
+        var key = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        assertArrayEquals(spki, key.getPublicKeyContent().orElseThrow());
+        assertEquals("keys.yaml", key.getDetectionContext().filePath());
+        assertEquals(2, key.getDetectionContext().lineNumber());
+        assertEquals(7, key.getDetectionContext().offSet());
+        assertTrue(findings.claimed(1));
     }
 
     @Test
