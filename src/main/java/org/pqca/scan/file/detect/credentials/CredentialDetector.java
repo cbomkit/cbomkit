@@ -18,7 +18,6 @@
 package org.pqca.scan.file.detect.credentials;
 
 import jakarta.annotation.Nonnull;
-import java.util.List;
 import org.pqca.scan.file.detect.CredentialContext;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
@@ -30,8 +29,6 @@ import org.pqca.scan.file.detect.credentials.Betterleaks.Finding;
  * bundled rules. The secret and surrounding text stay in the detector.
  */
 public final class CredentialDetector implements Detector<CredentialContext> {
-    @Nonnull private static final String PRIVATE_KEY = "private-key";
-
     @Nonnull private final Confidence minimum;
 
     /** Reports the findings Betterleaks rates at least {@code minimum}. */
@@ -47,23 +44,10 @@ public final class CredentialDetector implements Detector<CredentialContext> {
             return;
         }
 
-        // Scan the full text so matches retain their original line numbers.
-        List<Finding> matches = Betterleaks.defaultRules().scan(file.path(), text.get(), minimum);
-
-        // Vendor patterns can also match inside the base64 body of a private key.
-        List<Finding> privateKeys =
-                matches.stream().filter(m -> m.ruleId().equals(PRIVATE_KEY)).toList();
-
-        // Preserve the locations of optional parts for redaction without retaining secret values.
-        for (Finding match : matches) {
-            if (!match.ruleId().equals(PRIVATE_KEY) && within(match, privateKeys)) {
-                continue;
-            }
-            context.addCredential(match.ruleId(), match.location());
+        // Keep the captured value's byte offsets and all matched lines, including optional parts.
+        for (Finding match : Betterleaks.defaultRules().scan(file.path(), text.get(), minimum)) {
+            var location = match.location().withPrimaryBytes(match.start(), match.end());
+            context.addCredential(match.ruleId(), location);
         }
-    }
-
-    private static boolean within(@Nonnull Finding match, @Nonnull List<Finding> keys) {
-        return keys.stream().anyMatch(k -> k.start() <= match.start() && match.end() <= k.end());
     }
 }

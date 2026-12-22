@@ -18,6 +18,7 @@
 package org.pqca.scan.file.detect;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.util.BitSet;
 import java.util.List;
 
@@ -67,8 +68,29 @@ public sealed interface FindingLocation {
         }
     }
 
-    /** Supporting ranges may precede the primary one in the file. The column is zero-based. */
-    record LineRanges(@Nonnull List<LineRange> ranges, int column) implements FindingLocation {
+    /** Zero-based byte offsets in the original input, with an exclusive end. */
+    record ByteRange(int start, int end) {
+        public ByteRange {
+            if (start < 0 || end < start) {
+                throw new IllegalArgumentException("Invalid byte range: " + start + ".." + end);
+            }
+        }
+
+        boolean contains(@Nonnull ByteRange other) {
+            return start <= other.start && other.end <= end;
+        }
+    }
+
+    /**
+     * Supporting ranges may precede the primary one in the file. The column is zero-based. When
+     * known, primaryBytes locates the captured value within the full match.
+     */
+    record LineRanges(@Nonnull List<LineRange> ranges, int column, @Nullable ByteRange primaryBytes)
+            implements FindingLocation {
+        public LineRanges(@Nonnull List<LineRange> ranges, int column) {
+            this(ranges, column, null);
+        }
+
         public LineRanges {
             ranges = List.copyOf(ranges);
             if (ranges.isEmpty() || column < 0) {
@@ -84,7 +106,19 @@ public sealed interface FindingLocation {
 
         @Nonnull
         public LineRanges atColumn(int column) {
-            return new LineRanges(ranges, column);
+            return new LineRanges(ranges, column, primaryBytes);
+        }
+
+        @Nonnull
+        public LineRanges withPrimaryBytes(int start, int end) {
+            return new LineRanges(ranges, column, new ByteRange(start, end));
+        }
+
+        /** Sharing a line alone cannot establish that one value contains another. */
+        boolean containsPrimaryBytes(@Nonnull LineRanges other) {
+            return primaryBytes != null
+                    && other.primaryBytes != null
+                    && primaryBytes.contains(other.primaryBytes);
         }
 
         @Override

@@ -153,6 +153,18 @@ class DetectorChainTest {
     }
 
     @Test
+    void primaryByteOffsetsAreIndependentOfTheEvidenceColumn() {
+        var line = FindingLocation.line(2);
+        assertThrows(IllegalArgumentException.class, () -> line.withPrimaryBytes(-1, 2));
+        assertThrows(IllegalArgumentException.class, () -> line.withPrimaryBytes(3, 2));
+
+        // Setting either coordinate must preserve the other.
+        var location = line.withPrimaryBytes(8, 15).atColumn(3);
+        assertEquals(new FindingLocation.ByteRange(8, 15), location.primaryBytes());
+        assertEquals(line.atColumn(3).withPrimaryBytes(8, 15), location);
+    }
+
+    @Test
     void aLocationKeepsItsPrimaryRangeAndGapsWhenTheInputListChanges() {
         // The primary range comes first even if a related part precedes it in the file.
         var ranges = new ArrayList<>(List.of(LineRange.of(10, 12), LineRange.of(3, 4)));
@@ -187,6 +199,62 @@ class DetectorChainTest {
         assertEquals("independent", credential.asString());
         assertEquals(4, credential.getDetectionContext().lineNumber());
         assertFalse(context.covered(3));
+    }
+
+    @Test
+    void privateKeySuppressesOnlyContainedValuesOnTheSameLine() {
+        // Nested values can arrive on either side of the private-key finding.
+        var context = new FileContext(FileContent.ofText("input", "0123456789"));
+        var line = FindingLocation.line(1);
+        context.addCredential("first", line.withPrimaryBytes(2, 4));
+        context.addCredential("private-key", line.withPrimaryBytes(2, 8));
+        context.addCredential("second", line.withPrimaryBytes(6, 8));
+
+        // Partial overlap, adjacency and a shared line alone leave separate credentials visible.
+        context.addCredential("partial", line.withPrimaryBytes(1, 3));
+        context.addCredential("adjacent", line.withPrimaryBytes(8, 10));
+        context.addCredential("line-only", line);
+        assertEquals(
+                List.of("private-key", "partial", "adjacent", "line-only"),
+                context.evaluate().stream().map(INode::asString).toList());
+    }
+
+    @Test
+    void nestedCredentialStillHidesItsSupportingSetting() throws Exception {
+        // The token is inside the key, but its supporting secret is in a separate directive.
+        String token = "AK" + "IA" + "BCDEFGHIJK7253QZ";
+        String value = "q7Xk2Lm9Rt4Vb8Nz3Wc6";
+        String text =
+                """
+                -----BEGIN PRIVATE KEY-----
+                %s
+                %s
+                -----END PRIVATE KEY-----
+                CipherString = aws_secret_access_key = %s
+                MinProtocol = TLSv1.3
+                """
+                        .formatted(
+                                "QkFz".repeat(16),
+                                token,
+                                value + new StringBuilder(value).reverse());
+        var file = FileContent.ofText("openssl.cnf", text);
+        List<Detector<? super Detector.Findings>> detectors =
+                List.of(new CredentialDetector(Confidence.DEFAULT), new OpenSslConfigDetector());
+
+        // Both detector orders must hide the secret while retaining the safe directive.
+        for (var order : List.of(detectors, detectors.reversed())) {
+            var context = new FileContext(file);
+            new DetectorChain(order).detect(context);
+            var nodes = context.evaluate();
+            assertTrue(context.covered(5));
+            assertEquals(2, nodes.size());
+            assertEquals(
+                    "private-key", assertInstanceOf(Credential.class, nodes.getFirst()).asString());
+            var config = assertInstanceOf(Configuration.class, nodes.getLast());
+            assertEquals(
+                    List.of(new Setting(List.of(), "MinProtocol", "TLSv1.3", 6)),
+                    config.getSettings());
+        }
     }
 
     @Test

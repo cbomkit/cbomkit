@@ -27,8 +27,9 @@ public interface CredentialContext {
      *
      * @param ruleId the matching rule's identifier, used as the credential name (e.g. {@code jwt})
      * @param location the whole file or the matched line ranges. The primary range comes first and
-     *     supplies the reported start line. Supporting ranges follow, even if they occur earlier in
-     *     the file. A whole-file match starts on line 1.
+     *     supplies the reported start line. Include the captured value's byte range when known so
+     *     separate credentials on the same line can be distinguished. Supporting ranges follow,
+     *     even if they occur earlier in the file. A whole-file match starts on line 1.
      */
     void addCredential(@Nonnull String ruleId, @Nonnull FindingLocation location);
 }

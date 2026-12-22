@@ -46,6 +46,13 @@ public final class FileContext implements Detector.Findings {
 
     record TrustAnchor(@Nonnull String path, @Nonnull FindingLocation location) {}
 
+    private record PendingCredential(
+            @Nonnull String ruleId, @Nonnull FindingLocation.LineRanges location) {
+        boolean isPrivateKey() {
+            return ruleId.equals("private-key");
+        }
+    }
+
     private record PendingSetting(
             @Nonnull String format, @Nonnull Setting setting, @Nonnull FindingLocation location) {}
 
@@ -55,8 +62,8 @@ public final class FileContext implements Detector.Findings {
     @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
     @Nonnull private final List<TrustAnchor> trustAnchors = new ArrayList<>();
 
-    // Settings can arrive before the credentials or keys that make them sensitive.
-    @Nonnull private final List<Credential> credentials = new ArrayList<>();
+    // A later finding can suppress an earlier credential or setting.
+    @Nonnull private final List<PendingCredential> pendingCredentials = new ArrayList<>();
     @Nonnull private final List<PendingSetting> pendingSettings = new ArrayList<>();
 
     // Material suppresses credentials starting on its lines. Both mark lines as sensitive.
@@ -132,8 +139,8 @@ public final class FileContext implements Detector.Findings {
                     case FindingLocation.LineRanges ranges -> ranges;
                 };
 
-        // Only the primary match creates evidence. Every part is sensitive, including earlier ones.
-        credentials.add(new Credential(ruleId, file.path(), lines.primary().first()));
+        // Even a suppressed credential can have a sensitive supporting part outside the key.
+        pendingCredentials.add(new PendingCredential(ruleId, lines));
         lines.markLines(credentialLines);
     }
 
@@ -198,19 +205,38 @@ public final class FileContext implements Detector.Findings {
 
         // A whole-file match leaves no text for credentials or configuration.
         if (!wholeFileCovered) {
-            appendCredentialsOutsideMaterial(nodes);
+            appendCredentials(nodes);
             appendSafeConfigurations(nodes);
         }
         return List.copyOf(nodes);
     }
 
-    private void appendCredentialsOutsideMaterial(@Nonnull List<INode> nodes) {
+    private void appendCredentials(@Nonnull List<INode> nodes) {
+        if (pendingCredentials.isEmpty()) {
+            return;
+        }
+
+        // Vendor patterns can match inside a private key even when the key failed to decode.
+        var privateKeys =
+                pendingCredentials.stream()
+                        .filter(PendingCredential::isPrivateKey)
+                        .map(PendingCredential::location)
+                        .toList();
+
         // A match starting in a broken block can extend into a later, valid key.
-        for (Credential credential : credentials) {
-            int line = credential.getDetectionContext().lineNumber();
-            if (!materialLines.get(line)) {
-                nodes.add(credential);
+        for (var pending : pendingCredentials) {
+            var location = pending.location();
+            int line = location.primary().first();
+            if (materialLines.get(line)) {
+                continue;
             }
+
+            // Only the captured value must fit inside the key. Supporting parts can be elsewhere.
+            if (!pending.isPrivateKey()
+                    && privateKeys.stream().anyMatch(key -> key.containsPrimaryBytes(location))) {
+                continue;
+            }
+            nodes.add(new Credential(pending.ruleId(), file.path(), line));
         }
     }
 
