@@ -44,10 +44,7 @@ public record Finding(
     public Finding {
         // Enforce the same invariants for every caller of the public constructor.
         requireText("rule", rule);
-        if (severity == null || !SEVERITIES.contains(severity)) {
-            throw new IllegalArgumentException(
-                    rule + ".severity must be violation, warning or info");
-        }
+        requireSeverity(rule, severity);
         if (result != null) {
             requireText("result", result);
         }
@@ -67,6 +64,13 @@ public record Finding(
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(
                     "Expected a non-empty string for finding field '" + key + "'");
+        }
+    }
+
+    private static void requireSeverity(@Nonnull String rule, @Nullable String severity) {
+        if (severity == null || !SEVERITIES.contains(severity)) {
+            throw new IllegalArgumentException(
+                    rule + ".severity must be violation, warning or info");
         }
     }
 

@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -164,7 +165,11 @@ class QuantumSafePolicyTest {
 
     private Map<String, String> results(EvaluationResult evaluation) {
         return evaluation.findings().stream()
-                .collect(Collectors.toMap(Finding::ref, Finding::result));
+                .collect(
+                        Collectors.toMap(
+                                Finding::ref,
+                                finding ->
+                                        Objects.requireNonNull(finding.result(), finding.ref())));
     }
 
     private Path report(String json) throws IOException {

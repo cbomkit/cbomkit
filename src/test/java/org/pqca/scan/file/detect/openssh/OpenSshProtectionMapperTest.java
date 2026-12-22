@@ -46,15 +46,11 @@ class OpenSshProtectionMapperTest {
     @Test
     void onlyBcryptReportsAKdfEvenWhenItsRoundsAreUnknown() {
         // Missing rounds should leave the bcrypt dependency intact.
-        SecuredBy bcrypt =
-                OpenSshProtectionMapper.securedBy(
-                        new OpenSshCipher("aes256-ctr", "bcrypt", null), LOCATION);
+        SecuredBy bcrypt = protection(new OpenSshCipher("aes256-ctr", "bcrypt", null));
         assertEquals("bcrypt_pbkdf", bcrypt.getKdf().orElseThrow().asString());
 
         // An unfamiliar KDF must not acquire a bcrypt dependency.
-        SecuredBy other =
-                OpenSshProtectionMapper.securedBy(
-                        new OpenSshCipher("aes256-ctr", "other", null), LOCATION);
+        SecuredBy other = protection(new OpenSshCipher("aes256-ctr", "other", null));
         assertEquals("AES-256-CTR", other.getAlgorithm().orElseThrow().asString());
         assertTrue(other.getKdf().isEmpty());
     }
@@ -67,6 +63,12 @@ class OpenSshProtectionMapperTest {
     }
 
     private static Algorithm algorithm(OpenSshCipher cipher) {
-        return OpenSshProtectionMapper.securedBy(cipher, LOCATION).getAlgorithm().orElseThrow();
+        return protection(cipher).getAlgorithm().orElseThrow();
+    }
+
+    private static SecuredBy protection(OpenSshCipher cipher) {
+        var protection = OpenSshProtectionMapper.securedBy(cipher, LOCATION);
+        assertNotNull(protection);
+        return protection;
     }
 }

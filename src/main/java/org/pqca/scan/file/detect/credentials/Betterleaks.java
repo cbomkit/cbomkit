@@ -78,6 +78,7 @@ final class Betterleaks {
         }
 
         @Override
+        @Nonnull
         public String toString() {
             return "Finding[ruleId=%s, confidence=%s, line=%d]"
                     .formatted(ruleId, confidence, line());
@@ -138,7 +139,7 @@ final class Betterleaks {
             return new Part(
                     rule,
                     Integer.parseInt(window.group(1)),
-                    window.group(2) == null ? 0 : Integer.parseInt(window.group(2)));
+                    window.start(2) < 0 ? 0 : Integer.parseInt(window.group(2)));
         }
 
         void attach(@Nonnull List<Accepted> matches, @Nonnull List<Accepted> candidates) {
@@ -533,6 +534,7 @@ final class Betterleaks {
         }
 
         @Override
+        @Nonnull
         public String toString() {
             return "Accepted[ruleId=%s, line=%d]".formatted(rule.id, startLine());
         }

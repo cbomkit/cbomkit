@@ -31,7 +31,7 @@ class ExpressionTest {
     }
 
     private static boolean test(String source) {
-        return test(source, Map.of());
+        return Expression.parse(source).test(Map.of(), Map.of());
     }
 
     @Test

@@ -68,6 +68,7 @@ class OpenSslTrustSettingsTest {
     private static final String BUNDLE = "etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt";
     private static final String TLS_BUNDLE = "etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem";
     private static final String ANCHOR = "etc/pki/ca-trust/source/anchors/rejected.pem";
+    private static final String ISSUER = "Example extended";
 
     @Nonnull @TempDir Path temp;
 
@@ -163,8 +164,8 @@ class OpenSslTrustSettingsTest {
         var generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair caKey = generator.generateKeyPair();
-        var extended = issue("Example extended", caKey, "Example extended", caKey);
-        var leaf = issue("leaf.example", generator.generateKeyPair(), "Example extended", caKey);
+        var extended = issue(ISSUER, caKey, caKey);
+        var leaf = issue("leaf.example", generator.generateKeyPair(), caKey);
         var neutral = Pkcs7Bundles.certificate("Example neutral");
         var anchor = Pkcs7Bundles.certificate("Example anchor");
         var blocked = Pkcs7Bundles.certificate("Example blocked");
@@ -176,10 +177,7 @@ class OpenSslTrustSettingsTest {
                         "\n",
                         "# Example extended",
                         TrustedCertificates.pem(
-                                extended,
-                                List.of(SERVER_AUTH, "1.2.3.4"),
-                                List.of(EMAIL),
-                                "Example extended"),
+                                extended, List.of(SERVER_AUTH, "1.2.3.4"), List.of(EMAIL), ISSUER),
                         "# Example neutral",
                         TrustedCertificates.pem(neutral, List.of(), null, "Example neutral"),
                         "# Example anchor",
@@ -312,10 +310,10 @@ class OpenSslTrustSettingsTest {
                         issuers(report, byLocation.get("CN=leaf.example @ opt/service/leaf.pem"))));
     }
 
-    private static X509CertificateHolder issue(
-            String subject, KeyPair key, String issuer, KeyPair signer) throws Exception {
+    private static X509CertificateHolder issue(String subject, KeyPair key, KeyPair signer)
+            throws Exception {
         return new JcaX509v3CertificateBuilder(
-                        new X500Name("CN=" + issuer),
+                        new X500Name("CN=" + ISSUER),
                         BigInteger.ONE,
                         new Date(0),
                         new Date(86_400_000L),

@@ -191,7 +191,7 @@ public final class CertificateMapper {
                     Extension.authorityKeyIdentifier,
                     value -> {
                         var identifier = AuthorityKeyIdentifier.getInstance(value);
-                        fields.authorityKeyIdentifier(hex(identifier.getKeyIdentifier()));
+                        fields.authorityKeyIdentifier(hex(identifier.getKeyIdentifierOctets()));
                     });
 
             return fields.build();

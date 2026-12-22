@@ -25,6 +25,15 @@ import org.junit.jupiter.api.Test;
 
 class FileContentTest {
     @Test
+    void scannableSizesRangeFromOneByteThroughFourMiB() {
+        long limit = 4L * 1024 * 1024;
+        assertFalse(FileContent.isScannableSize(0));
+        assertTrue(FileContent.isScannableSize(1));
+        assertTrue(FileContent.isScannableSize(limit));
+        assertFalse(FileContent.isScannableSize(limit + 1));
+    }
+
+    @Test
     void textLocationsCarryALineAndBinaryLocationsOnlyAPath() {
         FileContent text = FileContent.ofText("etc/a.pem", "x\n");
         assertEquals(3, text.location(3).lineNumber());

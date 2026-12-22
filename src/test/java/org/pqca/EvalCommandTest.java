@@ -37,7 +37,7 @@ class EvalCommandTest {
     @Test
     void md5FailsAndSha256PassesWithTheSamePolicy() throws Exception {
         // The example contains one MD5 violation with source evidence.
-        var result = evaluate(EXAMPLE, MD5, 3);
+        var result = evaluateNoMd5(EXAMPLE, 3);
         assertFalse(result.required("passed").asBoolean());
         assertEquals("no-md5", result.required("policy").asText());
         assertEquals("1", result.required("version").asText());
@@ -63,7 +63,7 @@ class EvalCommandTest {
                         ]}
                         """);
 
-        var pass = evaluate(sha, MD5, 0);
+        var pass = evaluateNoMd5(sha, 0);
         assertTrue(pass.required("passed").asBoolean());
         assertTrue(pass.required("findings").isEmpty());
     }
@@ -113,10 +113,10 @@ class EvalCommandTest {
         assertFalse(failed.err().contains("Exception"));
     }
 
-    private JsonNode evaluate(Path report, Path policy, int exit) throws Exception {
+    private JsonNode evaluateNoMd5(Path report, int exit) throws Exception {
         // Keep the report bytes for comparison after the command exits.
         byte[] before = Files.readAllBytes(report);
-        var result = run(exit, "eval", report.toString(), "--policy", policy.toString());
+        var result = run(exit, "eval", report.toString(), "--policy", MD5.toString());
 
         // Check that evaluation leaves the source report untouched.
         assertArrayEquals(before, Files.readAllBytes(report));

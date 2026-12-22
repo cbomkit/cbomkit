@@ -26,6 +26,7 @@ import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.bouncycastle.util.Arrays;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
@@ -68,7 +69,10 @@ public final class DetectorTestSupport {
                     .map(PublicKey.class::cast)
                     .filter(key ->
                             Arrays.areEqual(encoded, key.getPublicKeyContent().orElseThrow()))
-                    .map(key -> key.getDetectionContext().lineNumber())
+                    .map(key ->
+                            Objects.requireNonNull(
+                                    key.getDetectionContext().lineNumber(),
+                                    "Missing public key line"))
                     .sorted()
                     .toList();
         }

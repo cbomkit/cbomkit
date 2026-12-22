@@ -45,6 +45,7 @@ public final class ArmoredBlockLocator {
             @Nonnull String label, @Nonnull String text, @Nonnull FindingLocation location) {
         /** The text can contain a private key. Keep it out of diagnostics. */
         @Override
+        @Nonnull
         public String toString() {
             return "Block[location=" + location + "]";
         }

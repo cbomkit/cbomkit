@@ -87,7 +87,7 @@ class GitMetadataTest {
 
     @Test
     void aBareRepositoryHasNoCheckoutMetadata() throws Exception {
-        try (Git git = Git.init().setDirectory(temp.toFile()).setBare(true).call()) {
+        try (Git ignored = Git.init().setDirectory(temp.toFile()).setBare(true).call()) {
             assertTrue(properties(temp).isEmpty());
         }
     }

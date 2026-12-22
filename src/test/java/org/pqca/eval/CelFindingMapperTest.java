@@ -58,6 +58,10 @@ class CelFindingMapperTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> CelFindingMapper.toFindings(spoofed, COMPONENT));
+        var nonStringKey = Map.of("rule", "review", "message", "Check", 42L, "unknown");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> CelFindingMapper.toFindings(nonStringKey, COMPONENT));
         assertThrows(
                 IllegalArgumentException.class,
                 () -> CelFindingMapper.toFindings(List.of(DECISION, 42L), COMPONENT));

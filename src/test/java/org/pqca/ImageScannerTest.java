@@ -389,6 +389,7 @@ class ImageScannerTest {
         var layout = OciImages.write(path, Map.of("empty", EMPTY));
         var manifest = layout.getManifest(LayoutRef.of(layout).withTag("v1"));
         String digest = manifest.getLayers().getFirst().getDigest();
+        assertNotNull(digest);
         Path blob = path.resolve("blobs").resolve(digest.replace(':', '/'));
         Files.write(blob, new byte[] {1}, StandardOpenOption.APPEND);
 

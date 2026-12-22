@@ -73,18 +73,16 @@ class DetectorChainTest {
 
     @Test
     void armoredContextsShareBlocksOnlyWithinOneFileContext() {
-        // Key and material detectors see the same blocks through their own interfaces.
+        // Detectors share the blocks cached for this file context.
         var file =
                 FileContent.ofText("keys", "-----BEGIN EXAMPLE-----\nabc\n-----END EXAMPLE-----");
-        var context = new FileContext(file);
-        ArmoredKeyContext keys = context;
-        ArmoredMaterialContext material = context;
-        var blocks = keys.armoredBlocks();
+        ArmoredMaterialContext context = new FileContext(file);
+        var blocks = context.armoredBlocks();
         assertEquals(1, blocks.size());
-        assertSame(blocks, material.armoredBlocks());
+        assertSame(blocks, context.armoredBlocks());
 
         // A separate analysis of the same content has its own block list.
-        var other = new FileContext(file);
+        ArmoredKeyContext other = new FileContext(file);
         assertEquals(blocks, other.armoredBlocks());
         assertNotSame(blocks, other.armoredBlocks());
     }
@@ -109,13 +107,12 @@ class DetectorChainTest {
 
     @Test
     void aKeyFindingCoversOnlyItsReportedLines() {
-        // Report through the same interface a key detector receives.
+        // Report a key that covers only the middle three lines.
         var file = FileContent.ofText("keys", "before\nstart\nmiddle\nend\nafter\n");
         var context = new FileContext(file);
-        KeyContext keys = context;
         var location = FindingLocation.lines(2, 4);
         var key = new PrivateKey(file.location(location), "PEM");
-        keys.addKey(key, location);
+        context.addKey(key, location);
 
         // FileContext retains the finding and both inclusive boundaries in one operation.
         assertEquals(List.of(key), context.evaluate());
@@ -127,14 +124,13 @@ class DetectorChainTest {
 
     @Test
     void aCertificateFindingKeepsTheOriginalObservationForPostProcessing() throws Exception {
-        // Report a DER certificate through the detector's interface.
+        // Report a DER certificate that covers the whole file.
         var holder = Pkcs7Bundles.certificate("root");
         var file = FileContent.ofBytes("root.der", holder.getEncoded());
         var location = FindingLocation.wholeFile();
         var certificate = ObservedCertificate.from(holder, "DER", file.location(location));
         var context = new FileContext(file);
-        CertificateContext certificates = context;
-        certificates.addCertificate(certificate, location);
+        context.addCertificate(certificate, location);
 
         // Coverage takes effect immediately, while publication waits for issuer resolution.
         assertTrue(context.wholeFileCovered());

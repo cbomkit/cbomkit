@@ -131,7 +131,7 @@ final class DerKeys {
                 || !key.getPublicExponent().testBit(0)
                 || key.getPublicExponent().compareTo(BigInteger.ONE) <= 0
                 || key.getPublicExponent().compareTo(key.getModulus()) >= 0
-                || !positiveIntegers(sequence, 1, 9)
+                || hasInvalidInteger(sequence, 1, 9)
                 || !validOtherPrimes(sequence, key.getVersion())) {
             return null;
         }
@@ -159,7 +159,7 @@ final class DerKeys {
         for (var entry : others) {
             if (!(entry instanceof ASN1Sequence triple)
                     || triple.size() != 3
-                    || !positiveIntegers(triple, 0, 3)) {
+                    || hasInvalidInteger(triple, 0, 3)) {
                 return false;
             }
         }
@@ -167,16 +167,16 @@ final class DerKeys {
         return true;
     }
 
-    private static boolean positiveIntegers(@Nonnull ASN1Sequence sequence, int from, int to) {
+    private static boolean hasInvalidInteger(@Nonnull ASN1Sequence sequence, int from, int to) {
         for (int i = from; i < to; i++) {
             if (!(sequence.getObjectAt(i) instanceof ASN1Integer value)
                     || value.isNegative()
                     || value.hasValue(0)) {
-                return false;
+                return true;
             }
         }
 
-        return true;
+        return false;
     }
 
     @Nullable private static PrivateKeyInfo ecPrivateKey(@Nonnull ECPrivateKey key) throws IOException {

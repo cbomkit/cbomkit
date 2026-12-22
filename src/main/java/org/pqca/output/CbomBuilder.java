@@ -130,21 +130,7 @@ public final class CbomBuilder {
     private Bom report() {
         // The mapper supplies CBOMkit first. Append the tools reported by the scanner.
         Bom bom = collector().getBom();
-        final ToolInformation toolChoice = bom.getMetadata().getToolChoice();
-        final var services = new ArrayList<>(toolChoice.getServices());
-        for (final CBOMOptions.Tool tool : tools) {
-            if (CBOMKIT.name().equals(tool.name()) && CBOMKIT.vendor().equals(tool.vendor())) {
-                continue;
-            }
-            final var provider = new OrganizationalEntity();
-            provider.setName(tool.vendor());
-            final var service = new Service();
-            service.setProvider(provider);
-            service.setName(tool.name());
-            service.setVersion(tool.version());
-            services.add(service);
-        }
-        toolChoice.setServices(services);
+        appendScannerTools(bom.getMetadata().getToolChoice());
 
         // The mapper defaults to build even when the target has no known lifecycle phase.
         if (phase == null) {
@@ -155,6 +141,26 @@ public final class CbomBuilder {
         properties.forEach(
                 (name, value) -> bom.getMetadata().addProperty(new Property(name, value)));
         return bom;
+    }
+
+    private void appendScannerTools(@Nonnull ToolInformation toolChoice) {
+        // Keep the mapper's services first and avoid listing CBOMkit twice.
+        final var services = new ArrayList<>(toolChoice.getServices());
+        for (final CBOMOptions.Tool tool : tools) {
+            if (CBOMKIT.name().equals(tool.name()) && CBOMKIT.vendor().equals(tool.vendor())) {
+                continue;
+            }
+
+            // CycloneDX records each scanner as a service with its vendor as the provider.
+            final var provider = new OrganizationalEntity();
+            provider.setName(tool.vendor());
+            final var service = new Service();
+            service.setProvider(provider);
+            service.setName(tool.name());
+            service.setVersion(tool.version());
+            services.add(service);
+        }
+        toolChoice.setServices(services);
     }
 
     @Nonnull

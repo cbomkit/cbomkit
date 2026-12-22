@@ -68,7 +68,7 @@ final class CelFindingMapper {
             throw new IllegalArgumentException(EXPECTED_MAP);
         }
         for (var key : fields.keySet()) {
-            if (!FIELDS.contains(key)) {
+            if (!(key instanceof String field) || !FIELDS.contains(field)) {
                 throw new IllegalArgumentException("Unknown finding field '" + key + "'");
             }
         }

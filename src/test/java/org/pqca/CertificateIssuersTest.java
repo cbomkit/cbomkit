@@ -98,7 +98,8 @@ class CertificateIssuersTest {
             assertEquals("ECDSA-secp384r1-SHA-256", signature(report, caNode));
             assertEquals("ECDSA-secp256r1-SHA-256", signature(report, leafNode));
             assertTrue(rootNode.path("properties").isEmpty());
-            LocalDate.parse(properties(report.get("metadata"), "ccadbDate").getFirst());
+            String ccadbDate = properties(report.get("metadata"), "ccadbDate").getFirst();
+            assertDoesNotThrow(() -> LocalDate.parse(ccadbDate));
         }
     }
 

@@ -88,7 +88,7 @@ class PackagedCliIT {
     void aNewBranchReportsOnlyItsNameInGitHubActions() throws Exception {
         // The local checkout has a branch but no commit or remote yet.
         Path root = temp.resolve("checkout");
-        try (Git git = Git.init().setDirectory(root.toFile()).setInitialBranch("main").call()) {
+        try (Git ignored = Git.init().setDirectory(root.toFile()).setInitialBranch("main").call()) {
             run(temp, action(root), "scan", "code", root.toString(), "-o", "code.json");
         }
 
