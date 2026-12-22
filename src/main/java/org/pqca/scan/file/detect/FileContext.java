@@ -31,7 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.pqca.scan.file.detect.ArmoredBlockLocator.Block;
-import org.pqca.scan.file.detect.config.ConfigurationMapper;
+import org.pqca.scan.file.material.ConfigurationMapper;
 import org.pqca.scan.file.material.ObservedCertificate;
 
 /**

@@ -147,7 +147,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 [`FileAnalyzer`](src/main/java/org/pqca/scan/file/detect/FileAnalyzer.java) creates a [`FileContext`](src/main/java/org/pqca/scan/file/detect/FileContext.java) for each file. Each decoded field gets its own context. [`DetectorChain`](src/main/java/org/pqca/scan/file/detect/DetectorChain.java) calls `detect(file, context)` in order. Each [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) checks the file and returns early if it doesn't match. Choose the narrowest context interface for `C`.
 
-Give each detector its own package and keep its parsers and format-specific helpers package-private. Register it in `FileDetectors.create`. Detector packages must stay independent of each other. Put shared key and certificate logic in [`scan.file.material`](src/main/java/org/pqca/scan/file/material/).
+Give each detector its own package and keep its parsers and format-specific helpers package-private. Register it in `FileDetectors.create`. Detector packages must stay independent of each other. Put shared key, certificate, and configuration mapping logic in [`scan.file.material`](src/main/java/org/pqca/scan/file/material/).
 
 OpenSSH and OpenPGP use `ArmoredKeyContext` to read `context.armoredBlocks()` and report keys. PEM uses `ArmoredMaterialContext` so it can also report certificates. `FileContext` calls [`ArmoredBlockLocator`](src/main/java/org/pqca/scan/file/detect/ArmoredBlockLocator.java) on first use and shares the blocks and source locations among these detectors. Each detector decodes only the labels it recognizes. DER uses `MaterialContext` for keys and certificates without access to the shared blocks.
 
@@ -155,7 +155,7 @@ Every file reporting interface takes a [`FindingLocation`](src/main/java/org/pqc
 
 `FileContext` decides how each location affects other detectors. A whole-file key, certificate or store stops detection on that input. Credentials hide all their matched lines from configuration output and leave gaps between ranges available. Trust declarations retain their location without reserving any lines.
 
-Configuration detectors call `addSetting(format, setting, location)` for each directive. Put the directive and its continuation lines in the first range and any section header in a separate range. `FileContext.evaluate()` drops a setting if any contributing line is sensitive. It groups the remaining settings by format before [`ConfigurationMapper`](src/main/java/org/pqca/scan/file/detect/config/ConfigurationMapper.java) resolves their assets.
+Configuration detectors call `addSetting(format, setting, location)` for each directive. Put the directive and its continuation lines in the first range and any section header in a separate range. `FileContext.evaluate()` drops a setting if any contributing line is sensitive. It groups the remaining settings by format before [`ConfigurationMapper`](src/main/java/org/pqca/scan/file/material/ConfigurationMapper.java) resolves their assets.
 
 Decoded Kubernetes values reuse only the key, certificate and store detectors. All findings point to the enclosing field. The parent context covers that field only after a successful match. The decoded input tracks whether to stop detection and needs no separate line coverage.
 
@@ -182,9 +182,9 @@ After a successful walk, `FileAnalyzer.finish()` calls `process(context)` on eac
 | `scan.file.detect.kubernetes` | Embedded values in Kubernetes manifests and kubeconfigs |
 | `scan.file.detect.debian` | Trust declarations in Debian's CA configuration |
 | `scan.file.detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
-| `scan.file.detect.config` | OpenSSL configuration parsing and TLS setting resolution |
+| `scan.file.detect.openssl` | OpenSSL configuration detection and parsing |
 | `scan.file.detect.postprocess` | Scan-wide issuer verification, trust anchors, and CCADB lookups |
-| `scan.file.material` | Key and algorithm mapping, PKCS#8 protection, PKCS#7 bundles, and X.509 certificate mapping, identity, signatures, and trust settings |
+| `scan.file.material` | Key, algorithm, and configuration mapping, PKCS#8 protection, PKCS#7 bundles, and X.509 certificate mapping, identity, signatures, and trust settings |
 | `output` | CBOM generation and JSON publication in the selected CycloneDX version |
 
 ### Scan messages

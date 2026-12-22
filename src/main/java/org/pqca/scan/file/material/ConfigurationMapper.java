@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.config;
+package org.pqca.scan.file.material;
 
 import com.ibm.mapper.mapper.openssl.OpenSslMessageDigestMapper;
 import com.ibm.mapper.mapper.openssl.OpenSslTlsMapper;
@@ -29,6 +29,8 @@ import java.util.List;
 
 /** Builds a configuration and its configured assets from the settings approved by FileContext. */
 public final class ConfigurationMapper {
+    @Nonnull public static final String OPENSSL_FORMAT = "openssl";
+
     @Nonnull private static final OpenSslTlsMapper TLS = new OpenSslTlsMapper();
 
     @Nonnull
@@ -41,7 +43,7 @@ public final class ConfigurationMapper {
             @Nonnull String format, @Nonnull String path, @Nonnull List<Setting> settings) {
         // Identical directive names in other formats can have different meanings.
         List<INode> assets = new ArrayList<>();
-        if (OpenSslConfigParser.FORMAT.equals(format)) {
+        if (OPENSSL_FORMAT.equals(format)) {
             for (Setting setting : settings) {
                 assets.addAll(openSslAssets(setting, setting.locationIn(path)));
             }

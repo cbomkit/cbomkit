@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.config;
+package org.pqca.scan.file.detect.openssl;
 
 import com.ibm.mapper.model.Configuration.Setting;
 import jakarta.annotation.Nonnull;
@@ -28,6 +28,7 @@ import java.util.regex.Pattern;
 import org.pqca.scan.file.detect.ConfigurationContext;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.LineRange;
+import org.pqca.scan.file.material.ConfigurationMapper;
 
 /**
  * Reads the TLS and digest settings described by <a
@@ -35,8 +36,6 @@ import org.pqca.scan.file.detect.LineRange;
  * section header have no scope. Scanning never follows includes or expands variables.
  */
 final class OpenSslConfigParser {
-    @Nonnull static final String FORMAT = "openssl";
-
     // OpenSSL matches directive names case-insensitively. Report each with its documented case.
     @Nonnull
     private static final Map<String, String> TLS_COMMANDS =
@@ -112,7 +111,8 @@ final class OpenSslConfigParser {
                     section == null
                             ? FindingLocation.ranges(directiveLines)
                             : FindingLocation.ranges(directiveLines, section);
-            context.addSetting(FORMAT, new Setting(scope, key, value), location);
+            context.addSetting(
+                    ConfigurationMapper.OPENSSL_FORMAT, new Setting(scope, key, value), location);
         }
     }
 

@@ -29,8 +29,8 @@ import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FileContext;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.LineRange;
-import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.Betterleaks.Finding;
+import org.pqca.scan.file.detect.openssl.OpenSslConfigDetector;
 
 class BetterleaksTest {
     // Synthetic values, assembled at runtime so the source holds no token-shaped literal.
