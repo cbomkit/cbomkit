@@ -38,6 +38,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
+import org.pqca.scan.file.detect.EmbeddedContext;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 
@@ -58,6 +59,23 @@ class KubernetesDetectorTest {
                     locations.add(location);
                 });
         assertEquals(List.of(FindingLocation.line(3).atColumn(8)), locations);
+    }
+
+    @Test
+    void propagatesFailuresFromEmbeddedDetectors() {
+        // The YAML reader also uses IllegalArgumentException for malformed input.
+        var file = FileContent.ofText("secret.yaml", "kind: Secret\ndata:\n  blob: AAECAw==\n");
+        var failure = new IllegalArgumentException("Embedded detector failed");
+        EmbeddedContext context =
+                (bytes, location) -> {
+                    throw failure;
+                };
+
+        // A failure after decoding must reach the caller.
+        var detector = new KubernetesDetector();
+        assertSame(
+                failure,
+                assertThrows(IllegalArgumentException.class, () -> detector.detect(file, context)));
     }
 
     @Test

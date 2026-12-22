@@ -17,17 +17,8 @@
  */
 package org.pqca.scan.file.detect.kubernetes;
 
-import com.fasterxml.jackson.annotation.JsonSetter;
-import com.fasterxml.jackson.annotation.Nulls;
-import io.fabric8.kubernetes.api.model.Config;
-import io.fabric8.kubernetes.api.model.ConfigMap;
-import io.fabric8.kubernetes.api.model.ConfigMapList;
-import io.fabric8.kubernetes.api.model.KubernetesList;
-import io.fabric8.kubernetes.api.model.KubernetesResourceList;
-import io.fabric8.kubernetes.api.model.Secret;
-import io.fabric8.kubernetes.api.model.SecretList;
 import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
@@ -35,6 +26,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.pqca.scan.file.detect.EmbeddedContext;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -43,34 +35,23 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
 import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.Tag;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Reads inline certificates and keys from Fabric8's Kubernetes models. SnakeYAML supplies the
- * source coordinates for each value, which the models themselves do not retain.
- */
-final class KubernetesData {
-    @Nonnull
-    private static final JsonMapper MODELS =
-            JsonMapper.builder()
-                    .changeDefaultNullHandling(
-                            v -> JsonSetter.Value.construct(Nulls.SKIP, Nulls.SKIP))
-                    .build();
+/** Decodes Kubernetes binary fields and retains their locations in the original YAML or JSON. */
+final class KubernetesParser {
+    private KubernetesParser() {}
 
-    private KubernetesData() {}
+    private record Value(@Nonnull byte[] decoded, @Nonnull FindingLocation location) {}
 
-    record Value(@Nonnull byte[] decoded, @Nonnull FindingLocation location) {}
-
-    @Nonnull
-    static List<Value> in(@Nonnull FileContent file) {
+    static void parse(@Nonnull FileContent file, @Nonnull EmbeddedContext context)
+            throws IOException {
         // Match parsed field values back to their original YAML locations.
         String text = file.text().orElseThrow();
         var sources = new SourceLocations(loaderOptions(file));
         List<Value> values = new ArrayList<>();
         try {
             for (Object document : new Yaml(sources).loadAll(text)) {
-                for (ScalarNode field : sources.forDocument(binaryFields(document))) {
+                var fields = KubernetesBinaryFields.valuesIn(document);
+                for (ScalarNode field : sources.forDocument(fields)) {
                     decode(field).ifPresent(values::add);
                 }
             }
@@ -78,69 +59,10 @@ final class KubernetesData {
             // Keep earlier documents. The parser's diagnostics can include secret values.
         }
 
-        return values;
-    }
-
-    @Nonnull
-    private static Collection<String> binaryFields(@Nullable Object document) {
-        if (!(document instanceof Map<?, ?> resource)) {
-            return List.of();
+        // Let failures from embedded detectors propagate outside the YAML error handler.
+        for (var value : values) {
+            context.detectEmbedded(value.decoded(), value.location());
         }
-
-        String kind = resource.get("kind") instanceof String name ? name : "";
-        try {
-            return switch (kind) {
-                case "Secret" -> MODELS.convertValue(resource, Secret.class).getData().values();
-                case "ConfigMap" ->
-                        MODELS.convertValue(resource, ConfigMap.class).getBinaryData().values();
-                case "List" -> listValues(MODELS.convertValue(resource, KubernetesList.class));
-                case "SecretList" -> listValues(MODELS.convertValue(resource, SecretList.class));
-                case "ConfigMapList" ->
-                        listValues(MODELS.convertValue(resource, ConfigMapList.class));
-                // A kubeconfig may omit kind and apiVersion.
-                case "Config", "" -> kubeconfigValues(MODELS.convertValue(resource, Config.class));
-                default -> List.of();
-            };
-        } catch (JacksonException | IllegalArgumentException malformed) {
-            // A malformed resource or list does not invalidate later documents in the same file.
-            return List.of();
-        }
-    }
-
-    @Nonnull
-    private static List<String> listValues(@Nonnull KubernetesResourceList<?> list) {
-        // Fabric8 can return RawExtension for untyped items in a generic List.
-        List<String> values = new ArrayList<>();
-        for (Object item : list.getItems()) {
-            if (item instanceof Secret secret) {
-                values.addAll(secret.getData().values());
-            } else if (item instanceof ConfigMap config) {
-                values.addAll(config.getBinaryData().values());
-            }
-        }
-
-        return values;
-    }
-
-    @Nonnull
-    private static List<String> kubeconfigValues(@Nonnull Config config) {
-        // Collect the CA material embedded in cluster definitions.
-        List<String> values = new ArrayList<>();
-        for (var entry : config.getClusters()) {
-            if (entry.getCluster() != null) {
-                values.add(entry.getCluster().getCertificateAuthorityData());
-            }
-        }
-
-        // User entries can embed both a client certificate and its private key.
-        for (var entry : config.getUsers()) {
-            if (entry.getUser() != null) {
-                values.add(entry.getUser().getClientCertificateData());
-                values.add(entry.getUser().getClientKeyData());
-            }
-        }
-
-        return values;
     }
 
     @Nonnull
