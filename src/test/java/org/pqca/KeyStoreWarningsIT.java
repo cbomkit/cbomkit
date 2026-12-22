@@ -23,6 +23,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,46 @@ import org.junit.jupiter.api.io.TempDir;
 import org.pqca.fixture.Pkcs7Bundles;
 
 class KeyStoreWarningsIT {
+    @Test
+    void truncatedStoresWarnAtTheirSourceWithoutAddingFindings(@TempDir Path temp)
+            throws Exception {
+        // Keep the magic and version but omit the entry count in each broken copy.
+        Path root = Files.createDirectory(temp.resolve("stores"));
+        for (String format : List.of("JKS", "JCEKS")) {
+            var store = KeyStore.getInstance(format);
+            store.load(null, null);
+            var bytes = new ByteArrayOutputStream();
+            store.store(bytes, new char[0]);
+            byte[] empty = bytes.toByteArray();
+            Files.write(root.resolve("empty-" + format), empty);
+            Files.write(root.resolve("broken-" + format), Arrays.copyOf(empty, 8));
+        }
+
+        // An embedded PKCS#12 store should point to its field in the Kubernetes Secret.
+        var bag = new PKCS12SafeBagBuilder(Pkcs7Bundles.certificate("hidden")).build();
+        byte[] pfx = new PKCS12PfxPduBuilder().addData(bag).build(null, null).getEncoded();
+        String encoded = Base64.getEncoder().encodeToString(Arrays.copyOf(pfx, pfx.length / 2));
+        Files.writeString(root.resolve("secret.yaml"), "kind: Secret\ndata:\n  store: " + encoded);
+
+        // Only the truncated stores should warn, and the scan should still succeed.
+        Path output = temp.resolve("report.json");
+        var diagnostics =
+                PackagedCli.run(
+                        temp, Map.of(), "scan", "dir", root.toString(), "-o", output.toString());
+        assertEquals(3, diagnostics.lines().filter(line -> line.startsWith("[WARN]")).count());
+        assertTrue(diagnostics.contains("[WARN] broken-JKS: could not fully read JKS keystore"));
+        assertTrue(
+                diagnostics.contains("[WARN] broken-JCEKS: could not fully read JCEKS keystore"));
+        assertTrue(
+                diagnostics.contains("[WARN] secret.yaml:3: could not fully read PKCS12 keystore"));
+
+        // Parse failures must not expose the encoded value or create synthetic components.
+        var report = PackagedCli.readReport(output, Version.VERSION_17);
+        assertTrue(report.path("components").isEmpty());
+        assertFalse(report.toString().contains(encoded));
+        assertFalse(diagnostics.contains(encoded));
+    }
+
     @Test
     void encryptedContentsWarnAtTheirSourceAndLeaveReadableCertificatesVisible(@TempDir Path temp)
             throws Exception {

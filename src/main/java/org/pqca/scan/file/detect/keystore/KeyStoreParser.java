@@ -71,11 +71,22 @@ final class KeyStoreParser {
                 readPkcs12Contents(new Pkcs12Contents(bytes), store.size(), source, entries);
             }
         } catch (GeneralSecurityException | IOException | RuntimeException unreadable) {
-            // Keep entries read before the failure. Provider diagnostics can contain secrets.
+            // Provider diagnostics can contain secrets. Report only the source and store type.
+            LOG.warn(
+                    "{}: could not fully read {} keystore. Some keys or certificates may be missing.",
+                    warningLocation(source),
+                    store.getType());
         }
 
         // The header identifies the store independently of how many entries were readable.
         context.addKeyStore(entries.keys, entries.certificates, location);
+    }
+
+    @Nonnull
+    private static String warningLocation(@Nonnull DetectionLocation source) {
+        return source.lineNumber() == null
+                ? source.filePath()
+                : source.filePath() + ":" + source.lineNumber();
     }
 
     private static void readEntries(
@@ -135,15 +146,11 @@ final class KeyStoreParser {
             @Nonnull DetectionLocation source,
             @Nonnull Entries entries)
             throws IOException {
-        // Point the warning at the containing field for embedded stores.
+        // Encrypted contents can be skipped even when the store loads successfully.
         if (contents.hasEncryptedData()) {
-            String location = source.filePath();
-            if (source.lineNumber() != null) {
-                location += ":" + source.lineNumber();
-            }
             LOG.warn(
                     "{}: skipped encrypted PKCS#12 contents. Some certificates may be missing.",
-                    location);
+                    warningLocation(source));
         }
 
         // Read standalone bags only when the provider exposed no entries.
