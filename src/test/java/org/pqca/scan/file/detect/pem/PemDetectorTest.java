@@ -182,6 +182,25 @@ class PemDetectorTest {
     }
 
     @Test
+    void theLegacyX509LabelRejectsBundlesWithoutHidingLaterCertificates() throws Exception {
+        // Use the same bundle under the legacy and ordinary certificate labels.
+        var ca = Pkcs7Bundles.certificate("ca");
+        byte[] bundle = Pkcs7Bundles.der(List.of(ca.toASN1Structure()));
+        String legacy = pem("X509 CERTIFICATE", bundle);
+        String ordinary = pem("CERTIFICATE", bundle);
+        var file = FileContent.ofText("chain.pem", legacy + ordinary);
+
+        // Reject the legacy block without losing the next block's source location.
+        Findings findings = detect(new PemDetector(), file);
+        int secondLine = (int) legacy.lines().count() + 1;
+        assertFalse(findings.claimed(1));
+        assertTrue(findings.claimed(secondLine));
+        assertEquals(1, findings.nodes().size());
+        var certificate = assertInstanceOf(Certificate.class, findings.nodes().getFirst());
+        assertEquals(secondLine, certificate.getDetectionContext().lineNumber());
+    }
+
+    @Test
     void certificatesAreMappedWithBothRelationships() throws Exception {
         String text = new String(resource("ec-certificate.pem"), StandardCharsets.US_ASCII);
         Certificate certificate =

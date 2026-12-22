@@ -45,6 +45,7 @@ import org.bouncycastle.openssl.PEMParser;
 import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.bouncycastle.util.io.pem.PemObject;
+import org.bouncycastle.util.io.pem.PemReader;
 import org.pqca.scan.file.detect.MaterialContext;
 import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.certificate.OpenSslTrust;
@@ -63,54 +64,14 @@ final class PemParser {
             @Nonnull Block block,
             @Nonnull DetectionLocation source,
             @Nonnull MaterialContext context) {
-        // Read certificate blocks with nonstandard contents before the generic PEM parser.
+        // Map the complete block before reserving any of its lines.
         @Nullable Key key = null;
         List<ObservedCertificate> certificates = List.of();
-        try (PEMParser parser = new PEMParser(new StringReader(block.text()))) {
-            Object object =
-                    switch (block.label()) {
-                        case "CERTIFICATE", "TRUSTED CERTIFICATE" -> parser.readPemObject();
-                        default -> parser.readObject();
-                    };
-
-            // Map the complete block before reserving any of its lines.
-            switch (object) {
-                case PemObject pem when pem.getType().equals("TRUSTED CERTIFICATE") -> {
-                    var certificate = trustedCertificate(pem.getContent());
-                    certificates =
-                            List.of(
-                                    ObservedCertificate.from(
-                                            certificate.holder(),
-                                            "PEM",
-                                            source,
-                                            certificate.trust()));
-                }
-                case PemObject pem ->
-                        certificates =
-                                ObservedCertificate.bundle(
-                                        certificateOrBundle(pem.getContent()), "PEM", source);
-                case X509CertificateHolder holder ->
-                        certificates = List.of(ObservedCertificate.from(holder, "PEM", source));
-                case ContentInfo info ->
-                        certificates =
-                                ObservedCertificate.bundle(Pkcs7.certificates(info), "PEM", source);
-                case PEMKeyPair pair ->
-                        key = KeyMapper.privateKey(pair.getPrivateKeyInfo(), "PEM", source);
-                case PrivateKeyInfo info -> key = KeyMapper.privateKey(info, "PEM", source);
-                case SubjectPublicKeyInfo info -> key = KeyMapper.publicKey(info, source);
-                case PKCS10CertificationRequest request ->
-                        key = KeyMapper.requestKey(request.toASN1Structure(), source).orElse(null);
-                case PKCS8EncryptedPrivateKeyInfo info ->
-                        key =
-                                KeyMapper.encryptedPrivateKey(
-                                        info.getEncryptionAlgorithm(), "PEM", source);
-                case PEMEncryptedKeyPair pair ->
-                        key =
-                                PemProtectionMapper.privateKey(
-                                        block.label(), pair.getDekAlgName(), source);
-                case null, default -> {
-                    return;
-                }
+        try {
+            switch (block.label()) {
+                case "CERTIFICATE", "TRUSTED CERTIFICATE", "X509 CERTIFICATE", "PKCS7", "CMS" ->
+                        certificates = readCertificates(block, source);
+                default -> key = readKey(block, source);
             }
         } catch (IOException | RuntimeException unreadable) {
             // Leave later blocks and credential matches available.
@@ -123,6 +84,60 @@ final class PemParser {
         }
         for (var certificate : certificates) {
             context.addCertificate(certificate, block.location());
+        }
+    }
+
+    @Nonnull
+    private static List<ObservedCertificate> readCertificates(
+            @Nonnull Block block, @Nonnull DetectionLocation source) throws IOException {
+        // Keep the raw payload for mislabeled bundles and OpenSSL trust trailers.
+        @Nullable PemObject pem;
+        try (var reader = new PemReader(new StringReader(block.text()))) {
+            pem = reader.readPemObject();
+        }
+        if (pem == null) {
+            return List.of();
+        }
+
+        // Only the plain CERTIFICATE label can hold either a certificate or a bundle.
+        byte[] content = pem.getContent();
+        return switch (pem.getType()) {
+            case "CERTIFICATE" ->
+                    ObservedCertificate.bundle(certificateOrBundle(content), "PEM", source);
+            case "TRUSTED CERTIFICATE" -> {
+                var certificate = trustedCertificate(content);
+                yield List.of(
+                        ObservedCertificate.from(
+                                certificate.holder(), "PEM", source, certificate.trust()));
+            }
+            case "X509 CERTIFICATE" ->
+                    List.of(
+                            ObservedCertificate.from(
+                                    new X509CertificateHolder(content), "PEM", source));
+            case "PKCS7", "CMS" ->
+                    ObservedCertificate.bundle(
+                            Pkcs7.certificates(ContentInfo.getInstance(content)), "PEM", source);
+            default -> List.of();
+        };
+    }
+
+    @Nullable private static Key readKey(@Nonnull Block block, @Nonnull DetectionLocation source)
+            throws IOException {
+        // Bouncy Castle decodes key envelopes and requests, including legacy encryption headers.
+        try (var parser = new PEMParser(new StringReader(block.text()))) {
+            return switch (parser.readObject()) {
+                case PEMKeyPair pair ->
+                        KeyMapper.privateKey(pair.getPrivateKeyInfo(), "PEM", source);
+                case PrivateKeyInfo info -> KeyMapper.privateKey(info, "PEM", source);
+                case SubjectPublicKeyInfo info -> KeyMapper.publicKey(info, source);
+                case PKCS10CertificationRequest request ->
+                        KeyMapper.requestKey(request.toASN1Structure(), source).orElse(null);
+                case PKCS8EncryptedPrivateKeyInfo info ->
+                        KeyMapper.encryptedPrivateKey(info.getEncryptionAlgorithm(), "PEM", source);
+                case PEMEncryptedKeyPair pair ->
+                        PemProtectionMapper.privateKey(block.label(), pair.getDekAlgName(), source);
+                case null, default -> null;
+            };
         }
     }
 
