@@ -19,8 +19,6 @@ package org.pqca.scan.file.detect.material;
 
 import static org.pqca.CliLogger.LOG;
 
-import com.ibm.mapper.model.Configuration;
-import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
@@ -36,7 +34,6 @@ import java.security.cert.Certificate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import org.bouncycastle.cert.X509CertificateHolder;
@@ -80,7 +77,6 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
         var location = FindingLocation.wholeFile();
         DetectionLocation source = file.location(location);
         var entries = new Entries();
-        @Nullable Configuration status = null;
 
         // A null password skips integrity checks and leaves encrypted PKCS#12 contents locked.
         byte[] bytes = file.bytes();
@@ -91,11 +87,11 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
                 reportPkcs12Contents(new Pkcs12Contents(bytes), store.size(), source, entries);
             }
         } catch (GeneralSecurityException | IOException | RuntimeException unreadable) {
-            status = unreadableStore(store, source);
+            // Keep entries read before the failure. Provider diagnostics can contain secrets.
         }
 
         // The header identifies the store independently of how many entries were readable.
-        context.addKeyStore(entries.keys, entries.certificates, status, location);
+        context.addKeyStore(entries.keys, entries.certificates, location);
     }
 
     private static void reportPkcs12Contents(
@@ -198,15 +194,6 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
             @Nonnull DetectionLocation source, @Nonnull String context) {
         return new DetectionLocation(
                 source.filePath(), source.lineNumber(), source.offSet(), List.of(context), null);
-    }
-
-    /** Provider diagnostics can contain secrets. Report only the format and the source. */
-    @Nonnull
-    private static Configuration unreadableStore(
-            @Nonnull KeyStore store, @Nonnull DetectionLocation source) {
-        var status = new Setting(List.of(), "status", "unreadable", source.lineNumber());
-        String format = store.getType().toLowerCase(Locale.ROOT);
-        return new Configuration(format, source.filePath(), List.of(status), List.of());
     }
 
     /**

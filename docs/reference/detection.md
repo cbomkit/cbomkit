@@ -50,7 +50,7 @@ The scanner recognizes JKS, JCEKS and PKCS#12 by content, including extensionles
 - `JKS PrivateKeyEntry: server` identifies a certificate in the server key's chain. The private key has its own component.
 - `PKCS12 certBag` carries no trust designation.
 
-Stores are read without a password or integrity check. Encrypted PKCS#12 contents are skipped even with an empty password. The scanner warns on stderr and reports readable entries. A store that failed to parse appears as a `configuration` with `status: unreadable`.
+Stores are read without a password or integrity check. The scanner skips encrypted PKCS#12 contents even with an empty password and warns on stderr. If parsing fails, the report keeps any entries read before the failure.
 
 ## OpenSSL trust settings
 

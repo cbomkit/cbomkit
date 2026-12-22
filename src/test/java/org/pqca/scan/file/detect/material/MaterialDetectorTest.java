@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.Certificate;
-import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.KeyLength;
@@ -1032,7 +1031,7 @@ class MaterialDetectorTest {
     }
 
     @Test
-    void truncatedStoreIsReportedAtItsSecretValue() throws Exception {
+    void truncatedStoreCoversItsSecretValueWithoutAddingFindings() throws Exception {
         // Embed a truncated store in a Kubernetes Secret.
         var bag = new PKCS12SafeBagBuilder(Pkcs7Bundles.certificate("ca")).build();
         byte[] store = new PKCS12PfxPduBuilder().addData(bag).build(null, null).getEncoded();
@@ -1040,14 +1039,9 @@ class MaterialDetectorTest {
                 Base64.getEncoder().encodeToString(Arrays.copyOf(store, store.length / 2));
         String yaml = "data:\n  bundle: " + truncated + "\nkind: Secret\n";
 
-        // Keep an unreadable-store finding at the encoded value's location.
+        // The recognized store still protects the encoded value from other detectors.
         Findings findings = detect(FileContent.ofText("manifest.yaml", yaml));
-        assertEquals(1, findings.nodes().size());
-        var gap = assertInstanceOf(Configuration.class, findings.nodes().getFirst());
-        assertEquals("pkcs12", gap.getFormat());
-        assertEquals(
-                new Configuration.Setting(List.of(), "status", "unreadable", 2),
-                gap.getSettings().getFirst());
+        assertTrue(findings.nodes().isEmpty());
         assertTrue(findings.claimed(2));
         assertFalse(findings.claimed(3));
     }

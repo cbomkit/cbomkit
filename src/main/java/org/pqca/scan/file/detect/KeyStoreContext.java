@@ -17,19 +17,16 @@
  */
 package org.pqca.scan.file.detect;
 
-import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.PrivateKey;
 import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
 import java.util.List;
 import org.pqca.scan.file.detect.material.ObservedCertificate;
 
-/** Reports a recognized store even when it is empty or only partially readable. */
+/** Marks a recognized store's location and reports any readable entries. */
 @FunctionalInterface
 public interface KeyStoreContext {
     void addKeyStore(
             @Nonnull List<PrivateKey> keys,
             @Nonnull List<ObservedCertificate> certificates,
-            @Nullable Configuration status,
             @Nonnull FindingLocation location);
 }

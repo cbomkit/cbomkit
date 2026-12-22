@@ -18,14 +18,12 @@
 package org.pqca.scan.file.detect;
 
 import com.ibm.mapper.model.Certificate;
-import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.PrivateKey;
 import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -49,8 +47,7 @@ public final class FileContext implements Detector.Findings {
     private record PendingSetting(
             @Nonnull String format, @Nonnull Setting setting, @Nonnull FindingLocation location) {}
 
-    // Keys and unreadable store reports, including those from decoded fields.
-    @Nonnull private final List<INode> material = new ArrayList<>();
+    @Nonnull private final List<Key> keys = new ArrayList<>();
 
     // Certificate issuers and trust can depend on other files in the scan.
     @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
@@ -82,7 +79,7 @@ public final class FileContext implements Detector.Findings {
 
     @Override
     public void addKey(@Nonnull Key key, @Nonnull FindingLocation location) {
-        material.add(key);
+        keys.add(key);
         coverMaterial(location);
     }
 
@@ -98,15 +95,11 @@ public final class FileContext implements Detector.Findings {
     @Override
     public void addKeyStore(
             @Nonnull List<PrivateKey> keys,
-            @Nonnull List<ObservedCertificate> entries,
-            @Nullable Configuration status,
+            @Nonnull List<ObservedCertificate> certificates,
             @Nonnull FindingLocation location) {
         // Keep entries the provider could read, even if a later entry failed.
-        material.addAll(keys);
-        certificates.addAll(entries);
-        if (status != null) {
-            material.add(status);
-        }
+        this.keys.addAll(keys);
+        this.certificates.addAll(certificates);
 
         // A recognized store covers its input even when it exposes no entries.
         coverMaterial(location);
@@ -149,13 +142,13 @@ public final class FileContext implements Detector.Findings {
 
         // An empty store still identifies the whole value. A failed decode leaves it available.
         if (!embedded.wholeFileCovered
-                && embedded.material.isEmpty()
+                && embedded.keys.isEmpty()
                 && embedded.certificates.isEmpty()) {
             return;
         }
 
         // Every finding in the decoded value belongs to the same field in the parent file.
-        material.addAll(embedded.material);
+        keys.addAll(embedded.keys);
         certificates.addAll(embedded.certificates);
         coverMaterial(location);
     }
@@ -191,7 +184,7 @@ public final class FileContext implements Detector.Findings {
     /** Evaluate overlaps once all detectors have contributed, regardless of their visit order. */
     @Nonnull
     public List<INode> evaluate() {
-        var nodes = new ArrayList<>(material);
+        var nodes = new ArrayList<INode>(keys);
 
         // A whole-file match leaves no text for credentials or configuration.
         if (!wholeFileCovered) {
