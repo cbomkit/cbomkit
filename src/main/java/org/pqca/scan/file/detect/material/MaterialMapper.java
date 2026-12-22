@@ -51,7 +51,6 @@ import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.pqca.scan.file.detect.DetectionSource;
 import org.pqca.scan.file.detect.KeyContext;
 import org.pqca.scan.file.detect.MaterialContext;
 import org.pqca.scan.file.detect.SourceRange;
@@ -92,7 +91,7 @@ final class MaterialMapper {
     /** A bundle or key ring can produce several findings at the same location. */
     static void collect(@Nonnull EncodedObject object, @Nonnull MaterialContext context) {
         // Resolve all nodes before reporting anything from this block.
-        var block = mapBlock(object, context);
+        var block = mapBlock(object);
         var range = object.range();
 
         // Keep the signed objects for issuer verification after the walk.
@@ -104,19 +103,17 @@ final class MaterialMapper {
 
     /** A failed key decode leaves the detector free to try another encoding. */
     static boolean collectKeys(@Nonnull EncodedObject object, @Nonnull KeyContext context) {
-        return mapBlock(object, context).reportKeys(context, object.range());
+        return mapBlock(object).reportKeys(context, object.range());
     }
 
     @Nonnull
-    private static MappedBlock mapBlock(
-            @Nonnull EncodedObject object, @Nonnull DetectionSource context) {
+    private static MappedBlock mapBlock(@Nonnull EncodedObject object) {
         // Discard the whole block on failure so partial results never hide a credential.
         List<Key> keys = new ArrayList<>();
         List<ObservedCertificate> certificates = new ArrayList<>();
         try {
-            var location = context.source(object.location());
             for (var material : MaterialDecoder.decode(object)) {
-                var node = map(material, location);
+                var node = map(material, object.location());
                 if (node instanceof Key key) {
                     keys.add(key);
                 } else if (material instanceof DecodedCertificate certificate) {

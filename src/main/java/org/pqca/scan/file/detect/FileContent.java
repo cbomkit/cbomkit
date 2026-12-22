@@ -36,10 +36,10 @@ import java.util.function.Function;
 import org.pqca.files.ScanFile;
 
 /**
- * The contents of one scanned file, read once and classified as binary or UTF-8 text.
+ * The contents of one scanned file or decoded field, classified as binary or UTF-8 text.
  *
- * <p>Evidence from a text file records the path and, when known, the line. Evidence from a binary
- * file records only the path, because a binary file has no source coordinates.
+ * <p>Locations identify evidence in the original file. For embedded content they always point to
+ * the enclosing field. Line numbers used for parsing and coverage stay local to this input.
  */
 public final class FileContent {
     // Larger files are rarely configuration or key material and would dominate scan time.
@@ -51,13 +51,19 @@ public final class FileContent {
     @Nonnull private final String path;
     @Nonnull private final byte[] bytes;
     @Nullable private final String text;
+    @Nullable private final DetectionLocation origin;
     @Nullable private int[] lineStarts;
     @Nullable private Map<Class<?>, Object> parsed;
 
-    private FileContent(@Nonnull String path, @Nonnull byte[] bytes, @Nullable String text) {
+    private FileContent(
+            @Nonnull String path,
+            @Nonnull byte[] bytes,
+            @Nullable String text,
+            @Nullable DetectionLocation origin) {
         this.path = path;
         this.bytes = bytes;
         this.text = text;
+        this.origin = origin;
     }
 
     /** Reads a file that a detector can analyze, or nothing for empty and oversized files. */
@@ -74,17 +80,23 @@ public final class FileContent {
         try (InputStream input = Files.newInputStream(file.contents())) {
             bytes = input.readAllBytes();
         }
-        return Optional.of(new FileContent(file.path(), bytes, decode(bytes)));
+        return Optional.of(new FileContent(file.path(), bytes, decode(bytes), null));
     }
 
     @Nonnull
     public static FileContent ofText(@Nonnull String path, @Nonnull String text) {
-        return new FileContent(path, text.getBytes(StandardCharsets.UTF_8), text);
+        return new FileContent(path, text.getBytes(StandardCharsets.UTF_8), text, null);
     }
 
     @Nonnull
     public static FileContent ofBytes(@Nonnull String path, @Nonnull byte[] bytes) {
-        return new FileContent(path, bytes.clone(), decode(bytes));
+        return new FileContent(path, bytes.clone(), decode(bytes), null);
+    }
+
+    /** Give a decoded value its own content and parser cache while retaining its field location. */
+    @Nonnull
+    public FileContent embedded(@Nonnull byte[] decoded, @Nonnull DetectionLocation location) {
+        return new FileContent(path, decoded.clone(), decode(decoded), location);
     }
 
     @Nullable private static String decode(@Nonnull byte[] bytes) {
@@ -137,10 +149,10 @@ public final class FileContent {
         return path.substring(path.lastIndexOf('/') + 1).toLowerCase(java.util.Locale.ROOT);
     }
 
-    /** Evidence for the whole file. */
+    /** Evidence for a whole input, including a binary object inside a text field. */
     @Nonnull
     public DetectionLocation location() {
-        return new DetectionLocation(path);
+        return origin == null ? new DetectionLocation(path) : origin;
     }
 
     /** Evidence at the start of a one-based line. */
@@ -152,7 +164,7 @@ public final class FileContent {
     /** Evidence at a zero-based column on a one-based line. */
     @Nonnull
     public DetectionLocation location(int line, int column) {
-        return new DetectionLocation(path, line, column);
+        return origin == null ? new DetectionLocation(path, line, column) : origin;
     }
 
     /** The lines of the text, without their terminators. */

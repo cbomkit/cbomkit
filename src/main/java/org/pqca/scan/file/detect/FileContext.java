@@ -23,7 +23,6 @@ import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.PrivateKey;
-import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
@@ -39,7 +38,6 @@ import org.pqca.scan.file.detect.material.ObservedCertificate;
  */
 public final class FileContext implements Detector.Findings {
     @Nonnull private final FileContent file;
-    @Nullable private final DetectionLocation enclosingValue;
 
     // Keys and unreadable store reports, including those from decoded fields.
     @Nonnull private final List<INode> material = new ArrayList<>();
@@ -58,24 +56,12 @@ public final class FileContext implements Detector.Findings {
     private boolean wholeFileCovered;
 
     public FileContext(@Nonnull FileContent file) {
-        this(file, null);
-    }
-
-    /** Decoded content has its own coverage, but its evidence points to the source value. */
-    private FileContext(@Nonnull FileContent file, @Nullable DetectionLocation enclosingValue) {
         this.file = file;
-        this.enclosingValue = enclosingValue;
     }
 
     @Nonnull
     public FileContent file() {
         return file;
-    }
-
-    @Override
-    @Nonnull
-    public DetectionLocation source(@Nonnull DetectionLocation location) {
-        return enclosingValue == null ? location : enclosingValue;
     }
 
     @Override
@@ -130,12 +116,11 @@ public final class FileContext implements Detector.Findings {
     @Override
     public void detectEmbedded(
             @Nonnull FileContent content,
-            @Nonnull DetectionLocation location,
-            int lastLine,
+            @Nonnull SourceRange field,
             @Nonnull DetectorChain formats)
             throws IOException {
         // A whole-file match inside a decoded value covers only the enclosing field.
-        var embedded = new FileContext(content, location);
+        var embedded = new FileContext(content);
         formats.detect(embedded);
         if (!embedded.wholeFileCovered && embedded.materialLines.isEmpty()) {
             return;
@@ -144,7 +129,7 @@ public final class FileContext implements Detector.Findings {
         // Merge successful findings, including certificates deferred until the scan finishes.
         material.addAll(embedded.material);
         certificates.addAll(embedded.certificates);
-        coverMaterial(SourceRange.lines(location.lineNumber(), lastLine));
+        coverMaterial(field);
     }
 
     private void coverMaterial(@Nonnull SourceRange range) {

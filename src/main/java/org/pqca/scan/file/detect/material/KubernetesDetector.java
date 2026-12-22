@@ -46,7 +46,7 @@ public final class KubernetesDetector implements Detector<EmbeddedContext> {
     public void detect(@Nonnull FileContent file, @Nonnull EmbeddedContext context)
             throws IOException {
         for (KubernetesData.Value value : KubernetesData.in(file)) {
-            context.detectEmbedded(value.content(), value.location(), value.lastLine(), formats);
+            context.detectEmbedded(value.content(), value.range(), formats);
         }
     }
 }

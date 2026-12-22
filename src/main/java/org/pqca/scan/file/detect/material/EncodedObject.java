@@ -25,25 +25,20 @@ import org.pqca.scan.file.detect.SourceRange;
 /**
  * An encoded key or certificate found in a file, before it is decoded.
  *
- * @param lastLine the last line the object occupies, or 0 for a binary file
+ * @param location the evidence location in the original file
+ * @param range the extent of this object within the current input
  */
 record EncodedObject(
         @Nonnull Encoding encoding,
         @Nonnull String label,
         @Nonnull byte[] body,
         @Nonnull DetectionLocation location,
-        int lastLine) {
+        @Nonnull SourceRange range) {
 
     @Nonnull
     static EncodedObject wholeFile(@Nonnull FileContent file, @Nonnull Encoding encoding) {
-        return new EncodedObject(encoding, "", file.bytes(), file.location(), 0);
-    }
-
-    @Nonnull
-    SourceRange range() {
-        return lastLine == 0
-                ? SourceRange.wholeFile()
-                : SourceRange.lines(location.lineNumber(), lastLine);
+        return new EncodedObject(
+                encoding, "", file.bytes(), file.location(), SourceRange.wholeFile());
     }
 
     enum Encoding {

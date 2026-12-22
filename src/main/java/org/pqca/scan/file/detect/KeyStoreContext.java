@@ -25,7 +25,8 @@ import java.util.List;
 import org.pqca.scan.file.detect.material.ObservedCertificate;
 
 /** Reports a recognized store even when it is empty or only partially readable. */
-public interface KeyStoreContext extends DetectionSource {
+@FunctionalInterface
+public interface KeyStoreContext {
     void addKeyStore(
             @Nonnull List<PrivateKey> keys,
             @Nonnull List<ObservedCertificate> certificates,

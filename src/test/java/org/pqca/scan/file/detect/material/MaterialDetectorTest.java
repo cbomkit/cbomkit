@@ -229,6 +229,37 @@ class MaterialDetectorTest {
     }
 
     @Test
+    void embeddedPemUsesLocalCoverageAndTheOriginalFieldForEvidence() {
+        // The YAML field starts after the last line number of the decoded PEM block.
+        String block = pem("PUBLIC KEY", EC_PUBLIC_KEY);
+        String decoded = "before\n" + block + "after\n";
+        String encoded =
+                Base64.getEncoder().encodeToString(decoded.getBytes(StandardCharsets.UTF_8));
+        String yaml = "kind: Secret\ndata:\n" + "\n".repeat(10) + "  key: " + encoded + "\n";
+        var manifest = FileContent.ofText("secret.yaml", yaml);
+
+        // Local coverage includes the PEM boundaries and excludes surrounding text.
+        var content = KubernetesData.in(manifest).getFirst().content();
+        var local = new FileContext(content);
+        new PemDetector().detect(content, local);
+        int last = 1 + (int) block.lines().count();
+        assertFalse(local.covered(1));
+        assertTrue(local.covered(2));
+        assertTrue(local.covered(last));
+        assertFalse(local.covered(last + 1));
+
+        // The enclosing document only covers the field and retains its exact column.
+        var findings = detect(manifest);
+        var key = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        var location = key.getDetectionContext();
+        assertEquals("secret.yaml", location.filePath());
+        assertEquals(13, location.lineNumber());
+        assertEquals(7, location.offSet());
+        assertFalse(findings.claimed(2));
+        assertTrue(findings.claimed(13));
+    }
+
+    @Test
     void kubernetesDecodesOnlyOneLayerOfMaterial() {
         // A manifest inside a Secret is data and must not trigger another Kubernetes pass.
         String key = Base64.getEncoder().encodeToString(EC_PUBLIC_KEY);
@@ -1039,6 +1070,17 @@ class MaterialDetectorTest {
                         .map(node ->
                                 ((Certificate) node).getDetectionContext().keywords().getFirst())
                         .toList());
+
+        // An embedded store keeps its alias alongside the original field's coordinates.
+        String encoded = Base64.getEncoder().encodeToString(pfx.getEncoded());
+        String yaml = "kind: Secret\ndata:\n  store: " + encoded + "\n";
+        var embedded = detect(FileContent.ofText("manifest.yaml", yaml));
+        var certificate = assertInstanceOf(Certificate.class, embedded.nodes().getLast());
+        var location = certificate.getDetectionContext();
+        assertEquals("PKCS12 certBag: issuer", location.keywords().getFirst());
+        assertEquals("manifest.yaml", location.filePath());
+        assertEquals(3, location.lineNumber());
+        assertEquals(9, location.offSet());
     }
 
     @Test

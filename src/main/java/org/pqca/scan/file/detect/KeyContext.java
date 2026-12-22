@@ -21,6 +21,7 @@ import com.ibm.mapper.model.Key;
 import jakarta.annotation.Nonnull;
 
 /** Reports keys with the input range from which they were decoded. */
-public interface KeyContext extends DetectionSource {
+@FunctionalInterface
+public interface KeyContext {
     void addKey(@Nonnull Key key, @Nonnull SourceRange range);
 }

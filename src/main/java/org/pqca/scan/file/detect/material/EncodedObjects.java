@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
 import org.apache.sshd.common.config.keys.loader.KeyPairResourceParser;
 import org.apache.sshd.common.config.keys.loader.ssh2.Ssh2PublicKeyEntryDecoder;
 import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.SourceRange;
 import org.pqca.scan.file.detect.material.EncodedObject.Encoding;
 
 /** Finds the boundaries of interleaved armored blocks and SSH keys in a single pass. */
@@ -88,7 +89,7 @@ record EncodedObjects(@Nonnull List<EncodedObject> blocks) {
                                     "",
                                     ssh2.getBytes(StandardCharsets.UTF_8),
                                     file.location(line),
-                                    end + 1));
+                                    SourceRange.lines(line, end + 1)));
                     index = end;
                 }
                 label = null;
@@ -102,7 +103,7 @@ record EncodedObjects(@Nonnull List<EncodedObject> blocks) {
                                 "",
                                 text.getBytes(StandardCharsets.UTF_8),
                                 file.location(line),
-                                line));
+                                SourceRange.lines(line, line)));
                 label = null;
                 continue;
             }
@@ -134,7 +135,7 @@ record EncodedObjects(@Nonnull List<EncodedObject> blocks) {
                                 label,
                                 block.toString().getBytes(StandardCharsets.UTF_8),
                                 file.location(begin, column),
-                                line));
+                                SourceRange.lines(begin, line)));
                 label = null;
             }
         }
@@ -174,7 +175,7 @@ record EncodedObjects(@Nonnull List<EncodedObject> blocks) {
                                     label,
                                     block.getBytes(StandardCharsets.UTF_8),
                                     file.location(line, header.start()),
-                                    line));
+                                    SourceRange.lines(line, line)));
                 }
             } catch (IOException malformed) {
                 // Skip this literal without logging its contents or hiding a later block.

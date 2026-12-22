@@ -48,6 +48,8 @@ import org.junit.jupiter.api.Test;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.fixture.TrustedCertificates;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.SourceRange;
 import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedCertificate;
 import org.pqca.scan.file.detect.material.DecodedMaterial.EncryptedPrivateKey;
 import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSshCipher;
@@ -70,10 +72,7 @@ class MaterialDecoderTest {
         }
 
         // Check that the PEM wrapper leaves the inner scheme intact.
-        for (EncodedObject object :
-                List.of(
-                        new EncodedObject(Encoding.DER, "", der, LOCATION, 0),
-                        encryptedKeyPem(der))) {
+        for (EncodedObject object : List.of(derObject(der), encryptedKeyPem(der))) {
             EncryptedPrivateKey key = (EncryptedPrivateKey) single(object);
             Pkcs8Scheme scheme = assertInstanceOf(Pkcs8Scheme.class, key.protection());
             assertEquals(PKCSObjectIdentifiers.id_PBES2, scheme.scheme().getAlgorithm());
@@ -95,14 +94,7 @@ class MaterialDecoderTest {
         }
 
         // Decode the block without supplying the encryption password.
-        EncodedObject object =
-                new EncodedObject(
-                        Encoding.PEM,
-                        "RSA PRIVATE KEY",
-                        text.toString().getBytes(StandardCharsets.US_ASCII),
-                        LOCATION,
-                        0);
-
+        EncodedObject object = pemObject("RSA PRIVATE KEY", text.toString());
         EncryptedPrivateKey key = (EncryptedPrivateKey) single(object);
         assertEquals("RSA", key.keyType());
         assertEquals(new PemCipher("AES-256-CBC"), key.protection());
@@ -152,10 +144,8 @@ class MaterialDecoderTest {
         // Wrap the set using the binary and armored forms accepted by the decoder.
         Map<String, EncodedObject> forms =
                 Map.of(
-                        "DER", new EncodedObject(Encoding.DER, "", der, LOCATION, 0),
-                        "BER",
-                                new EncodedObject(
-                                        Encoding.DER, "", Pkcs7Bundles.ber(asn1), LOCATION, 0),
+                        "DER", derObject(der),
+                        "BER", derObject(Pkcs7Bundles.ber(asn1)),
                         "PKCS7", pemObject("PKCS7", Pkcs7Bundles.pem("PKCS7", der)),
                         "CMS", pemObject("CMS", Pkcs7Bundles.pem("CMS", der)),
                         // Some tools label a bundle CERTIFICATE.
@@ -180,8 +170,7 @@ class MaterialDecoderTest {
         DERSequence notACertificate = new DERSequence(new ASN1Integer(7));
         byte[] der = Pkcs7Bundles.der(List.of(first, notACertificate, last));
 
-        List<DecodedMaterial> decoded =
-                decode(new EncodedObject(Encoding.DER, "", der, LOCATION, 0));
+        List<DecodedMaterial> decoded = decode(derObject(der));
         assertEquals(List.of("CN=first", "CN=last"), subjects(decoded));
     }
 
@@ -304,14 +293,13 @@ class MaterialDecoderTest {
     @Test
     void signedDataWithoutCertificatesYieldsNothing() throws Exception {
         byte[] der = Pkcs7Bundles.der(List.of());
-        assertEquals(List.of(), decode(new EncodedObject(Encoding.DER, "", der, LOCATION, 0)));
+        assertEquals(List.of(), decode(derObject(der)));
 
         // Other CMS content types, such as enveloped data, hold no certificate set.
         byte[] enveloped =
                 new ContentInfo(CMSObjectIdentifiers.envelopedData, new DERSequence())
                         .getEncoded(ASN1Encoding.DER);
-        assertEquals(
-                List.of(), decode(new EncodedObject(Encoding.DER, "", enveloped, LOCATION, 0)));
+        assertEquals(List.of(), decode(derObject(enveloped)));
     }
 
     /** The subjects of decoded certificates, sorted, because DER orders a SET OF by encoding. */
@@ -330,9 +318,17 @@ class MaterialDecoderTest {
         }
     }
 
+    private static EncodedObject derObject(byte[] der) {
+        return EncodedObject.wholeFile(FileContent.ofBytes("k.der", der), Encoding.DER);
+    }
+
     private static EncodedObject pemObject(String label, String text) {
         return new EncodedObject(
-                Encoding.PEM, label, text.getBytes(StandardCharsets.US_ASCII), LOCATION, 0);
+                Encoding.PEM,
+                label,
+                text.getBytes(StandardCharsets.US_ASCII),
+                LOCATION,
+                SourceRange.lines(1, (int) text.lines().count()));
     }
 
     private static DecodedMaterial single(EncodedObject object) throws Exception {

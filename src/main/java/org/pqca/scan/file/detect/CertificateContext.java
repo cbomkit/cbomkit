@@ -22,7 +22,8 @@ import jakarta.annotation.Nonnull;
 import org.bouncycastle.cert.X509CertificateHolder;
 
 /** Reports certificates and retains the signed objects for scan-wide issuer verification. */
-public interface CertificateContext extends DetectionSource {
+@FunctionalInterface
+public interface CertificateContext {
     void addCertificate(
             @Nonnull Certificate node,
             @Nonnull X509CertificateHolder holder,

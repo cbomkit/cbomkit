@@ -53,6 +53,24 @@ class FileContentTest {
     }
 
     @Test
+    void embeddedLocationsReferToTheFieldWhileParsingStaysLocal() {
+        // The parent and its decoded field have independent text and line numbers.
+        var parent = FileContent.ofText("secret.yaml", "kind: Secret\ndata:\n  value: YQpi\n");
+        var field = parent.location(3, 9);
+        var content = parent.embedded("a\nb".getBytes(StandardCharsets.UTF_8), field);
+        assertEquals(parent.path(), content.path());
+        assertEquals(2, content.lineAt(2));
+        assertEquals(List.of("a", "b"), content.lines());
+
+        // Both whole-input and line-based evidence identify the encoded scalar.
+        assertEquals(field, content.location());
+        assertEquals(field, content.location(2));
+        assertEquals(field, content.location(2, 1));
+        assertEquals(9, content.location(1).offSet());
+        assertEquals(1, parent.location(1).lineNumber());
+    }
+
+    @Test
     void nulBytesAndInvalidUtf8AreBinary() {
         assertTrue(FileContent.ofBytes("a", new byte[] {'a', 0, 'b'}).text().isEmpty());
         assertTrue(

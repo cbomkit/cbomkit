@@ -17,17 +17,15 @@
  */
 package org.pqca.scan.file.detect;
 
-import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
 
-/** Analyzes decoded material using the enclosing field as evidence. */
+/** Analyzes decoded content and reports successful matches over the enclosing field's range. */
 @FunctionalInterface
 public interface EmbeddedContext {
     void detectEmbedded(
             @Nonnull FileContent content,
-            @Nonnull DetectionLocation location,
-            int lastLine,
+            @Nonnull SourceRange field,
             @Nonnull DetectorChain formats)
             throws IOException;
 }

@@ -77,7 +77,7 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
     public void detect(@Nonnull FileContent file, @Nonnull KeyStoreContext context) {
         // Use the outer field as evidence when the store is embedded.
         KeyStore store = Objects.requireNonNull(probe(file));
-        DetectionLocation source = context.source(file.location());
+        DetectionLocation source = file.location();
         var entries = new Entries();
         @Nullable Configuration status = null;
 

@@ -19,7 +19,6 @@ package org.pqca.scan.file.detect.material;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
-import com.ibm.mapper.utils.DetectionLocation;
 import io.fabric8.kubernetes.api.model.Config;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapList;
@@ -37,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.SourceRange;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -60,7 +60,7 @@ final class KubernetesData {
 
     private KubernetesData() {}
 
-    record Value(@Nonnull FileContent content, @Nonnull DetectionLocation location, int lastLine) {}
+    record Value(@Nonnull FileContent content, @Nonnull SourceRange range) {}
 
     @Nonnull
     static List<Value> in(@Nonnull FileContent file) {
@@ -160,14 +160,15 @@ final class KubernetesData {
         // start of the next field, whose line must remain available to other detectors.
         var start = field.getStartMark();
         var end = field.getEndMark();
-        var location = file.location(start.getLine() + 1, start.getColumn());
+        int firstLine = start.getLine() + 1;
         int lastLine = end.getLine() + 1;
         if (end.getColumn() == 0) {
             lastLine--;
         }
 
-        var content = FileContent.ofBytes(file.path(), decoded);
-        return Optional.of(new Value(content, location, lastLine));
+        // The field's start supplies evidence; its full span determines parent coverage.
+        var content = file.embedded(decoded, file.location(firstLine, start.getColumn()));
+        return Optional.of(new Value(content, SourceRange.lines(firstLine, lastLine)));
     }
 
     @Nonnull

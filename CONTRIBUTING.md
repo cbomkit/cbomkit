@@ -147,7 +147,9 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 [`FileAnalyzer`](src/main/java/org/pqca/scan/file/detect/FileAnalyzer.java) creates a [`FileContext`](src/main/java/org/pqca/scan/file/detect/FileContext.java) for each input. Each [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) checks `supports(file)` and reports findings through `detect(file, context)`. Choose the narrowest reporting interface for `C`: for example, OpenSSH uses `KeyContext`, while PEM uses `MaterialContext` for both keys and certificates.
 
-Report each key, certificate or store with its [`SourceRange`](src/main/java/org/pqca/scan/file/detect/SourceRange.java). `FileContext` tracks coverage from those findings. A whole-file finding stops further detection. Line ranges are one-based and inclusive. Decoded Kubernetes values get their own contexts and reuse only the key, certificate and store detectors. A match inside a decoded value covers just the original field.
+Use [`FileContent.location()`](src/main/java/org/pqca/scan/file/detect/FileContent.java) for evidence in the original file. Report each key, certificate or store with a separate [`SourceRange`](src/main/java/org/pqca/scan/file/detect/SourceRange.java) for coverage in the current input. Line ranges are one-based and inclusive. A whole-file finding stops further detection on that input.
+
+Decoded Kubernetes values get their own `FileContent` and `FileContext` and reuse only the key, certificate and store detectors. All findings inside a decoded value point to the original field in the report. The parent context covers the field's lines only when its decoded content yields a match.
 
 Once the detectors finish, `FileContext.evaluate()` excludes credential matches inside decoded material and prevents sensitive values from appearing in configuration settings. [`ScanContext`](src/main/java/org/pqca/scan/file/detect/ScanContext.java) streams these results and keeps the certificate occurrences and trust declarations needed across files.
 
