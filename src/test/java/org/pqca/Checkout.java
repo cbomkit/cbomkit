@@ -26,7 +26,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.stream.Stream;
+import java.util.Locale;
+import org.pqca.scanning.LanguageAdapter;
 
 /** Sources and expected evidence for both the published and custom language builds. */
 final class Checkout {
@@ -52,16 +53,8 @@ final class Checkout {
 
     /** Use the dependency as the source of truth, independent of CLI discovery. */
     static List<String> bundledLanguages() {
-        return Stream.of("java/Java", "python/Python", "csharp/CSharp", "go/Go", "cpp/Cpp")
-                .filter(name ->
-                        Checkout.class.getResource(
-                                        "/org/pqca/indexing/" + name + "IndexService.class")
-                                != null)
-                .filter(name ->
-                        Checkout.class.getResource(
-                                        "/org/pqca/scanning/" + name + "ScannerService.class")
-                                != null)
-                .map(name -> name.substring(0, name.indexOf('/')))
+        return LanguageAdapter.bundled().keySet().stream()
+                .map(language -> language.name().toLowerCase(Locale.ROOT))
                 .toList();
     }
 
