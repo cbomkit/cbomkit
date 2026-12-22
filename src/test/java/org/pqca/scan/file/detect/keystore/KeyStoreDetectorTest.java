@@ -21,7 +21,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.pqca.scan.file.detect.DetectorTestSupport.*;
 
 import com.ibm.mapper.model.Certificate;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.security.KeyStore;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import org.bouncycastle.asn1.DERBMPString;
 import org.bouncycastle.pkcs.PKCS12PfxPduBuilder;
@@ -32,6 +36,19 @@ import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.scan.file.detect.FileContent;
 
 class KeyStoreDetectorTest {
+    @Test
+    void aTruncatedJksStillClaimsTheInputWithoutReportingEntries() throws Exception {
+        // Keep the JKS magic and version but omit the entry count.
+        byte[] header = HexFormat.of().parseHex("feedfeed00000002");
+        var store = KeyStore.getInstance("JKS");
+        assertThrows(IOException.class, () -> store.load(new ByteArrayInputStream(header), null));
+
+        // The header alone identifies the store, even when loading it fails.
+        var findings = detect(new KeyStoreDetector(), FileContent.ofBytes("store", header));
+        assertTrue(findings.claimed(1));
+        assertTrue(findings.nodes().isEmpty());
+    }
+
     @Test
     void certificateOnlyPkcs12BagsDoNotImplyTrust() throws Exception {
         // Export the same certificate with and without a friendly name.
