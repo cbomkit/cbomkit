@@ -111,7 +111,7 @@ public final class FileContext implements Detector.Findings {
     }
 
     @Override
-    public void addCredential(@Nonnull String rule, @Nonnull FindingLocation location) {
+    public void addCredential(@Nonnull String ruleId, @Nonnull FindingLocation location) {
         // Count physical lines the same way as the configuration parser.
         var lines =
                 switch (location) {
@@ -123,8 +123,8 @@ public final class FileContext implements Detector.Findings {
                 };
 
         // Only the primary match creates evidence. Every part is sensitive, including earlier ones.
-        credentials.add(new Credential(rule, file.path(), lines.primary().first()));
-        markLines(credentialLines, lines);
+        credentials.add(new Credential(ruleId, file.path(), lines.primary().first()));
+        lines.markLines(credentialLines);
     }
 
     @Override
@@ -159,14 +159,7 @@ public final class FileContext implements Detector.Findings {
         if (location instanceof FindingLocation.WholeFile) {
             wholeFileCovered = true;
         } else if (!file.isEmbedded() && location instanceof FindingLocation.LineRanges lines) {
-            markLines(materialLines, lines);
-        }
-    }
-
-    private static void markLines(
-            @Nonnull BitSet covered, @Nonnull FindingLocation.LineRanges lines) {
-        for (var range : lines.ranges()) {
-            covered.set(range.first(), range.last() + 1);
+            lines.markLines(materialLines);
         }
     }
 
@@ -220,13 +213,14 @@ public final class FileContext implements Detector.Findings {
         // Check every contributing range, including the header that supplies the setting's scope.
         Map<String, List<Setting>> byFormat = new LinkedHashMap<>();
         for (var pending : pendingSettings) {
-            if (overlapsSensitiveLines(pending.location())) {
+            var location = pending.location();
+            if (location.overlaps(materialLines) || location.overlaps(credentialLines)) {
                 continue;
             }
 
             // Only the primary range supplies the line reported for a safe setting.
             var setting = pending.setting();
-            var line = file.location(pending.location()).lineNumber();
+            var line = file.location(location).lineNumber();
             byFormat.computeIfAbsent(pending.format(), ignored -> new ArrayList<>())
                     .add(new Setting(setting.scope(), setting.key(), setting.value(), line));
         }
@@ -234,28 +228,5 @@ public final class FileContext implements Detector.Findings {
         // Map assets after filtering so a hidden setting cannot contribute a dependency.
         byFormat.forEach((format, settings) ->
                 nodes.add(ConfigurationMapper.map(format, file.path(), settings)));
-    }
-
-    private boolean overlapsSensitiveLines(@Nonnull FindingLocation location) {
-        return switch (location) {
-            case FindingLocation.WholeFile ignored ->
-                    !materialLines.isEmpty() || !credentialLines.isEmpty();
-            case FindingLocation.LineRanges lines ->
-                    lines.ranges().stream()
-                            .anyMatch(range ->
-                                    overlaps(materialLines, range)
-                                            || overlaps(credentialLines, range));
-        };
-    }
-
-    private static boolean overlaps(@Nonnull BitSet lines, @Nonnull LineRange range) {
-        // Most directives occupy a single line.
-        if (range.first() == range.last()) {
-            return lines.get(range.first());
-        }
-
-        // A continued header can be shared by many settings. Skip directly to the first match.
-        int match = lines.nextSetBit(range.first());
-        return match >= 0 && match <= range.last();
     }
 }

@@ -18,6 +18,7 @@
 package org.pqca.scan.file.detect;
 
 import jakarta.annotation.Nonnull;
+import java.util.BitSet;
 import java.util.List;
 
 /** A whole input or one or more spans. The first span supplies the evidence position. */
@@ -49,12 +50,20 @@ public sealed interface FindingLocation {
 
     boolean contains(int line);
 
+    /** Whether this location includes any marked line. Bit indices are one-based line numbers. */
+    boolean overlaps(@Nonnull BitSet lines);
+
     enum WholeFile implements FindingLocation {
         INSTANCE;
 
         @Override
         public boolean contains(int line) {
             return line > 0;
+        }
+
+        @Override
+        public boolean overlaps(@Nonnull BitSet lines) {
+            return !lines.isEmpty();
         }
     }
 
@@ -81,6 +90,17 @@ public sealed interface FindingLocation {
         @Override
         public boolean contains(int line) {
             return ranges.stream().anyMatch(range -> range.first() <= line && line <= range.last());
+        }
+
+        @Override
+        public boolean overlaps(@Nonnull BitSet lines) {
+            return !lines.isEmpty() && ranges.stream().anyMatch(range -> range.overlaps(lines));
+        }
+
+        void markLines(@Nonnull BitSet lines) {
+            for (var range : ranges) {
+                lines.set(range.first(), range.last() + 1);
+            }
         }
     }
 }

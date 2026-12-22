@@ -18,11 +18,12 @@
 package org.pqca.scan.file.detect;
 
 import jakarta.annotation.Nonnull;
+import java.util.BitSet;
 
 /** One contiguous span of a finding, with one-based, inclusive line numbers. */
 public record LineRange(int first, int last) {
     public LineRange {
-        // The exclusive end must fit in the index used by FileContext.
+        // BitSet.set requires an exclusive end index.
         if (first < 1 || last < first || last == Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Invalid source lines: " + first + ".." + last);
         }
@@ -31,5 +32,16 @@ public record LineRange(int first, int last) {
     @Nonnull
     public static LineRange of(int first, int last) {
         return new LineRange(first, last);
+    }
+
+    boolean overlaps(@Nonnull BitSet lines) {
+        // Most directives occupy a single line.
+        if (first == last) {
+            return lines.get(first);
+        }
+
+        // A continued header can be shared by many settings. Skip directly to the first match.
+        int match = lines.nextSetBit(first);
+        return match >= 0 && match <= last;
     }
 }

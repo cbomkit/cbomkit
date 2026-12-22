@@ -25,8 +25,9 @@ import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.credentials.Betterleaks.Finding;
 
 /**
- * Reports Betterleaks findings as credentials. A credential is named after its rule, e.g. {@code
- * jwt}, and records the line where Betterleaks locates it, never the secret or the text around it.
+ * Reports the matching Betterleaks rule ID and location to {@link CredentialContext}. Rule IDs are
+ * strings defined by the {@code id} field in {@code betterleaks.toml}, so they can change with the
+ * bundled rules. The secret and surrounding text stay in the detector.
  */
 public final class CredentialDetector implements Detector<CredentialContext> {
     @Nonnull private static final String PRIVATE_KEY = "private-key";

@@ -19,8 +19,16 @@ package org.pqca.scan.file.detect;
 
 import jakarta.annotation.Nonnull;
 
-/** Reports a rule and its location in text, with the primary match before any supporting parts. */
+/** Reports credential findings without passing the secret or surrounding text. */
 @FunctionalInterface
 public interface CredentialContext {
-    void addCredential(@Nonnull String rule, @Nonnull FindingLocation location);
+    /**
+     * Reports one credential. Configuration settings that overlap any matched line are excluded.
+     *
+     * @param ruleId the matching rule's identifier, used as the credential name (e.g. {@code jwt})
+     * @param location the whole file or the matched line ranges. The primary range comes first and
+     *     supplies the reported start line. Supporting ranges follow, even if they occur earlier in
+     *     the file. A whole-file match starts on line 1.
+     */
+    void addCredential(@Nonnull String ruleId, @Nonnull FindingLocation location);
 }
