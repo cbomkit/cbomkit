@@ -26,6 +26,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PublicKey;
@@ -37,6 +38,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import land.oras.LayoutRef;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.jcajce.spec.MLKEMParameterSpec;
@@ -356,6 +358,46 @@ class ImageScannerTest {
         component.at("/evidence/occurrences").forEach(occurrences::add);
         occurrences.sort(Comparator.comparing(o -> o.path("location").asText()));
         return JSON.valueToTree(occurrences);
+    }
+
+    @Test
+    void layoutSelectorsFollowNestedIndexesByTagAndDigest() throws Exception {
+        // Add an index alongside the original manifest so implicit selection would be ambiguous.
+        Path path = temp.resolve("layout");
+        byte[] cert = Files.readAllBytes(Path.of("src/test/resources/fixtures/ec-certificate.pem"));
+        var layout = OciImages.write(path, Map.of("cert.pem", cert));
+        var base = LayoutRef.of(layout);
+        var nested = layout.pushIndex(base.withTag("release"), layout.getIndex(base));
+
+        // Both selectors must identify the same index and its referenced manifest.
+        Path report = temp.resolve("report.json");
+        for (String suffix : List.of(":release", "@" + nested.getDescriptor().getDigest())) {
+            CommandResult.run(0, "scan", "image", path + suffix, "-o", report.toString());
+            assertEquals(List.of("cert.pem"), locations(JSON.readTree(report.toFile())));
+        }
+
+        // An unknown selector must not fall back to another image.
+        var missing =
+                CommandResult.run(1, "scan", "image", path + ":missing", "-o", report.toString());
+        assertTrue(missing.err().contains("missing"), missing::err);
+    }
+
+    @Test
+    void layoutRejectsCorruptionAfterTheEndOfTheTar() throws Exception {
+        // Append data outside the tar entries, leaving the manifest digest unchanged.
+        Path path = temp.resolve("layout");
+        var layout = OciImages.write(path, Map.of("empty", EMPTY));
+        var manifest = layout.getManifest(LayoutRef.of(layout).withTag("v1"));
+        String digest = manifest.getLayers().getFirst().getDigest();
+        Path blob = path.resolve("blobs").resolve(digest.replace(':', '/'));
+        Files.write(blob, new byte[] {1}, StandardOpenOption.APPEND);
+
+        // Reading the layer directly must still verify the complete blob.
+        Path report = Files.writeString(temp.resolve("existing.json"), "previous report");
+        var failed =
+                CommandResult.run(1, "scan", "image", path.toString(), "-o", report.toString());
+        assertTrue(failed.err().contains(digest), failed::err);
+        assertEquals("previous report", Files.readString(report));
     }
 
     @Test

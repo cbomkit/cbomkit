@@ -98,6 +98,21 @@
             <artifactId>oras-java-sdk</artifactId>
             <version>0.10.0</version>
         </dependency>
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-compress</artifactId>
+            <version>1.28.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.github.luben</groupId>
+            <artifactId>zstd-jni</artifactId>
+            <version>1.5.7-25</version>
+        </dependency>
+        <dependency>
+            <groupId>commons-io</groupId>
+            <artifactId>commons-io</artifactId>
+            <version>2.22.0</version>
+        </dependency>
         <!-- Keep the provider used by ORAS and the source scanner aligned with PKIX and OpenPGP. -->
         <dependency>
             <groupId>org.bouncycastle</groupId>

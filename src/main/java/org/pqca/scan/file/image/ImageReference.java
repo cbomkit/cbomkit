@@ -19,19 +19,16 @@ package org.pqca.scan.file.image;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import land.oras.ContainerRef;
 import land.oras.LayoutRef;
 
 /** What an image target names: a local OCI layout or a registry image. */
 sealed interface ImageReference {
-    @Nonnull Pattern REGISTRY_SCHEME = Pattern.compile("^(https?)://");
-
     /**
      * An OCI layout directory.
      *
@@ -49,21 +46,20 @@ sealed interface ImageReference {
 
     @Nonnull
     static ImageReference parse(@Nonnull String target) throws IOException {
-        // An explicit HTTP or HTTPS scheme always selects a registry.
-        Matcher scheme = REGISTRY_SCHEME.matcher(target);
-        if (scheme.find()) {
-            return new Remote(
-                    ContainerRef.parse(target.substring(scheme.end())),
-                    scheme.group(1).equals("http"));
+        // ORAS strips the scheme, so remember whether credentials must stay disabled.
+        boolean http = target.startsWith("http://");
+        if (http || target.startsWith("https://")) {
+            return new Remote(ContainerRef.parse(target), http);
         }
 
-        // A directory, optionally qualified by tag or digest, names an on-disk OCI layout.
-        try {
-            Path folder = Path.of(target);
-            if (Files.isDirectory(folder)) {
-                return new Layout(folder, null);
-            }
+        // Prefer a literal directory, even when its name contains a selector delimiter.
+        File directory = new File(target);
+        if (directory.isDirectory()) {
+            return new Layout(directory.toPath(), null);
+        }
 
+        // Split the selector before converting the folder to a Path: Windows rejects tag colons.
+        try {
             LayoutRef local = LayoutRef.parse(target);
             if (Files.isDirectory(local.getFolder())) {
                 return new Layout(local.getFolder(), local.getTag());
@@ -73,7 +69,11 @@ sealed interface ImageReference {
         }
 
         // Keep missing local paths from falling through to a registry lookup.
-        if (target.startsWith("/") || target.startsWith("./") || target.startsWith("../")) {
+        String path = target.replace(File.separatorChar, '/');
+        if (directory.isAbsolute()
+                || path.startsWith("/")
+                || path.startsWith("./")
+                || path.startsWith("../")) {
             throw new IOException("OCI layout directory does not exist: " + target);
         }
 

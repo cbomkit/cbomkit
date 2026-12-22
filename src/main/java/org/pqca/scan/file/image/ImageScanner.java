@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -132,21 +133,20 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull ScanRequest request,
             @Nonnull Consumer<List<INode>> findings)
             throws IOException {
-        // Resolve any platform index and pin the manifest digest used for the entire scan.
-        ManifestSelector selector = new ManifestSelector();
-        Descriptor descriptor = registry.getDescriptor(ref);
-        while (ManifestSelector.isIndex(descriptor.getMediaType())) {
-            ManifestDescriptor selected =
-                    ManifestSelector.select(Index.fromJson(descriptor.getJson()));
-            ref = ref.withDigest(selector.next(selected));
-            descriptor = registry.getDescriptor(ref);
+        // Pin the original response even when the registry omits Docker-Content-Digest.
+        Descriptor root = registry.getDescriptor(ref);
+        String rootDigest = root.getDigest();
+        if (rootDigest == null) {
+            rootDigest = ref.getAlgorithm().digest(root.getJson().getBytes(StandardCharsets.UTF_8));
         }
 
-        if (descriptor.getDigest() != null) {
-            ref = ref.withDigest(ManifestSelector.digest(descriptor.getDigest()));
-        }
-
-        return scanLayers(registry, ref, registry.getManifest(ref), request, findings);
+        // ORAS applies the registry's trust policy when reading each index and the manifest.
+        String digest =
+                ManifestSelector.resolve(
+                        ManifestDescriptor.of(root, rootDigest),
+                        id -> registry.getIndex(ref.withDigest(id)));
+        ContainerRef pinned = ref.withDigest(digest);
+        return scanLayers(registry, pinned, registry.getManifest(pinned), request, findings);
     }
 
     @Nonnull
@@ -165,22 +165,14 @@ public final class ImageScanner implements ScannerPlugin {
         // Select the requested tag or digest from the layout's top-level index.
         OCILayout layout = OCILayout.fromLayoutIndex(folder);
         LayoutRef base = LayoutRef.of(layout);
-        Index index = layout.getIndex(base);
         ManifestDescriptor top =
                 target.selector() == null
-                        ? ManifestSelector.select(index)
-                        : ManifestSelector.tagged(index, target.selector());
+                        ? ManifestSelector.select(layout.getIndex(base))
+                        : ManifestDescriptor.of(
+                                layout.getDescriptor(base.withTag(target.selector())));
 
         // Nested indexes are content-addressed blobs, distinct from the top-level index.json.
-        ManifestDescriptor manifest =
-                new ManifestSelector()
-                        .resolve(top, digest -> Index.fromJson(blob(layout, base, digest)));
-        if (!ManifestSelector.isImageManifest(manifest.getMediaType())) {
-            throw new IOException(
-                    "Expected an OCI or Docker image manifest: " + manifest.getMediaType());
-        }
-
-        String digest = ManifestSelector.digest(manifest.getDigest());
+        String digest = ManifestSelector.resolve(top, id -> Index.fromJson(blob(layout, base, id)));
         return scanLayers(
                 layout, base, Manifest.fromJson(blob(layout, base, digest)), request, findings);
     }
@@ -192,6 +184,19 @@ public final class ImageScanner implements ScannerPlugin {
     }
 
     @Nonnull
+    private static <T extends Ref<T>> InputStream openLayer(
+            @Nonnull OCI<T> store, @Nonnull T ref, @Nonnull Path archive) throws IOException {
+        // ORAS verifies local blobs before opening their streams.
+        if (store instanceof OCILayout) {
+            return store.fetchBlob(ref);
+        }
+
+        // Verify the whole registry download before the tar reader can skip members or padding.
+        store.fetchBlob(ref, archive);
+        return Files.newInputStream(archive, StandardOpenOption.DELETE_ON_CLOSE);
+    }
+
+    @Nonnull
     private <T extends Ref<T>> ScanMetadata scanLayers(
             @Nonnull OCI<T> store,
             @Nonnull T ref,
@@ -199,25 +204,14 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull ScanRequest request,
             @Nonnull Consumer<List<INode>> findings)
             throws IOException {
-        // Spool regular file bodies under generated names. Archive paths only exist in the logical
-        // overlay.
+        // Apply layers in order, keeping archive paths inside the logical overlay.
         try (LayerFilesystem filesystem = new LayerFilesystem()) {
             int layers = manifest.getLayers().size();
             LOG.info("Reading {} image layer{}...", layers, layers == 1 ? "" : "s");
             for (Layer layer : manifest.getLayers()) {
-                // ORAS verifies the complete compressed blob before tar readers skip padding or
-                // members.
-                Path archive = filesystem.archive();
-                try (InputStream download =
-                        store.fetchBlob(
-                                ref.withDigest(ManifestSelector.digest(layer.getDigest())))) {
-                    Files.copy(download, archive);
-                }
-
-                try (InputStream blob = Files.newInputStream(archive)) {
+                T source = ref.withDigest(ManifestSelector.digest(layer.getDigest()));
+                try (InputStream blob = openLayer(store, source, filesystem.archive())) {
                     filesystem.apply(layer.getMediaType(), blob);
-                } finally {
-                    Files.deleteIfExists(archive);
                 }
             }
 

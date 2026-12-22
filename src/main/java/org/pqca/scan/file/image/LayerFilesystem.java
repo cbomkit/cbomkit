@@ -34,8 +34,10 @@ import java.util.TreeMap;
 import java.util.zip.GZIPInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.io.file.PathUtils;
 import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
+import org.pqca.scan.file.detect.FileContent;
 
 final class LayerFilesystem implements FileTree, AutoCloseable {
     private enum Kind {
@@ -49,7 +51,16 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             @Nonnull String name,
             @Nonnull Kind kind,
             @Nullable Path body,
-            @Nullable String target) {}
+            @Nullable String target) {
+        boolean canLink() {
+            return kind == Kind.FILE || kind == Kind.SPECIAL;
+        }
+
+        @Nonnull
+        Entry alias(@Nonnull String name) {
+            return new Entry(name, kind, body, null);
+        }
+    }
 
     @Nonnull private final Path spool = Files.createTempDirectory("cbomkit-image-");
     @Nonnull private final NavigableMap<String, Entry> visible = new TreeMap<>();
@@ -152,6 +163,11 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             return new Entry(path, Kind.SPECIAL, null, null);
         }
 
+        // A skipped file still hides lower entries and can be the target of a hard link.
+        if (!FileContent.isScannableSize(header.getRealSize())) {
+            return new Entry(path, Kind.FILE, null, null);
+        }
+
         // Use an opaque local filename, including on case-insensitive hosts.
         Path body = Files.createTempFile(spool, "file-", "");
         try (OutputStream out = Files.newOutputStream(body)) {
@@ -198,11 +214,12 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             remove(entry.name);
         }
 
-        // Capture the target's current contents even if a later entry replaces the target name.
-        if (entry.target != null
-                && visible.containsKey(entry.target)
-                && visible.get(entry.target).kind == Kind.FILE) {
-            entry = resolveLink(entry);
+        // Capture the target now, even if a later entry replaces the target name.
+        if (entry.target != null) {
+            Entry target = visible.get(entry.target);
+            if (target != null && target.canLink()) {
+                entry = target.alias(entry.name);
+            }
         }
         visible.put(entry.name, entry);
     }
@@ -216,12 +233,12 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             target = visible.get(target.target);
         }
 
-        // A hard link must resolve to a regular file with a stored body.
-        if (target == null || target.kind != Kind.FILE) {
+        // An alias of a symlink or device stays special. Never follow it to a file.
+        if (target == null || !target.canLink()) {
             throw new IOException("Unresolvable file hard link in layer: " + link.name);
         }
 
-        return new Entry(link.name, Kind.FILE, target.body, null);
+        return target.alias(link.name);
     }
 
     private void remove(@Nonnull String name) {
@@ -237,7 +254,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         }
     }
 
-    /** Visits the regular files that survive every layer, by their path in the image. */
+    /** Visits scannable regular files that survive every layer, by their path in the image. */
     @Override
     public void forEach(@Nonnull Visitor visitor) throws IOException {
         for (Entry entry : visible.values()) {
@@ -249,13 +266,6 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
 
     @Override
     public void close() throws IOException {
-        // Remove the spooled files before deleting their directory.
-        try (var files = Files.newDirectoryStream(spool)) {
-            for (Path file : files) {
-                Files.delete(file);
-            }
-        }
-
-        Files.delete(spool);
+        PathUtils.deleteDirectory(spool);
     }
 }

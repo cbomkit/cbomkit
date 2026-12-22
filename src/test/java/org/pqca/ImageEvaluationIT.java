@@ -35,7 +35,9 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import land.oras.ContainerRef;
 import land.oras.CopyUtils;
+import land.oras.Index;
 import land.oras.LayoutRef;
+import land.oras.ManifestDescriptor;
 import land.oras.OCILayout;
 import land.oras.Registry;
 import org.cyclonedx.Version;
@@ -104,15 +106,21 @@ class ImageEvaluationIT {
             ContainerRef remote = ContainerRef.parse(address + "/fixtures/overlay:v1");
             LayoutRef source = LayoutRef.of(layout).withTag("v1");
             CopyUtils.copy(layout, source, registry, remote, CopyUtils.CopyOptions.shallow());
-            assertEquals(
-                    layout.getDescriptor(source).getDigest(),
-                    registry.getDescriptor(remote).getDigest());
+            var manifest = ManifestDescriptor.of(registry.getDescriptor(remote));
+            assertEquals(layout.getDescriptor(source).getDigest(), manifest.getDigest());
 
-            // Compare the registry scan with the same layout and directory.
-            String target = endpoint.resolve("/fixtures/overlay:v1").toString();
-            run(temp, Map.of(), "scan", "image", target, "-o", "registry.json");
-            assertEquals(
-                    expected, graph(readReport(temp.resolve("registry.json"), Version.VERSION_17)));
+            // Reach the same image directly and through two digest-addressed indexes.
+            var inner =
+                    registry.pushIndex(
+                            remote.withTag("inner"), Index.fromManifests(List.of(manifest)));
+            registry.pushIndex(
+                    remote.withTag("nested"), Index.fromManifests(List.of(inner.getDescriptor())));
+            for (String tag : List.of("v1", "nested")) {
+                String target = endpoint.resolve("/fixtures/overlay:" + tag).toString();
+                String output = "registry-" + tag + ".json";
+                run(temp, Map.of(), "scan", "image", target, "-o", output);
+                assertEquals(expected, graph(readReport(temp.resolve(output), Version.VERSION_17)));
+            }
         } finally {
             docker("rm", "-f", container);
         }

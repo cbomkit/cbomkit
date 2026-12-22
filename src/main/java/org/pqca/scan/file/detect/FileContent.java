@@ -62,12 +62,16 @@ public final class FileContent {
         this.origin = origin;
     }
 
+    /** Check the uncompressed size before reading a file or spooling an image entry. */
+    public static boolean isScannableSize(long size) {
+        return size > 0 && size <= MAX_SIZE;
+    }
+
     /** Reads a file that a detector can analyze, or nothing for empty and oversized files. */
     @Nonnull
     public static Optional<FileContent> read(@Nonnull ScanFile file) throws IOException {
         // Skip empty and oversized files before allocating a buffer.
-        long size = Files.size(file.contents());
-        if (size == 0 || size > MAX_SIZE) {
+        if (!isScannableSize(Files.size(file.contents()))) {
             return Optional.empty();
         }
 

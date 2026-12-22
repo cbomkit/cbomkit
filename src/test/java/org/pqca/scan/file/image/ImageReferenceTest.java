@@ -22,8 +22,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import land.oras.Index;
 import land.oras.ManifestDescriptor;
+import land.oras.Platform;
+import land.oras.utils.Const;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pqca.scan.file.image.ImageReference.Layout;
@@ -34,9 +37,16 @@ class ImageReferenceTest {
 
     @Test
     void aDirectoryIsALayoutAndAQualifiedDirectoryKeepsItsSelector() throws Exception {
+        // A selector belongs to the layout even on systems that disallow colons in paths.
         Path layout = Files.createDirectory(temp.resolve("layout"));
+        String digest = "sha256:" + "a".repeat(64);
         assertEquals(new Layout(layout, null), ImageReference.parse(layout.toString()));
         assertEquals(new Layout(layout, "v1"), ImageReference.parse(layout + ":v1"));
+        assertEquals(new Layout(layout, digest), ImageReference.parse(layout + "@" + digest));
+
+        // A literal directory wins over an apparent selector.
+        Path literal = Files.createDirectory(temp.resolve("layout@data"));
+        assertEquals(new Layout(literal, null), ImageReference.parse(literal.toString()));
     }
 
     @Test
@@ -57,24 +67,34 @@ class ImageReferenceTest {
     }
 
     @Test
-    void selectsTheTaggedManifestOrTheSoleOne() throws Exception {
-        // Give the sole manifest both a tag and a digest.
-        String digest = "sha256:" + "a".repeat(64);
-        Index index =
-                Index.fromJson(
-                        """
-                        {"schemaVersion":2,"manifests":[
-                          {"mediaType":"application/vnd.oci.image.manifest.v1+json","size":1,
-                           "digest":"%s","annotations":{"org.opencontainers.image.ref.name":"v1"}}]}
-                        """
-                                .formatted(digest));
+    void selectsASoleManifestOrOneLinuxHostMatchAcrossVariants() throws Exception {
+        // Only a multi-platform index needs an explicit match.
+        var plain =
+                ManifestDescriptor.of(
+                        Const.DEFAULT_MANIFEST_MEDIA_TYPE, "sha256:" + "a".repeat(64), 1);
+        var windows = plain.withPlatform(Platform.windowsAmd64());
+        assertSame(plain, ManifestSelector.select(Index.fromManifests(List.of(plain))));
+        assertThrows(
+                IOException.class,
+                () -> ManifestSelector.select(Index.fromManifests(List.of(plain, windows))));
 
-        // Check that implicit and explicit selection agree.
-        ManifestDescriptor sole = ManifestSelector.select(index);
-        assertEquals(digest, sole.getDigest());
-        assertEquals(digest, ManifestSelector.tagged(index, "v1").getDigest());
-        assertEquals(digest, ManifestSelector.tagged(index, digest).getDigest());
-        assertThrows(IOException.class, () -> ManifestSelector.tagged(index, "v2"));
+        // A CPU variant can match the host, but two variants are ambiguous.
+        String arch =
+                switch (System.getProperty("os.arch")) {
+                    case "aarch64" -> "arm64";
+                    case "x86_64" -> "amd64";
+                    default -> System.getProperty("os.arch");
+                };
+        var variant = plain.withPlatform(Platform.of("linux", arch, "v8"));
+        var other =
+                ManifestDescriptor.of(
+                                Const.DOCKER_MANIFEST_MEDIA_TYPE, "sha256:" + "b".repeat(64), 1)
+                        .withPlatform(Platform.of("linux", arch));
+        assertSame(
+                variant, ManifestSelector.select(Index.fromManifests(List.of(windows, variant))));
+        assertThrows(
+                IOException.class,
+                () -> ManifestSelector.select(Index.fromManifests(List.of(variant, other))));
     }
 
     @Test
@@ -86,30 +106,13 @@ class ImageReferenceTest {
         // Build an index that points back to its own descriptor.
         String digest = "sha256:" + "b".repeat(64);
         ManifestDescriptor nested =
-                Index.fromJson(
-                                """
-                                {"schemaVersion":2,"manifests":[
-                                  {"mediaType":"application/vnd.oci.image.index.v1+json","size":1,
-                                   "digest":"%s"}]}
-                                """
-                                        .formatted(digest))
-                        .getManifests()
-                        .getFirst();
-
-        Index loop =
-                Index.fromJson(
-                        """
-                        {"schemaVersion":2,"manifests":[
-                          {"mediaType":"application/vnd.oci.image.index.v1+json","size":1,
-                           "digest":"%s"}]}
-                        """
-                                .formatted(digest));
+                ManifestDescriptor.of(Const.DEFAULT_INDEX_MEDIA_TYPE, digest, 1);
+        Index loop = Index.fromManifests(List.of(nested));
 
         // Expect the repeated digest to stop traversal.
         IOException cycle =
                 assertThrows(
-                        IOException.class,
-                        () -> new ManifestSelector().resolve(nested, unused -> loop));
+                        IOException.class, () -> ManifestSelector.resolve(nested, unused -> loop));
         assertEquals("Cycle in OCI image index", cycle.getMessage());
     }
 }

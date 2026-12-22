@@ -22,12 +22,11 @@ import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import land.oras.Index;
 import land.oras.ManifestDescriptor;
+import land.oras.Platform;
 import land.oras.utils.Const;
 
 /** Chooses one image manifest from an image index, following nested indexes. */
@@ -36,51 +35,29 @@ final class ManifestSelector {
     private static final Pattern DIGEST =
             Pattern.compile("sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128}");
 
-    @FunctionalInterface
-    interface IndexReader {
-        /** Reads the image index with the given digest. */
-        @Nonnull
-        Index read(@Nonnull String digest) throws IOException;
-    }
+    private ManifestSelector() {}
 
-    @Nonnull private final Set<String> seen = new HashSet<>();
-
-    /** The image manifest an index resolves to, reading nested indexes on the way. */
+    /** Follow nested indexes to the digest of one image manifest. */
     @Nonnull
-    ManifestDescriptor resolve(@Nonnull ManifestDescriptor selected, @Nonnull IndexReader reader)
+    static String resolve(
+            @Nonnull ManifestDescriptor selected, @Nonnull Function<String, Index> readIndex)
             throws IOException {
+        // Check each digest before fetching it, including on a cycle back to the first index.
+        var seen = new HashSet<String>();
         while (isIndex(selected.getMediaType())) {
-            selected = select(reader.read(next(selected)));
-        }
-
-        return selected;
-    }
-
-    /** The digest of a descriptor to read next. Fails on a cycle of nested indexes. */
-    @Nonnull
-    String next(@Nonnull ManifestDescriptor selected) throws IOException {
-        String digest = digest(selected.getDigest());
-        if (!seen.add(digest)) {
-            throw new IOException("Cycle in OCI image index");
-        }
-
-        return digest;
-    }
-
-    /** The manifest a tag or digest names, from a layout's top-level index. */
-    @Nonnull
-    static ManifestDescriptor tagged(@Nonnull Index index, @Nonnull String selector)
-            throws IOException {
-        for (ManifestDescriptor manifest : index.getManifests()) {
-            @Nullable Map<String, String> annotations = manifest.getAnnotations();
-            if (selector.equals(manifest.getDigest())
-                    || annotations != null
-                            && selector.equals(annotations.get(Const.ANNOTATION_REF))) {
-                return manifest;
+            String digest = digest(selected.getDigest());
+            if (!seen.add(digest)) {
+                throw new IOException("Cycle in OCI image index");
             }
+            selected = select(readIndex.apply(digest));
         }
 
-        throw new IOException("Unknown OCI layout tag or digest: " + selector);
+        // An index can also contain artifacts that have no image filesystem.
+        if (!isImageManifest(selected.getMediaType())) {
+            throw new IOException(
+                    "Expected an OCI or Docker image manifest: " + selected.getMediaType());
+        }
+        return digest(selected.getDigest());
     }
 
     /** A sole manifest, or else the unique Linux manifest for the host CPU. */
@@ -92,15 +69,14 @@ final class ManifestSelector {
             return manifests.getFirst();
         }
 
-        // For a multi-platform index, require exactly one Linux image for this host.
+        // Match CPU variants too, but never silently choose the first of several matches.
         String arch = hostArchitecture();
         List<ManifestDescriptor> matches =
-                manifests.stream()
-                        .filter(m ->
-                                m.getPlatformOrNull() != null
-                                        && "linux".equals(m.getPlatform().os())
-                                        && arch.equals(m.getPlatform().architecture()))
-                        .toList();
+                index.filter(
+                        Platform.of("linux", arch),
+                        (candidate, host) ->
+                                candidate.os().equals(host.os())
+                                        && candidate.architecture().equals(host.architecture()));
         if (matches.size() != 1) {
             throw new IOException(
                     "Image index has no unique linux/"
@@ -111,12 +87,12 @@ final class ManifestSelector {
         return matches.getFirst();
     }
 
-    static boolean isIndex(@Nullable String mediaType) {
+    private static boolean isIndex(@Nullable String mediaType) {
         return Const.DEFAULT_INDEX_MEDIA_TYPE.equals(mediaType)
                 || Const.DOCKER_INDEX_MEDIA_TYPE.equals(mediaType);
     }
 
-    static boolean isImageManifest(@Nullable String mediaType) {
+    private static boolean isImageManifest(@Nullable String mediaType) {
         return Const.DEFAULT_MANIFEST_MEDIA_TYPE.equals(mediaType)
                 || Const.DOCKER_MANIFEST_MEDIA_TYPE.equals(mediaType);
     }
@@ -124,10 +100,10 @@ final class ManifestSelector {
     /** A supported content digest, validated before it is used to address a blob. */
     @Nonnull
     static String digest(@Nullable String value) throws IOException {
-        return Optional.ofNullable(value)
-                .filter(digest -> DIGEST.matcher(digest).matches())
-                .orElseThrow(
-                        () -> new IOException("Invalid or unsupported image descriptor digest"));
+        if (value == null || !DIGEST.matcher(value).matches()) {
+            throw new IOException("Invalid or unsupported image descriptor digest");
+        }
+        return value;
     }
 
     @Nonnull
