@@ -23,6 +23,7 @@ import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.PrivateKey;
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -31,6 +32,8 @@ import java.util.List;
 import java.util.Map;
 import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.config.ConfigurationMapper;
+import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
+import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator.Block;
 
 /**
  * Collects detector findings for one file or decoded value. After detection, {@link #evaluate()}
@@ -39,6 +42,7 @@ import org.pqca.scan.file.detect.config.ConfigurationMapper;
 public final class FileContext implements Detector.Findings {
     @Nonnull private final FileContent file;
     @Nonnull private final DetectorChain embeddedDetectors;
+    @Nullable private List<Block> armoredBlocks;
 
     record TrustAnchor(@Nonnull String path, @Nonnull FindingLocation location) {}
 
@@ -73,6 +77,16 @@ public final class FileContext implements Detector.Findings {
     @Nonnull
     public FileContent file() {
         return file;
+    }
+
+    /** Locate blocks on first use so PEM, OpenPGP and OpenSSH share the same source ranges. */
+    @Override
+    @Nonnull
+    public List<Block> armoredBlocks() {
+        if (armoredBlocks == null) {
+            armoredBlocks = ArmoredBlockLocator.inText(file);
+        }
+        return armoredBlocks;
     }
 
     @Override

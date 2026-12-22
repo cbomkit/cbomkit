@@ -26,18 +26,18 @@ import org.pqca.scan.file.detect.FileContent;
 /** Inspects one layer of base64 values in Kubernetes manifests and kubeconfigs. */
 public final class KubernetesDetector implements Detector<EmbeddedContext> {
     @Override
-    public boolean supports(@Nonnull FileContent file) {
+    public void detect(@Nonnull FileContent file, @Nonnull EmbeddedContext context)
+            throws IOException {
+        if (mayContainBinaryFields(file.text().orElse(""))) {
+            KubernetesParser.parse(file, context);
+        }
+    }
+
+    private static boolean mayContainBinaryFields(@Nonnull String text) {
         // Kubeconfigs often have no extension. Check field names before loading YAML.
-        String text = file.text().orElse("");
         return (text.contains("Secret") && text.contains("data"))
                 || text.contains("binaryData")
                 || (text.contains("-data")
                         && (text.contains("clusters") || text.contains("users")));
-    }
-
-    @Override
-    public void detect(@Nonnull FileContent file, @Nonnull EmbeddedContext context)
-            throws IOException {
-        KubernetesParser.parse(file, context);
     }
 }

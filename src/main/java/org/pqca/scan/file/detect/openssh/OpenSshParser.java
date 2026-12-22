@@ -39,11 +39,11 @@ import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.crypto.util.OpenSSHPublicKeyUtil;
 import org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory;
 import org.bouncycastle.util.io.pem.PemReader;
+import org.pqca.scan.file.detect.ArmoredKeyContext;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyContext;
 import org.pqca.scan.file.detect.mapping.KeyMapper;
-import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
 
 /** Reads SSH public keys, OpenSSH certificates and the clear headers of private keys. */
 final class OpenSshParser {
@@ -68,11 +68,11 @@ final class OpenSshParser {
     /** The OpenSSH cipher and KDF names, plus the unsigned bcrypt round count when available. */
     record OpenSshCipher(@Nonnull String cipher, @Nonnull String kdf, @Nullable Long rounds) {}
 
-    static boolean hasPrivateKeyHeader(@Nonnull String text) {
+    private static boolean hasPrivateKeyHeader(@Nonnull String text) {
         return text.contains(PRIVATE_HEADER);
     }
 
-    static boolean mayContainPublicKey(@Nonnull String text) {
+    private static boolean mayContainPublicKey(@Nonnull String text) {
         return text.contains(Ssh2PublicKeyEntryDecoder.BEGIN_MARKER)
                 || looksLikeAuthorizedKey(text);
     }
@@ -82,7 +82,7 @@ final class OpenSshParser {
         return text.contains("AAAA") && (text.contains("ssh-") || text.contains("ecdsa-"));
     }
 
-    static void parse(@Nonnull FileContent file, @Nonnull KeyContext context) {
+    static void parse(@Nonnull FileContent file, @Nonnull ArmoredKeyContext context) {
         // A file can contain both public entries and armored private keys.
         String text = file.text().orElse("");
         if (mayContainPublicKey(text)) {
@@ -193,9 +193,10 @@ final class OpenSshParser {
         return SubjectPublicKeyInfo.getInstance(subject.getEncoded());
     }
 
-    private static void parsePrivateKeys(@Nonnull FileContent file, @Nonnull KeyContext context) {
+    private static void parsePrivateKeys(
+            @Nonnull FileContent file, @Nonnull ArmoredKeyContext context) {
         // The shared locator also finds armor inside escaped string literals.
-        for (var block : ArmoredBlockLocator.inText(file)) {
+        for (var block : context.armoredBlocks()) {
             if (!PRIVATE_KEY.equals(block.label())) {
                 continue;
             }

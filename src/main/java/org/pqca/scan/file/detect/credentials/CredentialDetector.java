@@ -40,15 +40,15 @@ public final class CredentialDetector implements Detector<CredentialContext> {
     }
 
     @Override
-    public boolean supports(@Nonnull FileContent file) {
-        return file.text().isPresent();
-    }
-
-    @Override
     public void detect(@Nonnull FileContent file, @Nonnull CredentialContext context) {
+        // Credential rules apply only to text inputs.
+        var text = file.text();
+        if (text.isEmpty()) {
+            return;
+        }
+
         // Scan the full text so matches retain their original line numbers.
-        List<Finding> matches =
-                Betterleaks.defaultRules().scan(file.path(), file.text().orElseThrow(), minimum);
+        List<Finding> matches = Betterleaks.defaultRules().scan(file.path(), text.get(), minimum);
 
         // Vendor patterns can also match inside the base64 body of a private key.
         List<Finding> privateKeys =

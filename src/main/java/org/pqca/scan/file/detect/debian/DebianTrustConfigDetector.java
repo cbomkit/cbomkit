@@ -26,12 +26,12 @@ import org.pqca.scan.file.detect.TrustAnchorContext;
 /** Debian selects packaged CA certificates by name, independently of traversal order. */
 public final class DebianTrustConfigDetector implements Detector<TrustAnchorContext> {
     @Override
-    public boolean supports(@Nonnull FileContent file) {
-        return file.path().equals("etc/ca-certificates.conf") && file.text().isPresent();
-    }
-
-    @Override
     public void detect(@Nonnull FileContent file, @Nonnull TrustAnchorContext context) {
+        // Debian's trust declarations apply only in the system selection file.
+        if (!file.path().equals("etc/ca-certificates.conf") || file.text().isEmpty()) {
+            return;
+        }
+
         // Only enabled entries under the shared CA directory qualify.
         var lines = file.lines();
         for (int index = 0; index < lines.size(); index++) {

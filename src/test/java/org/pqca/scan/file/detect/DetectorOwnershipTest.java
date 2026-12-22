@@ -38,10 +38,8 @@ class DetectorOwnershipTest {
         String escaped = key.replace("\r", "\\r").replace("\n", "\\n");
         for (String text : List.of(key, "key = \"" + escaped + "\"")) {
             var file = FileContent.ofText("keys.pem", text);
-            assertTrue(ssh.supports(file));
-            assertFalse(pem.supports(file));
 
-            // Even when called directly, PEM must leave this block untouched.
+            // PEM must leave the block available for OpenSSH.
             var context = new FileContext(file);
             pem.detect(file, context);
             assertFalse(context.covered(1));

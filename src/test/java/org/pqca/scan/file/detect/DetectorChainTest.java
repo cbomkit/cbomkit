@@ -25,11 +25,12 @@ import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.ILocatedNode;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PrivateKey;
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.ByteArrayOutputStream;
 import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
-import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
@@ -43,21 +44,17 @@ import org.pqca.scan.file.detect.openssh.OpenSshDetector;
 
 class DetectorChainTest {
     @Test
-    void checksSupportUntilAFindingCoversTheWholeFile() throws Exception {
-        // Record eligibility and detection separately so a rejected detector cannot silently run.
+    void runsDetectorsInOrderUntilAFindingCoversTheWholeFile() throws Exception {
+        // Record each visit, including detectors that have no findings.
         var calls = new ArrayList<String>();
-        record Probe(String name, boolean supported, FindingLocation location, List<String> calls)
+        record TestDetector(String name, @Nullable FindingLocation location, List<String> calls)
                 implements Detector<KeyContext> {
             @Override
-            public boolean supports(@NonNull FileContent file) {
-                calls.add("check " + name);
-                return supported;
-            }
-
-            @Override
-            public void detect(@NonNull FileContent file, @NonNull KeyContext context) {
-                calls.add("detect " + name);
-                context.addKey(new PrivateKey(file.location(location), name), location);
+            public void detect(@Nonnull FileContent file, @Nonnull KeyContext context) {
+                calls.add(name);
+                if (location != null) {
+                    context.addKey(new PrivateKey(file.location(location), name), location);
+                }
             }
         }
 
@@ -65,15 +62,49 @@ class DetectorChainTest {
         var line = FindingLocation.line(1);
         var detectors =
                 List.of(
-                        new Probe("skip", false, line, calls),
-                        new Probe("line", true, line, calls),
-                        new Probe("file", true, FindingLocation.wholeFile(), calls),
-                        new Probe("later", true, line, calls));
+                        new TestDetector("skip", null, calls),
+                        new TestDetector("line", line, calls),
+                        new TestDetector("file", FindingLocation.wholeFile(), calls),
+                        new TestDetector("later", line, calls));
         var chain = new DetectorChain(detectors);
         chain.detect(new FileContext(FileContent.ofText("input", "a\nb")));
-        assertEquals(
-                List.of("check skip", "check line", "detect line", "check file", "detect file"),
-                calls);
+        assertEquals(List.of("skip", "line", "file"), calls);
+    }
+
+    @Test
+    void armoredContextsShareBlocksOnlyWithinOneFileContext() {
+        // Key and material detectors see the same blocks through their own interfaces.
+        var file =
+                FileContent.ofText("keys", "-----BEGIN EXAMPLE-----\nabc\n-----END EXAMPLE-----");
+        var context = new FileContext(file);
+        ArmoredKeyContext keys = context;
+        ArmoredMaterialContext material = context;
+        var blocks = keys.armoredBlocks();
+        assertEquals(1, blocks.size());
+        assertSame(blocks, material.armoredBlocks());
+
+        // A separate analysis of the same content has its own block list.
+        var other = new FileContext(file);
+        assertEquals(blocks, other.armoredBlocks());
+        assertNotSame(blocks, other.armoredBlocks());
+    }
+
+    @Test
+    void textDetectorsSkipBinaryInputsAndRespectConfigurationNames() throws Exception {
+        // A familiar file name cannot make binary data suitable for text scanning.
+        var chain =
+                new DetectorChain(
+                        List.of(
+                                new CredentialDetector(Confidence.DEFAULT),
+                                new OpenSslConfigDetector()));
+        var binary = new FileContext(FileContent.ofBytes("openssl.cnf", new byte[] {0, 1}));
+        chain.detect(binary);
+        assertTrue(binary.evaluate().isEmpty());
+
+        // A directive in an unrelated text file must not create an OpenSSL configuration.
+        var text = new FileContext(FileContent.ofText("notes.txt", "MinProtocol = TLSv1.2\n"));
+        chain.detect(text);
+        assertTrue(text.evaluate().isEmpty());
     }
 
     @Test

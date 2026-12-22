@@ -41,10 +41,9 @@ import org.bouncycastle.openpgp.PGPSecretKeyRing;
 import org.bouncycastle.openpgp.PGPUtil;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyConverter;
+import org.pqca.scan.file.detect.ArmoredKeyContext;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
-import org.pqca.scan.file.detect.KeyContext;
-import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
 
 /** Reads armored and binary key rings without decrypting secret packets or exporting user IDs. */
 final class OpenPgpParser {
@@ -63,17 +62,17 @@ final class OpenPgpParser {
      */
     record OpenPgpProtection(int usage, int cipher, int aead, @Nullable Specifier s2k) {}
 
-    static boolean hasPacketHeader(@Nonnull FileContent file) {
+    private static boolean hasPacketHeader(@Nonnull FileContent file) {
         // Both OpenPGP packet header formats set the high bit of the first octet.
         byte[] bytes = file.bytes();
         return bytes.length > 0 && bytes[0] < 0;
     }
 
-    static boolean hasArmor(@Nonnull FileContent file) {
+    private static boolean hasArmor(@Nonnull FileContent file) {
         return file.text().orElse("").contains("-----BEGIN PGP ");
     }
 
-    static void parse(@Nonnull FileContent file, @Nonnull KeyContext context) {
+    static void parse(@Nonnull FileContent file, @Nonnull ArmoredKeyContext context) {
         // Only a successfully decoded binary stream can claim the whole input.
         if (hasPacketHeader(file)) {
             var location = FindingLocation.wholeFile();
@@ -90,9 +89,10 @@ final class OpenPgpParser {
         }
     }
 
-    private static void parseArmoredBlocks(@Nonnull FileContent file, @Nonnull KeyContext context) {
+    private static void parseArmoredBlocks(
+            @Nonnull FileContent file, @Nonnull ArmoredKeyContext context) {
         // Ignore other armor, including PGP messages and detached signatures.
-        for (var block : ArmoredBlockLocator.inText(file)) {
+        for (var block : context.armoredBlocks()) {
             if (!block.label().equals("PGP PUBLIC KEY BLOCK")
                     && !block.label().equals("PGP PRIVATE KEY BLOCK")) {
                 continue;

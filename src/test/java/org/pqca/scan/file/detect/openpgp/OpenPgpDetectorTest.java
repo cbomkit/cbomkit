@@ -48,7 +48,6 @@ import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyPair;
 import org.bouncycastle.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.FileContext;
 
 class OpenPgpDetectorTest {
     @Test
@@ -178,11 +177,7 @@ class OpenPgpDetectorTest {
         // The UTF-8 prefix looks like a packet header. A failed binary decode must try armor.
         String prefix = "é\n" + broken;
         FileContent file = FileContent.ofText("keys.asc", prefix + block + "after\n");
-        var detector = new OpenPgpDetector();
-        FileContext context = new FileContext(file);
-        assertTrue(detector.supports(file));
-        detector.detect(file, context);
-        Findings findings = new Findings(context.evaluate(), context);
+        Findings findings = detect(new OpenPgpDetector(), file);
         assertEquals(1, findings.nodes().size());
         var secret = assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
         assertTrue(secret.getSecuredBy().isEmpty());

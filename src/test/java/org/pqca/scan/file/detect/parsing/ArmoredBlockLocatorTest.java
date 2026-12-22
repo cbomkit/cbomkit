@@ -27,7 +27,7 @@ import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator.Block;
 
 class ArmoredBlockLocatorTest {
     @Test
-    void cachesCompleteBlocksWithoutInterpretingTheirLabels() {
+    void locatesCompleteBlocksWithoutInterpretingTheirLabels() {
         // An incomplete block must leave later headers available to every detector.
         String first = "-----BEGIN EXAMPLE-----\nabc\n-----END EXAMPLE-----\n";
         String second = "-----BEGIN OTHER-----\ndef\n-----END OTHER-----";
@@ -41,7 +41,6 @@ class ArmoredBlockLocatorTest {
 
         // Preserve the original locations after removing indentation and escapes.
         var blocks = ArmoredBlockLocator.inText(file);
-        assertSame(blocks, ArmoredBlockLocator.inText(file));
         assertFalse(blocks.toString().contains("abc"));
         assertFalse(blocks.toString().contains("def"));
         assertEquals(

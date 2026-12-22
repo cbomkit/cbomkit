@@ -37,7 +37,7 @@ public final class DetectorTestSupport {
     private DetectorTestSupport() {}
 
     public static Findings detect(Detector<? super Detector.Findings> detector, FileContent file) {
-        // Use the production support check and reporting context for a single detector.
+        // Run a single detector through the production chain and reporting context.
         var context = new FileContext(file);
         assertDoesNotThrow(() -> new DetectorChain(List.of(detector)).detect(context));
 

@@ -19,13 +19,12 @@ package org.pqca.scan.file.detect.pem;
 
 import jakarta.annotation.Nonnull;
 import java.util.Set;
+import org.pqca.scan.file.detect.ArmoredMaterialContext;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.MaterialContext;
-import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
 
 /** Recognizes keys, certificates, requests and bundles in PEM armor. */
-public final class PemDetector implements Detector<MaterialContext> {
+public final class PemDetector implements Detector<ArmoredMaterialContext> {
     @Nonnull
     private static final Set<String> LABELS =
             Set.of(
@@ -45,15 +44,9 @@ public final class PemDetector implements Detector<MaterialContext> {
                     "CMS");
 
     @Override
-    public boolean supports(@Nonnull FileContent file) {
-        return file.text().orElse("").contains("-----BEGIN ")
-                && ArmoredBlockLocator.inText(file).stream()
-                        .anyMatch(block -> LABELS.contains(block.label()));
-    }
-
-    @Override
-    public void detect(@Nonnull FileContent file, @Nonnull MaterialContext context) {
-        for (var block : ArmoredBlockLocator.inText(file)) {
+    public void detect(@Nonnull FileContent file, @Nonnull ArmoredMaterialContext context) {
+        // Other detectors handle OpenPGP and OpenSSH blocks in the same file.
+        for (var block : context.armoredBlocks()) {
             if (LABELS.contains(block.label())) {
                 PemParser.parse(block, file.location(block.location()), context);
             }

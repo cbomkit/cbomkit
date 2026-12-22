@@ -28,11 +28,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
 import org.pqca.files.ScanFile;
 
 /**
@@ -53,7 +50,6 @@ public final class FileContent {
     @Nullable private final String text;
     @Nullable private final FindingLocation origin;
     @Nullable private int[] lineStarts;
-    @Nullable private Map<Class<?>, Object> parsed;
 
     private FileContent(
             @Nonnull String path,
@@ -93,7 +89,7 @@ public final class FileContent {
         return new FileContent(path, bytes.clone(), decode(bytes), null);
     }
 
-    /** Give a decoded value its own content and parser cache while retaining its field location. */
+    /** Give a decoded value its own content while retaining its field location. */
     @Nonnull
     public FileContent embedded(@Nonnull byte[] decoded, @Nonnull FindingLocation location) {
         return new FileContent(
@@ -137,15 +133,6 @@ public final class FileContent {
     @Nonnull
     public Optional<String> text() {
         return Optional.ofNullable(text);
-    }
-
-    /** Cache one result per parser result type. Each decoded value has its own cache. */
-    @Nonnull
-    public <T> T parse(@Nonnull Class<T> type, @Nonnull Function<FileContent, T> parser) {
-        if (parsed == null) {
-            parsed = new HashMap<>();
-        }
-        return type.cast(parsed.computeIfAbsent(type, ignored -> parser.apply(this)));
     }
 
     /** The file name in lower case, for detectors that select files by name. */

@@ -18,20 +18,14 @@
 package org.pqca.scan.file.detect.openssh;
 
 import jakarta.annotation.Nonnull;
+import org.pqca.scan.file.detect.ArmoredKeyContext;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.KeyContext;
 
 /** Recognizes authorized_keys entries, RFC 4716 public keys and OpenSSH private keys. */
-public final class OpenSshDetector implements Detector<KeyContext> {
+public final class OpenSshDetector implements Detector<ArmoredKeyContext> {
     @Override
-    public boolean supports(@Nonnull FileContent file) {
-        String text = file.text().orElse("");
-        return OpenSshParser.hasPrivateKeyHeader(text) || OpenSshParser.mayContainPublicKey(text);
-    }
-
-    @Override
-    public void detect(@Nonnull FileContent file, @Nonnull KeyContext context) {
+    public void detect(@Nonnull FileContent file, @Nonnull ArmoredKeyContext context) {
         OpenSshParser.parse(file, context);
     }
 }

@@ -21,22 +21,21 @@ import jakarta.annotation.Nonnull;
 import java.io.IOException;
 
 /**
- * Contributes discoveries to one file. The file context decides how findings overlap.
+ * Inspects one input and reports any findings. The file context decides how findings overlap.
  *
- * @param <C> the reporting interface needed by this detector
+ * @param <C> the context interface needed by this detector
  */
+@FunctionalInterface
 public interface Detector<C> {
-    /** The chain can supply any of these reporting interfaces. Coverage stays with FileContext. */
+    /** The chain can supply any of these interfaces. Coverage stays with FileContext. */
     interface Findings
-            extends MaterialContext,
+            extends ArmoredMaterialContext,
                     KeyStoreContext,
                     CredentialContext,
                     ConfigurationContext,
                     TrustAnchorContext,
                     EmbeddedContext {}
 
-    /** Check whether the input is a candidate before reporting any findings. */
-    boolean supports(@Nonnull FileContent file);
-
+    /** Return without reporting findings when the input does not match this detector. */
     void detect(@Nonnull FileContent file, @Nonnull C context) throws IOException;
 }

@@ -25,9 +25,15 @@ import org.pqca.scan.file.detect.MaterialContext;
 /** A DER key, certificate or request, or a DER/BER bundle spanning the whole input. */
 public final class DerDetector implements Detector<MaterialContext> {
     @Override
-    public boolean supports(@Nonnull FileContent file) {
-        // Only an ASN.1 sequence can represent a supported whole-file object here.
+    public void detect(@Nonnull FileContent file, @Nonnull MaterialContext context) {
         byte[] bytes = file.bytes();
+        if (looksLikeSequence(bytes)) {
+            DerParser.parse(bytes, file.location(), context);
+        }
+    }
+
+    private static boolean looksLikeSequence(@Nonnull byte[] bytes) {
+        // Only an ASN.1 sequence can represent a supported whole-file object here.
         if (bytes.length < 2 || bytes[0] != 0x30) {
             return false;
         }
@@ -55,10 +61,5 @@ public final class DerDetector implements Detector<MaterialContext> {
         }
 
         return 2 + octets + payload == bytes.length;
-    }
-
-    @Override
-    public void detect(@Nonnull FileContent file, @Nonnull MaterialContext context) {
-        DerParser.parse(file.bytes(), file.location(), context);
     }
 }

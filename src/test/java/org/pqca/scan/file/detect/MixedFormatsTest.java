@@ -39,7 +39,10 @@ import org.bouncycastle.asn1.DERSet;
 import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x500.style.BCStyle;
+import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPKeyGenerator;
+import org.bouncycastle.openpgp.operator.PGPKeyPairGenerator;
 import org.junit.jupiter.api.Test;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
@@ -51,17 +54,26 @@ import org.pqca.scan.file.detect.pem.PemDetector;
 
 class MixedFormatsTest {
     @Test
-    void formatChecksUseContentEvenWhenFileNamesAreMisleading() {
-        // A binary public key is a DER candidate, but it does not have a key store header.
+    void detectorsUseContentEvenWhenFileNamesAreMisleading() throws Exception {
+        // The store detector must leave a binary public key available for DER.
         var der = FileContent.ofBytes("store.jks", EC_PUBLIC_KEY);
-        assertTrue(new DerDetector().supports(der));
-        assertFalse(new KeyStoreDetector().supports(der));
+        var store = detect(new KeyStoreDetector(), der);
+        assertFalse(store.claimed(1));
+        assertTrue(store.nodes().isEmpty());
+        assertTrue(detect(new DerDetector(), der).claimed(1));
 
         // OpenPGP armor has its own detector even though it shares the BEGIN prefix with PEM.
-        var pgp = FileContent.ofText("key.pem", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n");
-        assertTrue(new OpenPgpDetector().supports(pgp));
-        assertFalse(new PemDetector().supports(pgp));
-        assertFalse(scan(pgp).claimed(1));
+        var key =
+                new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_6)
+                        .withPrimaryKey(PGPKeyPairGenerator::generateEd25519KeyPair)
+                        .build();
+        var pgp = FileContent.ofText("key.pem", key.toCertificate().toAsciiArmoredString());
+        assertFalse(detect(new PemDetector(), pgp).claimed(1));
+        assertTrue(detect(new OpenPgpDetector(), pgp).claimed(1));
+
+        // A header without a key must leave the file available to later detectors.
+        var incomplete = FileContent.ofText("key.pem", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n");
+        assertFalse(scan(incomplete).claimed(1));
     }
 
     @Test

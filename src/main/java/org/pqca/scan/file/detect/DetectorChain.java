@@ -22,7 +22,7 @@ import java.io.IOException;
 import java.util.List;
 import org.pqca.scan.file.detect.Detector.Findings;
 
-/** Runs applicable detectors in order until a finding covers the entire input. */
+/** Runs detectors in order until a finding covers the entire input. */
 public final class DetectorChain {
     @Nonnull static final DetectorChain EMPTY = new DetectorChain(List.of());
 
@@ -33,15 +33,12 @@ public final class DetectorChain {
     }
 
     public void detect(@Nonnull FileContext context) throws IOException {
-        // All detectors inspect the same input and report through their own interfaces.
-        FileContent file = context.file();
+        // A whole-file finding ends detection for this input.
         for (var detector : detectors) {
             if (context.wholeFileCovered()) {
                 break;
             }
-            if (detector.supports(file)) {
-                detector.detect(file, context);
-            }
+            detector.detect(context.file(), context);
         }
     }
 }

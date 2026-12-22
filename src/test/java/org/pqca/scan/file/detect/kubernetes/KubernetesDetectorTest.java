@@ -51,7 +51,6 @@ class KubernetesDetectorTest {
         var locations = new ArrayList<FindingLocation>();
 
         // Capture the input a configured embedded detector would receive.
-        assertTrue(detector.supports(file));
         detector.detect(
                 file,
                 (bytes, location) -> {

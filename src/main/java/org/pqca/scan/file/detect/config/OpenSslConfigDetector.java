@@ -28,13 +28,11 @@ public final class OpenSslConfigDetector implements Detector<ConfigurationContex
     @Nonnull private static final Set<String> NAMES = Set.of("openssl.cnf", "openssl.cnf.dist");
 
     @Override
-    public boolean supports(@Nonnull FileContent file) {
-        String name = file.lowerCaseName();
-        return file.text().isPresent() && (NAMES.contains(name) || name.endsWith(".openssl.cnf"));
-    }
-
-    @Override
     public void detect(@Nonnull FileContent file, @Nonnull ConfigurationContext context) {
-        OpenSslConfigParser.parse(file.lines(), context);
+        // Only read directives from recognized OpenSSL configuration files.
+        String name = file.lowerCaseName();
+        if (file.text().isPresent() && (NAMES.contains(name) || name.endsWith(".openssl.cnf"))) {
+            OpenSslConfigParser.parse(file.lines(), context);
+        }
     }
 }

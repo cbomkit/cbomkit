@@ -28,7 +28,6 @@ import java.security.Provider;
 import java.security.Security;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
@@ -39,21 +38,18 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
     @Nonnull private static final Set<String> FORMATS = Set.of("JKS", "JCEKS", "PKCS12");
     @Nonnull private static final List<Provider.Service> STORE_SERVICES = keyStoreServices();
 
-    /** Retain the selected provider between the header probe and the actual load. */
-    private record Probe(@Nullable KeyStore store) {}
-
-    @Override
-    public boolean supports(@Nonnull FileContent file) {
-        return file.text().isEmpty() && probe(file) != null;
-    }
-
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull KeyStoreContext context) {
-        KeyStoreParser.parse(file, Objects.requireNonNull(probe(file)), context);
-    }
+        // Only binary inputs need a provider header check.
+        if (file.text().isPresent()) {
+            return;
+        }
 
-    @Nullable private static KeyStore probe(@Nonnull FileContent file) {
-        return file.parse(Probe.class, input -> new Probe(identifyStore(input.bytes()))).store();
+        // Load the store with the provider that recognized its header.
+        KeyStore store = identifyStore(file.bytes());
+        if (store != null) {
+            KeyStoreParser.parse(file, store, context);
+        }
     }
 
     /**
@@ -62,8 +58,8 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
     @Nullable private static KeyStore identifyStore(@Nonnull byte[] bytes) {
         for (var service : STORE_SERVICES) {
             try {
-                var probe = (KeyStoreSpi) service.newInstance(null);
-                if (probe.engineProbe(new ByteArrayInputStream(bytes))) {
+                var spi = (KeyStoreSpi) service.newInstance(null);
+                if (spi.engineProbe(new ByteArrayInputStream(bytes))) {
                     return KeyStore.getInstance(service.getAlgorithm(), service.getProvider());
                 }
             } catch (GeneralSecurityException | IOException unsupported) {

@@ -30,13 +30,15 @@ import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 
 /** Locates armored blocks in source text. Each detector decodes the blocks it recognizes. */
-public record ArmoredBlockLocator(@Nonnull List<Block> blocks) {
+public final class ArmoredBlockLocator {
     @Nonnull private static final JsonFactory JSON = new JsonFactory();
     private static final String BEGIN = "-----BEGIN ";
     private static final String ESCAPED_LF = "\\n";
 
     @Nonnull
     private static final Pattern BLOCK_START = Pattern.compile(BEGIN + "([A-Z0-9 ]+)-----[ \\t]*");
+
+    private ArmoredBlockLocator() {}
 
     private record Header(@Nonnull String label, @Nonnull String footer, int line, int column) {}
 
@@ -53,11 +55,11 @@ public record ArmoredBlockLocator(@Nonnull List<Block> blocks) {
     /** The armored blocks of a text file, in file order. */
     @Nonnull
     public static List<Block> inText(@Nonnull FileContent file) {
-        return file.parse(ArmoredBlockLocator.class, ArmoredBlockLocator::locate).blocks();
-    }
+        // Avoid splitting the input into lines when no armor header is present.
+        if (!file.text().orElse("").contains(BEGIN)) {
+            return List.of();
+        }
 
-    @Nonnull
-    private static ArmoredBlockLocator locate(@Nonnull FileContent file) {
         // Keep only the header until we find a complete multiline block.
         List<String> lines = file.lines();
         List<Block> blocks = new ArrayList<>();
@@ -78,7 +80,7 @@ public record ArmoredBlockLocator(@Nonnull List<Block> blocks) {
             }
         }
 
-        return new ArmoredBlockLocator(List.copyOf(blocks));
+        return List.copyOf(blocks);
     }
 
     @Nullable private static Header findHeader(@Nonnull String text, int line) {
