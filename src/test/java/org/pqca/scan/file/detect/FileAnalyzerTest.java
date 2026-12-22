@@ -41,6 +41,8 @@ import org.cyclonedx.parsers.JsonParser;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.pqca.files.ScanFile;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
@@ -167,6 +169,53 @@ class FileAnalyzerTest {
                     order.contains(selection),
                     ca.getProperties().contains(new AssetProperty("cbomkit:trustAnchor", "true")));
         }
+    }
+
+    @Test
+    void debianTrustRequiresPemEvenForEnabledCrtFiles() throws Exception {
+        // Both paths contain DER certificates despite their .crt extensions.
+        var nodes = new ArrayList<INode>();
+        var analyzer = newAnalyzer(null, nodes::addAll);
+        analyzer.analyze(FileContent.ofText("etc/ca-certificates.conf", "packaged.crt\n"));
+        analyzer.analyze(
+                FileContent.ofBytes(
+                        "usr/share/ca-certificates/packaged.crt",
+                        Pkcs7Bundles.certificate("packaged").getEncoded()));
+        analyzer.analyze(
+                FileContent.ofBytes(
+                        "usr/local/share/ca-certificates/local.crt",
+                        Pkcs7Bundles.certificate("local").getEncoded()));
+
+        // The certificates still appear in the report without the anchor designation.
+        analyzer.finish();
+        assertEquals(2, nodes.size());
+        for (var node : nodes) {
+            var ca = assertInstanceOf(Certificate.class, node);
+            assertFalse(
+                    ca.getProperties().contains(new AssetProperty("cbomkit:trustAnchor", "true")));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        ", usr/local/share/ca-certificates/team/ca.crt",
+        "/usr/local/share, ca-certificates/team/ca.crt",
+        "/usr/local/share/ca-certificates/team, ca.crt"
+    })
+    void debianLocalTrustUsesTheScanRelativePath(Path root, String path) throws Exception {
+        // Scan the same local CA in an image and from different directory roots.
+        byte[] der = Pkcs7Bundles.certificate("local").getEncoded();
+        var nodes = new ArrayList<INode>();
+        var analyzer = newAnalyzer(root, nodes::addAll);
+        var file = analyzer.analyze(FileContent.ofText(path, Pkcs7Bundles.pem("CERTIFICATE", der)));
+
+        // The declaration must match the certificate's path even inside the store.
+        assertEquals(
+                List.of(new FileContext.TrustAnchor(path, FindingLocation.wholeFile())),
+                file.trustAnchors());
+        analyzer.finish();
+        var ca = assertInstanceOf(Certificate.class, nodes.getFirst());
+        assertTrue(ca.getProperties().contains(new AssetProperty("cbomkit:trustAnchor", "true")));
     }
 
     @Test

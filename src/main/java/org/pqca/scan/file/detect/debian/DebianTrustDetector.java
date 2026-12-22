@@ -18,20 +18,46 @@
 package org.pqca.scan.file.detect.debian;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.nio.file.Path;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.TrustAnchorContext;
 
-/** Debian selects packaged CA certificates by name, independently of traversal order. */
-public final class DebianTrustConfigDetector implements Detector<TrustAnchorContext> {
+/** Reports Debian's locally installed and explicitly enabled packaged CA certificates. */
+public final class DebianTrustDetector implements Detector<TrustAnchorContext> {
+    private static final String LOCAL_DIRECTORY = "usr/local/share/ca-certificates/";
+
+    @Nullable private final Path directoryRoot;
+
+    /** Image scans use only paths within the image and pass {@code null} as the root. */
+    public DebianTrustDetector(@Nullable Path directoryRoot) {
+        this.directoryRoot = directoryRoot;
+    }
+
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull TrustAnchorContext context) {
-        // Debian's trust declarations apply only in the system selection file.
-        if (!file.path().equals("etc/ca-certificates.conf") || file.text().isEmpty()) {
-            return;
+        // Packaged certificates must be enabled in the system selection file.
+        if (file.path().equals("etc/ca-certificates.conf")) {
+            detectEnabledCertificates(file, context);
         }
 
+        // Local .crt files are enabled implicitly. Keep the path relative to the scan root.
+        if (file.path().endsWith(".crt") && inLocalDirectory(file.path())) {
+            context.addTrustAnchor(file.path(), FindingLocation.wholeFile());
+        }
+    }
+
+    private boolean inLocalDirectory(@Nonnull String path) {
+        // A directory scan can start inside the local store or above it.
+        return path.startsWith(LOCAL_DIRECTORY)
+                || (directoryRoot != null
+                        && directoryRoot.resolve(path).startsWith("/" + LOCAL_DIRECTORY));
+    }
+
+    private static void detectEnabledCertificates(
+            @Nonnull FileContent file, @Nonnull TrustAnchorContext context) {
         // Only enabled entries under the shared CA directory qualify.
         var lines = file.lines();
         for (int index = 0; index < lines.size(); index++) {

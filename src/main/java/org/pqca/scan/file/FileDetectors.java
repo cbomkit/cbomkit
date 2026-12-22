@@ -29,7 +29,7 @@ import org.pqca.scan.file.detect.Detector.Findings;
 import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
-import org.pqca.scan.file.detect.debian.DebianTrustConfigDetector;
+import org.pqca.scan.file.detect.debian.DebianTrustDetector;
 import org.pqca.scan.file.detect.der.DerDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.kubernetes.KubernetesDetector;
@@ -68,7 +68,7 @@ public final class FileDetectors {
         // Only the outer file supplies Kubernetes fields, trust, credentials and configuration.
         var detectors = new ArrayList<>(formats);
         detectors.add(new KubernetesDetector());
-        detectors.add(new DebianTrustConfigDetector());
+        detectors.add(new DebianTrustDetector(directoryRoot));
         detectors.add(new CredentialDetector(options.confidence()));
         detectors.add(new OpenSslConfigDetector());
 

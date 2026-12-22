@@ -108,9 +108,9 @@ CCADB matches exact certificates by whole-DER SHA-256. An offline issuer lookup 
 
 ### Trust store locations
 
-The scanner recognizes bundles such as `/etc/ssl/certs/ca-certificates.crt` and dedicated directories such as `/etc/pki/ca-trust/source/anchors/`. [Built-in locations](../../src/main/java/org/pqca/scan/file/detect/material/TrustAnchorResolver.java) exclude `/etc/ssl/certs/server.crt`, blocklists and mixed trust/distrust bundles such as `ca-bundle.trust.crt`, whose entries keep their [OpenSSL trust settings](#openssl-trust-settings) instead.
+The scanner recognizes bundles such as `/etc/ssl/certs/ca-certificates.crt` and dedicated directories such as `/etc/pki/ca-trust/source/anchors/`. [Built-in locations](../../src/main/java/org/pqca/scan/file/detect/postprocess/TrustAnchorResolver.java) exclude `/etc/ssl/certs/server.crt`, blocklists and mixed trust/distrust bundles such as `ca-bundle.trust.crt`, whose entries keep their [OpenSSL trust settings](#openssl-trust-settings) instead.
 
-On Debian and Ubuntu, local PEM `.crt` files under `/usr/local/share/ca-certificates/` qualify. Packaged ones under `/usr/share/ca-certificates/` must be enabled in the scanned `/etc/ca-certificates.conf`.
+On [Debian and Ubuntu](../../src/main/java/org/pqca/scan/file/detect/debian/DebianTrustDetector.java), local PEM `.crt` files under `/usr/local/share/ca-certificates/` qualify. Packaged ones under `/usr/share/ca-certificates/` must be enabled in the scanned `/etc/ca-certificates.conf`.
 
 Use `--trust-store` to designate application anchors. Paths are relative to the directory or image root, even with a leading `/`. Use `/` separators and omit `..`. Directories include descendants. [Exclusions](../scanning.md#ignoring-files-and-directories) still apply. Private-key chains and standalone PKCS#12 bags keep their original roles. A `TRUSTED CERTIFICATE` block in a trust location is an anchor whatever its [settings](#openssl-trust-settings), so policies should also check its `cbomkit:openssl*` properties.
 

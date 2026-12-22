@@ -19,7 +19,7 @@ package org.pqca.scan.file.detect;
 
 import jakarta.annotation.Nonnull;
 
-/** Reports certificate paths enabled by a trust configuration file. */
+/** Reports certificate paths enabled by a trust configuration file or installation location. */
 @FunctionalInterface
 public interface TrustAnchorContext {
     void addTrustAnchor(@Nonnull String path, @Nonnull FindingLocation location);

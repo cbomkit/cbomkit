@@ -102,23 +102,18 @@ public final class TrustAnchorResolver implements ScanPostProcessor {
             }
         }
 
-        // Apply the distribution's format and location rules to the remaining certificates.
-        boolean pem = certificate.getCertificateFormat().filter("PEM"::equals).isPresent();
-        if (pem && context.isTrustAnchor(path)) {
+        // Only PEM certificates qualify for trust through a detector's path declaration.
+        if (context.isTrustAnchor(path)
+                && certificate.getCertificateFormat().filter("PEM"::equals).isPresent()) {
             return true;
         }
 
         // Directory scans can start at the system store itself or above it.
-        return systemStore("/" + path, pem)
-                || (directoryRoot != null
-                        && systemStore(directoryRoot.resolve(path).toString(), pem));
+        return systemStore("/" + path)
+                || (directoryRoot != null && systemStore(directoryRoot.resolve(path).toString()));
     }
 
-    private static boolean systemStore(@Nonnull String path, boolean pem) {
-        return BUNDLES.contains(path)
-                || ANCHORS.stream().anyMatch(path::startsWith)
-                || (pem
-                        && path.startsWith("/usr/local/share/ca-certificates/")
-                        && path.endsWith(".crt"));
+    private static boolean systemStore(@Nonnull String path) {
+        return BUNDLES.contains(path) || ANCHORS.stream().anyMatch(path::startsWith);
     }
 }

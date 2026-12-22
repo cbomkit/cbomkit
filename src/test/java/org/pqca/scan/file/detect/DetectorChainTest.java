@@ -36,7 +36,7 @@ import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.scan.file.detect.credentials.Confidence;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
-import org.pqca.scan.file.detect.debian.DebianTrustConfigDetector;
+import org.pqca.scan.file.detect.debian.DebianTrustDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.openssh.OpenSshDetector;
 import org.pqca.scan.file.detect.openssl.OpenSslConfigDetector;
@@ -368,7 +368,7 @@ class DetectorChainTest {
         var file =
                 FileContent.ofText("etc/ca-certificates.conf", "# header\n!off.crt\nca/on.crt\n");
         var context = new FileContext(file);
-        new DebianTrustConfigDetector().detect(file, context);
+        new DebianTrustDetector(null).detect(file, context);
 
         // Trust selection uses the path, while the file context retains the declaration location.
         var anchor = context.trustAnchors().getFirst();
