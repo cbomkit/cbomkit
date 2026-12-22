@@ -23,7 +23,9 @@ cbomkit scan code ./checkout --language java --language python -o code.json
 
 Repeated names count once. An unavailable language exits with code `2`. [Custom builds](../CONTRIBUTING.md#custom-language-builds) can add `go` and `cpp` (C and C++).
 
-[Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography) groups files by the nearest recognized module and includes loose files and tests. Building Java projects first can improve type resolution. Go uses `go.mod` for module metadata. C and C++ analyzers group [sources and headers](../src/main/java/org/pqca/scan/code/Language.java) by CMake or Make project.
+The scanner includes loose files and tests. It groups files by the nearest module that [Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography) recognizes. Go uses `go.mod` for module metadata. C and C++ analyzers group sources and headers by CMake or Make project.
+
+You can scan Java without building first. The analyzer resolves types from the JDK, selected sources in the same module and selected `.jar` and `.zip` files anywhere in the checkout. It skips loose `.class` files and files excluded by [ignore rules](#ignoring-files-and-directories). If no usable archives are available, the analyzer warns that it may miss findings and continues scanning.
 
 The report includes [Git metadata](reference/reports.md#git-metadata) when available.
 

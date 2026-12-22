@@ -69,10 +69,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.scan.code.CodeScanner;
-import org.pqca.scan.code.Language;
+import org.pqca.scanning.Language;
+import org.pqca.scanning.LanguageAdapter;
 
 class KeyAlgorithmsTest {
-    private static final boolean JAVA_BUNDLED = Language.bundled().contains(Language.JAVA);
+    private static final boolean JAVA_BUNDLED =
+            LanguageAdapter.bundled().containsKey(Language.JAVA);
     @Nonnull @TempDir Path temp;
 
     @Test

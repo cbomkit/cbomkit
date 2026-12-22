@@ -18,6 +18,7 @@
 package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.pqca.CommandResult.run;
 import static org.pqca.CommandResult.scan;
 import static org.pqca.ScanReports.JSON;
@@ -32,6 +33,9 @@ import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import javax.tools.ToolProvider;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -376,6 +380,55 @@ class ScanCommandTest {
         }
 
         assertEquals(expected, locations(code));
+    }
+
+    @Test
+    void ignoringAJavaArchiveExcludesItFromTypeResolution() throws Exception {
+        assumeTrue(Checkout.bundledLanguages().contains("java"));
+
+        // Compile the dependency outside the checkout so only the JAR can supply the digest name.
+        Path names =
+                Files.writeString(
+                        temp.resolve("Names.java"),
+                        """
+                        package example;
+                        public class Names { public static final String DIGEST = "SHA-512"; }
+                        """);
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        assertNotNull(compiler);
+        assertEquals(
+                0,
+                compiler.run(
+                        null, null, null, "-proc:none", "-d", temp.toString(), names.toString()));
+
+        // Place the JAR at the checkout root and the test source in a nested Maven module.
+        Path root = Files.createDirectory(temp.resolve("checkout"));
+        try (var jar = new JarOutputStream(Files.newOutputStream(root.resolve("names.jar")))) {
+            jar.putNextEntry(new JarEntry("example/Names.class"));
+            Files.copy(temp.resolve("example/Names.class"), jar);
+        }
+        Path module = Files.createDirectory(root.resolve("app"));
+        Files.createFile(module.resolve("pom.xml"));
+        Path tests = Files.createDirectories(module.resolve("src/test"));
+        Files.writeString(
+                tests.resolve("Hash.java"),
+                """
+                import java.security.MessageDigest;
+                class Hash {
+                    void test() throws Exception {
+                        MessageDigest.getInstance("SHA-256");
+                        MessageDigest.getInstance(example.Names.DIGEST);
+                    }
+                }
+                """);
+
+        // Only the call site contributes evidence. The literal stays detectable without the JAR.
+        Path output = temp.resolve("code.json");
+        var included = scan("code", root, output);
+        assertTrue(included.path("components").findValuesAsText("name").contains("SHA-512"));
+        assertEquals(List.of("app/src/test/Hash.java"), locations(included));
+        var excluded = scan("code", root, output, "--ignore", "*.jar");
+        assertEquals(List.of("SHA-256"), excluded.path("components").findValuesAsText("name"));
     }
 
     @Test
