@@ -20,66 +20,99 @@ package org.pqca.scan.file.detect.config;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.ibm.mapper.model.Configuration.Setting;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.pqca.scan.file.detect.FindingLocation;
+import org.pqca.scan.file.detect.LineRange;
 
 class OpenSslConfigParserTest {
-    @Test
-    void readsScopedDirectivesWithTheirStartingLine() {
-        // Span a directive across lines inside a named section.
-        List<Setting> settings =
-                OpenSslConfigParser.settings(
-                        List.of(
-                                "Groups = X25519",
-                                "[ system_default_sect ]",
-                                "minprotocol = TLSv1.2 # inline comment",
-                                "; a comment line",
-                                "CipherString = \"ECDHE-RSA-AES128-GCM-SHA256:\\",
-                                "  AES256-SHA\"",
-                                "Unrelated = value",
-                                "Options ="),
-                        line -> false);
+    private record Reported(Setting setting, FindingLocation location) {}
 
-        // Compare the parsed scope and the first physical line of each setting.
+    private static List<Reported> parse(String... lines) {
+        // Capture the detector's reports before FileContext applies precedence.
+        var reports = new ArrayList<Reported>();
+        OpenSslConfigParser.parse(
+                List.of(lines),
+                (format, setting, location) -> {
+                    assertEquals("openssl", format);
+                    reports.add(new Reported(setting, location));
+                });
+        return reports;
+    }
+
+    @Test
+    void reportsTheDirectiveFirstAndTheSectionAsASeparateRange() {
+        // Span a directive across lines inside a named section.
+        var reports =
+                parse(
+                        "Groups = X25519",
+                        "[ system_default_sect ]",
+                        "minprotocol = TLSv1.2 # inline comment",
+                        "; a comment line",
+                        "CipherString = \"ECDHE-RSA-AES128-GCM-SHA256:\\",
+                        "  AES256-SHA\"",
+                        "Unrelated = value",
+                        "Options =");
+
+        // Only the header and the directive contribute to each scoped setting.
+        var scope = List.of("system_default_sect");
+        var header = LineRange.of(2, 2);
         assertEquals(
                 List.of(
-                        new Setting(List.of(), "Groups", "X25519", 1),
-                        new Setting(List.of("system_default_sect"), "MinProtocol", "TLSv1.2", 3),
-                        new Setting(
-                                List.of("system_default_sect"),
-                                "CipherString",
-                                "ECDHE-RSA-AES128-GCM-SHA256:  AES256-SHA",
-                                5)),
-                settings);
+                        new Reported(
+                                new Setting(List.of(), "Groups", "X25519"),
+                                FindingLocation.line(1)),
+                        new Reported(
+                                new Setting(scope, "MinProtocol", "TLSv1.2"),
+                                FindingLocation.ranges(LineRange.of(3, 3), header)),
+                        new Reported(
+                                new Setting(
+                                        scope,
+                                        "CipherString",
+                                        "ECDHE-RSA-AES128-GCM-SHA256:  AES256-SHA"),
+                                FindingLocation.ranges(LineRange.of(5, 6), header))),
+                reports);
     }
 
     @Test
     void keepsTheSameDirectiveInEachSection() {
-        List<Setting> settings =
-                OpenSslConfigParser.settings(
-                        List.of("[a]", "MinProtocol = TLSv1.2", "[b]", "MinProtocol = TLSv1"),
-                        line -> false);
+        var reports = parse("[a]", "MinProtocol = TLSv1.2", "[b]", "MinProtocol = TLSv1");
 
         assertEquals(
                 List.of("a:MinProtocol=TLSv1.2", "b:MinProtocol=TLSv1"),
-                settings.stream().map(s -> s.qualifiedKey() + "=" + s.value()).toList());
+                reports.stream()
+                        .map(Reported::setting)
+                        .map(s -> s.qualifiedKey() + "=" + s.value())
+                        .toList());
     }
 
     @Test
     void anEscapedHashIsNotAComment() {
-        List<Setting> settings =
-                OpenSslConfigParser.settings(
-                        List.of("CAfile = /etc/ssl/a\\#b.pem # comment"), line -> false);
-
-        assertEquals("/etc/ssl/a\\#b.pem", settings.getFirst().value());
+        var report = parse("CAfile = /etc/ssl/a\\#b.pem # comment").getFirst();
+        assertEquals("/etc/ssl/a\\#b.pem", report.setting().value());
     }
 
     @Test
-    void aSensitiveSectionNameIsNeverCopiedIntoSettings() {
-        var settings =
-                OpenSslConfigParser.settings(
-                        List.of("[hidden]", "MinProtocol = TLSv1", "[safe]", "Groups = X25519"),
-                        line -> line == 1);
-        assertEquals(List.of(new Setting(List.of("safe"), "Groups", "X25519", 4)), settings);
+    void blankSectionsDoNotInheritThePreviousScopeOrPreventLaterReports() {
+        var reports =
+                parse(
+                        "[first]",
+                        "[ ]",
+                        "MinProtocol = TLSv1",
+                        "[]",
+                        "Groups = X25519",
+                        "[last]",
+                        "MaxProtocol = TLSv1.3");
+        assertEquals(1, reports.size());
+        assertEquals("last:MaxProtocol", reports.getFirst().setting().qualifiedKey());
+    }
+
+    @Test
+    void aContinuedSectionHeaderContributesItsFullRange() {
+        var report = parse("[sys\\", "tem]", "# comment", "Groups = X25519").getFirst();
+        assertEquals("system:Groups", report.setting().qualifiedKey());
+        assertEquals(
+                FindingLocation.ranges(LineRange.of(4, 4), LineRange.of(1, 2)), report.location());
     }
 }

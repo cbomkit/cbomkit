@@ -20,7 +20,10 @@ package org.pqca.scan.file.detect;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.ibm.mapper.model.Configuration;
+import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.Credential;
+import com.ibm.mapper.model.ILocatedNode;
+import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PrivateKey;
 import java.io.ByteArrayOutputStream;
 import java.security.KeyStore;
@@ -147,7 +150,7 @@ class DetectorChainTest {
         assertTrue(context.covered(2));
         assertFalse(context.covered(3));
 
-        // The deferred reader sees both lines as sensitive.
+        // Filtering the only setting leaves no empty configuration behind.
         new OpenSslConfigDetector().detect(file, context);
         var nodes = context.evaluate();
         assertEquals(1, nodes.size());
@@ -159,29 +162,86 @@ class DetectorChainTest {
     }
 
     @Test
-    void configurationSourceExcludesSettingsThatCrossAGap() {
-        // The continuation line falls outside the two ranges assigned to this reader.
+    void sensitiveHeadersAndContinuedValuesHideTheirSettingsAndAssets() {
+        // Report all settings before either sensitive location is known.
         String text =
-                "MinProtocol = TLSv1.2\nCipherString = DEFAULT:\\\nextra\nMaxProtocol = TLSv1.3\n";
+                """
+                [hid\\
+                den]
+                MinProtocol = TLSv1.2
+                Groups = X25519
+                [safe]
+                default_md = sha\\
+                256
+                MaxProtocol = TLSv1.3
+                """;
         var file = FileContent.ofText("openssl.cnf", text);
         var context = new FileContext(file);
-        var ranges = FindingLocation.ranges(LineRange.of(1, 2), LineRange.of(4, 4));
-        new OpenSslConfigDetector()
-                .detect(
-                        file,
-                        (source, location) -> {
-                            assertEquals(FindingLocation.wholeFile(), location);
-                            context.addConfiguration(source, ranges);
-                        });
+        new OpenSslConfigDetector().detect(file, context);
 
-        // The other settings keep their original positions and the gap remains unclaimed.
-        var config = assertInstanceOf(Configuration.class, context.evaluate().getFirst());
+        // A credential covers part of the header. A key covers the end of the digest value.
+        context.addCredential("token", FindingLocation.line(2));
+        var key = FindingLocation.line(7);
+        context.addKey(new PrivateKey(file.location(key), "PEM"), key);
+
+        // The unrelated line between MaxProtocol and its header must not hide that setting.
+        var config = assertInstanceOf(Configuration.class, context.evaluate().getLast());
+        assertEquals(
+                List.of(new Setting(List.of("safe"), "MaxProtocol", "TLSv1.3", 8)),
+                config.getSettings());
+        assertEquals(List.of("TLSv1.3"), config.getAssets().stream().map(INode::asString).toList());
+        var evidence =
+                assertInstanceOf(ILocatedNode.class, config.getAssets().getFirst())
+                        .getDetectionContext();
+        assertEquals("openssl.cnf", evidence.filePath());
+        assertEquals(8, evidence.lineNumber());
+        assertEquals(List.of("safe:MaxProtocol"), evidence.keywords());
+        assertFalse(context.covered(8));
+    }
+
+    @Test
+    void groupsSettingsByFormatAndResolvesOnlyOpenSslDirectives() {
+        // Interleave two formats that use the same directive name.
+        var context = new FileContext(FileContent.ofText("example", "a\nb\nc\n"));
+        var min = new Setting(List.of(), "MinProtocol", "TLSv1.2");
+        var max = new Setting(List.of(), "MaxProtocol", "TLSv1.3");
+        context.addSetting("openssl", min, FindingLocation.line(1));
+        context.addSetting("other", min, FindingLocation.line(2));
+        context.addSetting("openssl", max, FindingLocation.line(3));
+
+        // Preserve the order of the formats and of the settings within each format.
+        var nodes = context.evaluate();
+        assertEquals(2, nodes.size());
+        var openssl = assertInstanceOf(Configuration.class, nodes.getFirst());
+        assertEquals("openssl", openssl.getFormat());
         assertEquals(
                 List.of(
-                        new Configuration.Setting(List.of(), "MinProtocol", "TLSv1.2", 1),
-                        new Configuration.Setting(List.of(), "MaxProtocol", "TLSv1.3", 4)),
-                config.getSettings());
-        assertFalse(context.covered(3));
+                        new Setting(List.of(), "MinProtocol", "TLSv1.2", 1),
+                        new Setting(List.of(), "MaxProtocol", "TLSv1.3", 3)),
+                openssl.getSettings());
+        assertEquals(2, openssl.getAssets().size());
+        var other = assertInstanceOf(Configuration.class, nodes.getLast());
+        assertEquals("other", other.getFormat());
+        assertEquals(
+                List.of(new Setting(List.of(), "MinProtocol", "TLSv1.2", 2)), other.getSettings());
+        assertTrue(other.getAssets().isEmpty());
+    }
+
+    @Test
+    void aWholeFileSettingDependsOnEveryLineWithoutReservingThem() {
+        // A setting can describe the entire input even when its source has no line numbers.
+        var context = new FileContext(FileContent.ofText("example", "a\nb\n"));
+        var setting = new Setting(List.of(), "Groups", "X25519");
+        context.addSetting("openssl", setting, FindingLocation.wholeFile());
+        assertFalse(context.wholeFileCovered());
+        var config = assertInstanceOf(Configuration.class, context.evaluate().getFirst());
+        assertEquals(List.of(setting), config.getSettings());
+
+        // A later credential anywhere in the input excludes the configuration.
+        context.addCredential("token", FindingLocation.line(2));
+        var nodes = context.evaluate();
+        assertEquals(1, nodes.size());
+        assertInstanceOf(Credential.class, nodes.getFirst());
     }
 
     @Test
@@ -247,9 +307,7 @@ class DetectorChainTest {
             assertInstanceOf(PrivateKey.class, nodes.getFirst());
             assertInstanceOf(Credential.class, nodes.get(1));
             var settings = assertInstanceOf(Configuration.class, nodes.getLast()).getSettings();
-            assertEquals(
-                    List.of(new Configuration.Setting(List.of(), "MinProtocol", "TLSv1.2", 3)),
-                    settings);
+            assertEquals(List.of(new Setting(List.of(), "MinProtocol", "TLSv1.2", 3)), settings);
         }
     }
 }

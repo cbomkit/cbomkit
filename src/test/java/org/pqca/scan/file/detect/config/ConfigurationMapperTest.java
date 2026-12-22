@@ -30,10 +30,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
-class TlsSettingResolverTest {
+class ConfigurationMapperTest {
     private static List<INode> resolve(String key, String value) {
         Setting setting = new Setting(List.of("sect"), key, value, 1);
-        return TlsSettingResolver.resolve(setting, setting.locationIn("openssl.cnf"));
+        return ConfigurationMapper.map("openssl", "openssl.cnf", List.of(setting)).getAssets();
     }
 
     private static List<String> suites(INode protocol) {

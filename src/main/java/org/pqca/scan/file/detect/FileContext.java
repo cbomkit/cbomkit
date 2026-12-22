@@ -19,6 +19,7 @@ package org.pqca.scan.file.detect;
 
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.Configuration;
+import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
@@ -28,8 +29,11 @@ import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.file.detect.config.ConfigurationMapper;
 import org.pqca.scan.file.detect.material.ObservedCertificate;
 
 /**
@@ -41,8 +45,8 @@ public final class FileContext implements Detector.Findings {
 
     record TrustAnchor(@Nonnull String path, @Nonnull FindingLocation location) {}
 
-    private record PendingConfiguration(
-            @Nonnull ConfigurationSource source, @Nonnull FindingLocation location) {}
+    private record PendingSetting(
+            @Nonnull String format, @Nonnull Setting setting, @Nonnull FindingLocation location) {}
 
     // Keys and unreadable store reports, including those from decoded fields.
     @Nonnull private final List<INode> material = new ArrayList<>();
@@ -51,9 +55,9 @@ public final class FileContext implements Detector.Findings {
     @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
     @Nonnull private final List<TrustAnchor> trustAnchors = new ArrayList<>();
 
-    // Record credential locations now and read configuration values after detection.
+    // Settings can arrive before the credentials or keys that make them sensitive.
     @Nonnull private final List<Credential> credentials = new ArrayList<>();
-    @Nonnull private final List<PendingConfiguration> pendingConfigurations = new ArrayList<>();
+    @Nonnull private final List<PendingSetting> pendingSettings = new ArrayList<>();
 
     // Material suppresses credentials starting on its lines. Both mark lines as sensitive.
     @Nonnull private final BitSet materialLines = new BitSet();
@@ -108,7 +112,7 @@ public final class FileContext implements Detector.Findings {
 
     @Override
     public void addCredential(@Nonnull String rule, @Nonnull FindingLocation location) {
-        // Count physical lines the same way as the deferred configuration reader.
+        // Count physical lines the same way as the configuration parser.
         var lines =
                 switch (location) {
                     case FindingLocation.WholeFile ignored -> {
@@ -124,9 +128,9 @@ public final class FileContext implements Detector.Findings {
     }
 
     @Override
-    public void addConfiguration(
-            @Nonnull ConfigurationSource source, @Nonnull FindingLocation location) {
-        pendingConfigurations.add(new PendingConfiguration(source, location));
+    public void addSetting(
+            @Nonnull String format, @Nonnull Setting setting, @Nonnull FindingLocation location) {
+        pendingSettings.add(new PendingSetting(format, setting, location));
     }
 
     @Override
@@ -209,11 +213,49 @@ public final class FileContext implements Detector.Findings {
     }
 
     private void appendSafeConfigurations(@Nonnull List<INode> nodes) {
-        // A continued setting must be entirely within the source and free of sensitive lines.
-        for (var pending : pendingConfigurations) {
-            pending.source()
-                    .read(file, line -> !pending.location().contains(line) || covered(line))
-                    .ifPresent(nodes::add);
+        if (pendingSettings.isEmpty()) {
+            return;
         }
+
+        // Check every contributing range, including the header that supplies the setting's scope.
+        Map<String, List<Setting>> byFormat = new LinkedHashMap<>();
+        for (var pending : pendingSettings) {
+            if (overlapsSensitiveLines(pending.location())) {
+                continue;
+            }
+
+            // Only the primary range supplies the line reported for a safe setting.
+            var setting = pending.setting();
+            var line = file.location(pending.location()).lineNumber();
+            byFormat.computeIfAbsent(pending.format(), ignored -> new ArrayList<>())
+                    .add(new Setting(setting.scope(), setting.key(), setting.value(), line));
+        }
+
+        // Map assets after filtering so a hidden setting cannot contribute a dependency.
+        byFormat.forEach((format, settings) ->
+                nodes.add(ConfigurationMapper.map(format, file.path(), settings)));
+    }
+
+    private boolean overlapsSensitiveLines(@Nonnull FindingLocation location) {
+        return switch (location) {
+            case FindingLocation.WholeFile ignored ->
+                    !materialLines.isEmpty() || !credentialLines.isEmpty();
+            case FindingLocation.LineRanges lines ->
+                    lines.ranges().stream()
+                            .anyMatch(range ->
+                                    overlaps(materialLines, range)
+                                            || overlaps(credentialLines, range));
+        };
+    }
+
+    private static boolean overlaps(@Nonnull BitSet lines, @Nonnull LineRange range) {
+        // Most directives occupy a single line.
+        if (range.first() == range.last()) {
+            return lines.get(range.first());
+        }
+
+        // A continued header can be shared by many settings. Skip directly to the first match.
+        int match = lines.nextSetBit(range.first());
+        return match >= 0 && match <= range.last();
     }
 }

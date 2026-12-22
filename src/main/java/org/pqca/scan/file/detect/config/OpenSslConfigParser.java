@@ -20,19 +20,22 @@ package org.pqca.scan.file.detect.config;
 import com.ibm.mapper.model.Configuration.Setting;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.IntPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.pqca.scan.file.detect.ConfigurationContext;
+import org.pqca.scan.file.detect.FindingLocation;
+import org.pqca.scan.file.detect.LineRange;
 
 /**
  * Reads the directives of an OpenSSL configuration file that the CBOM reports. Settings before the
  * first section header have no scope.
  */
 final class OpenSslConfigParser {
+    @Nonnull static final String FORMAT = "openssl";
+
     // OpenSSL matches directive names case-insensitively. Report each with its documented case.
     @Nonnull
     private static final Map<String, String> DIRECTIVES =
@@ -49,7 +52,7 @@ final class OpenSslConfigParser {
                     Map.entry("capath", "CApath"),
                     Map.entry("default_md", "default_md"));
 
-    @Nonnull private static final Pattern SECTION = Pattern.compile("\\[\\s*([^]]+?)\\s*]");
+    @Nonnull private static final Pattern SECTION = Pattern.compile("\\[([^]]*)]");
 
     @Nonnull
     private static final Pattern DIRECTIVE =
@@ -57,33 +60,34 @@ final class OpenSslConfigParser {
 
     private OpenSslConfigParser() {}
 
-    /** The reported directives with a value, in file order, each at the line that starts it. */
-    @Nonnull
-    static List<Setting> settings(@Nonnull List<String> lines, @Nonnull IntPredicate sensitive) {
+    /** Report directives in file order, including all lines that supply their name and value. */
+    static void parse(@Nonnull List<String> lines, @Nonnull ConfigurationContext context) {
         // Carry the current section across statements until the next header.
-        List<Setting> settings = new ArrayList<>();
-        @Nullable String section = null;
-        boolean sensitiveSection = false;
+        @Nullable List<String> scope = List.of();
+        @Nullable LineRange section = null;
         for (int index = 0; index < lines.size(); index++) {
-            // Join a trailing backslash continuation and keep the line that starts the statement.
-            int line = index + 1;
-            boolean hidden = sensitive.test(line);
+            // A continued statement occupies every physical line up to the final fragment.
+            int first = index + 1;
             StringBuilder statement = new StringBuilder(lines.get(index));
-            while (statement.toString().endsWith("\\") && index + 1 < lines.size()) {
+            while (!statement.isEmpty()
+                    && statement.charAt(statement.length() - 1) == '\\'
+                    && index + 1 < lines.size()) {
                 statement.setLength(statement.length() - 1);
                 statement.append(lines.get(++index));
-                hidden |= sensitive.test(index + 1);
             }
             String text = stripComment(statement.toString()).strip();
 
-            // A section name is copied into every setting until the next section.
+            // The section name contributes to each qualified key, even many lines later.
             Matcher header = SECTION.matcher(text);
             if (header.matches()) {
-                sensitiveSection = hidden;
-                section = hidden ? null : header.group(1);
+                String name = header.group(1).strip();
+                scope = name.isEmpty() ? null : List.of(name);
+                section = LineRange.of(first, index + 1);
                 continue;
             }
-            if (hidden || sensitiveSection) {
+
+            // The mapper rejects blank scope names. Skip this section until the next header.
+            if (scope == null) {
                 continue;
             }
 
@@ -94,14 +98,18 @@ final class OpenSslConfigParser {
             }
             @Nullable String key = DIRECTIVES.get(directive.group(1).toLowerCase(Locale.ROOT));
             String value = unquote(directive.group(2));
-            if (key != null && !value.isEmpty()) {
-                settings.add(
-                        new Setting(
-                                section == null ? List.of() : List.of(section), key, value, line));
+            if (key == null || value.isEmpty()) {
+                continue;
             }
-        }
 
-        return settings;
+            // Keep the directive primary and leave unrelated lines between it and its header out.
+            var directiveLines = LineRange.of(first, index + 1);
+            var location =
+                    section == null
+                            ? FindingLocation.ranges(directiveLines)
+                            : FindingLocation.ranges(directiveLines, section);
+            context.addSetting(FORMAT, new Setting(scope, key, value), location);
+        }
     }
 
     @Nonnull

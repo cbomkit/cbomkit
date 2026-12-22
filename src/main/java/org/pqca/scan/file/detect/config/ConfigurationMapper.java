@@ -19,26 +19,41 @@ package org.pqca.scan.file.detect.config;
 
 import com.ibm.mapper.mapper.openssl.OpenSslMessageDigestMapper;
 import com.ibm.mapper.mapper.openssl.OpenSslTlsMapper;
+import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
+import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Resolves the assets an OpenSSL TLS setting configures with the shared mappers, so they merge with
- * the same assets found by code scans.
- */
-final class TlsSettingResolver {
+/** Builds a configuration and its configured assets from the settings approved by FileContext. */
+public final class ConfigurationMapper {
     @Nonnull private static final OpenSslTlsMapper TLS = new OpenSslTlsMapper();
 
     @Nonnull
     private static final OpenSslMessageDigestMapper DIGESTS = new OpenSslMessageDigestMapper();
 
-    private TlsSettingResolver() {}
+    private ConfigurationMapper() {}
 
     @Nonnull
-    static List<INode> resolve(@Nonnull Setting setting, @Nonnull DetectionLocation location) {
+    public static Configuration map(
+            @Nonnull String format, @Nonnull String path, @Nonnull List<Setting> settings) {
+        // Identical directive names in other formats can have different meanings.
+        List<INode> assets = new ArrayList<>();
+        if (OpenSslConfigParser.FORMAT.equals(format)) {
+            for (Setting setting : settings) {
+                assets.addAll(openSslAssets(setting, setting.locationIn(path)));
+            }
+        }
+
+        // Preserve settings even when a value cannot be resolved to a specific asset.
+        return new Configuration(format, path, settings, assets);
+    }
+
+    @Nonnull
+    private static List<INode> openSslAssets(
+            @Nonnull Setting setting, @Nonnull DetectionLocation location) {
         // Selectors such as DEFAULT or !aNULL name sets only OpenSSL itself can expand, so they
         // stay in the setting's value without an asset.
         String value = setting.value();

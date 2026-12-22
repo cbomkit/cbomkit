@@ -17,24 +17,14 @@
  */
 package org.pqca.scan.file.detect.config;
 
-import com.ibm.mapper.model.Configuration;
-import com.ibm.mapper.model.Configuration.Setting;
-import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
 import java.util.Set;
-import java.util.function.IntPredicate;
 import org.pqca.scan.file.detect.ConfigurationContext;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.FindingLocation;
 
 /** Reports the TLS and digest settings of an OpenSSL configuration file. */
 public final class OpenSslConfigDetector implements Detector<ConfigurationContext> {
-    @Nonnull private static final String FORMAT = "openssl";
-
     @Nonnull private static final Set<String> NAMES = Set.of("openssl.cnf", "openssl.cnf.dist");
 
     @Override
@@ -45,23 +35,6 @@ public final class OpenSslConfigDetector implements Detector<ConfigurationContex
 
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull ConfigurationContext context) {
-        context.addConfiguration(OpenSslConfigDetector::read, FindingLocation.wholeFile());
-    }
-
-    @Nonnull
-    private static Optional<Configuration> read(
-            @Nonnull FileContent file, @Nonnull IntPredicate sensitive) {
-        // Defer reading values until all sensitive lines in the file are known.
-        List<Setting> settings = OpenSslConfigParser.settings(file.lines(), sensitive);
-        if (settings.isEmpty()) {
-            return Optional.empty();
-        }
-
-        // Derive assets only from settings safe to include in the report.
-        List<INode> assets = new ArrayList<>();
-        for (Setting setting : settings) {
-            assets.addAll(TlsSettingResolver.resolve(setting, setting.locationIn(file.path())));
-        }
-        return Optional.of(new Configuration(FORMAT, file.path(), settings, assets));
+        OpenSslConfigParser.parse(file.lines(), context);
     }
 }

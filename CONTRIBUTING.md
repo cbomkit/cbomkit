@@ -149,7 +149,9 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 Every file reporting interface takes a [`FindingLocation`](src/main/java/org/pqca/scan/file/detect/FindingLocation.java). Use `wholeFile()`, `line(5)`, `lines(5, 12)` or `ranges(LineRange.of(10, 10), LineRange.of(13, 13))`. Lines are one-based and inclusive. The first range gives the reported position, even if a supporting part occurs earlier. Use `atColumn()` for a zero-based column and [`FileContent.location(location)`](src/main/java/org/pqca/scan/file/detect/FileContent.java) to build mapper evidence.
 
-`FileContext` decides how each location affects other detectors. A whole-file key, certificate or store stops detection on that input. Credentials hide all their matched lines from configuration output and leave gaps between ranges available. A configuration source specifies where to read settings. Trust declarations retain their location without reserving any lines.
+`FileContext` decides how each location affects other detectors. A whole-file key, certificate or store stops detection on that input. Credentials hide all their matched lines from configuration output and leave gaps between ranges available. Trust declarations retain their location without reserving any lines.
+
+Configuration detectors call `addSetting(format, setting, location)` for each directive. Put the directive and its continuation lines in the first range and any section header in a separate range. `FileContext.evaluate()` drops a setting if any contributing line is sensitive. It groups the remaining settings by format before [`ConfigurationMapper`](src/main/java/org/pqca/scan/file/detect/config/ConfigurationMapper.java) resolves their assets.
 
 Decoded Kubernetes values reuse only the key, certificate and store detectors. All findings point to the enclosing field. The parent context covers that field only after a successful match. The decoded input tracks whether to stop detection and needs no separate line coverage.
 

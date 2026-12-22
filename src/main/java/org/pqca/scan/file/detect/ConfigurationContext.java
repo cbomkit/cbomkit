@@ -17,20 +17,12 @@
  */
 package org.pqca.scan.file.detect;
 
-import com.ibm.mapper.model.Configuration;
+import com.ibm.mapper.model.Configuration.Setting;
 import jakarta.annotation.Nonnull;
-import java.util.Optional;
-import java.util.function.IntPredicate;
 
-/** Defers reading settings in the given location until all sensitive lines are known. */
+/** Reports each setting with its directive first and any lines supplying its scope afterwards. */
 @FunctionalInterface
 public interface ConfigurationContext {
-    void addConfiguration(@Nonnull ConfigurationSource source, @Nonnull FindingLocation location);
-
-    @FunctionalInterface
-    interface ConfigurationSource {
-        /** Exclude a setting if any of its lines are sensitive or outside the reported location. */
-        @Nonnull
-        Optional<Configuration> read(@Nonnull FileContent file, @Nonnull IntPredicate sensitive);
-    }
+    void addSetting(
+            @Nonnull String format, @Nonnull Setting setting, @Nonnull FindingLocation location);
 }
