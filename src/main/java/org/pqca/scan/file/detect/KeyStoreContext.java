@@ -20,7 +20,7 @@ package org.pqca.scan.file.detect;
 import com.ibm.mapper.model.PrivateKey;
 import jakarta.annotation.Nonnull;
 import java.util.List;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
+import org.pqca.scan.file.material.ObservedCertificate;
 
 /** Marks a recognized store's location and reports any readable entries. */
 @FunctionalInterface

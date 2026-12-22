@@ -147,9 +147,9 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 [`FileAnalyzer`](src/main/java/org/pqca/scan/file/detect/FileAnalyzer.java) creates a [`FileContext`](src/main/java/org/pqca/scan/file/detect/FileContext.java) for each file. Each decoded field gets its own context. [`DetectorChain`](src/main/java/org/pqca/scan/file/detect/DetectorChain.java) calls `detect(file, context)` in order. Each [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) checks the file and returns early if it doesn't match. Choose the narrowest context interface for `C`.
 
-Give each detector its own package and keep its parsers and format-specific helpers package-private. Register it in `FileDetectors.create`. Detector packages must stay independent of each other.
+Give each detector its own package and keep its parsers and format-specific helpers package-private. Register it in `FileDetectors.create`. Detector packages must stay independent of each other. Put shared key and certificate logic in [`scan.file.material`](src/main/java/org/pqca/scan/file/material/).
 
-OpenSSH and OpenPGP use `ArmoredKeyContext` to read `context.armoredBlocks()` and report keys. PEM uses `ArmoredMaterialContext` so it can also report certificates. `FileContext` calls [`ArmoredBlockLocator`](src/main/java/org/pqca/scan/file/detect/parsing/ArmoredBlockLocator.java) on first use and shares the blocks and source locations among these detectors. Each detector decodes only the labels it recognizes. DER uses `MaterialContext` for keys and certificates without access to the shared blocks.
+OpenSSH and OpenPGP use `ArmoredKeyContext` to read `context.armoredBlocks()` and report keys. PEM uses `ArmoredMaterialContext` so it can also report certificates. `FileContext` calls [`ArmoredBlockLocator`](src/main/java/org/pqca/scan/file/detect/ArmoredBlockLocator.java) on first use and shares the blocks and source locations among these detectors. Each detector decodes only the labels it recognizes. DER uses `MaterialContext` for keys and certificates without access to the shared blocks.
 
 Every file reporting interface takes a [`FindingLocation`](src/main/java/org/pqca/scan/file/detect/FindingLocation.java). Use `wholeFile()`, `line(5)`, `lines(5, 12)` or `ranges(LineRange.of(10, 10), LineRange.of(13, 13))`. Lines are one-based and inclusive. The first range gives the reported position, even if a supporting part occurs earlier. Use `atColumn()` for a zero-based column and [`FileContent.location(location)`](src/main/java/org/pqca/scan/file/detect/FileContent.java) to build mapper evidence. When the primary value's exact position is known, `withPrimaryBytes(start, end)` records its zero-based byte offsets in the original input, with an exclusive end.
 
@@ -183,10 +183,8 @@ After a successful walk, `FileAnalyzer.finish()` calls `process(context)` on eac
 | `scan.file.detect.debian` | Trust declarations in Debian's CA configuration |
 | `scan.file.detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
 | `scan.file.detect.config` | OpenSSL configuration parsing and TLS setting resolution |
-| `scan.file.detect.parsing` | Shared ASCII armor and PKCS#7 certificate parsing |
-| `scan.file.detect.mapping` | Shared algorithm, key, and PKCS#8 protection mapping |
-| `scan.file.detect.certificate` | X.509 mapping, identity, signatures, trust settings, and certificate occurrences |
 | `scan.file.detect.postprocess` | Scan-wide issuer verification, trust anchors, and CCADB lookups |
+| `scan.file.material` | Key and algorithm mapping, PKCS#8 protection, PKCS#7 bundles, and X.509 certificate mapping, identity, signatures, and trust settings |
 | `output` | CBOM generation and JSON publication in the selected CycloneDX version |
 
 ### Scan messages

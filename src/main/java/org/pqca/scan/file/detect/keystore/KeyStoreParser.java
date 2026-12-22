@@ -35,9 +35,9 @@ import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyStoreContext;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.keystore.Pkcs12Contents.CertificateBag;
-import org.pqca.scan.file.detect.mapping.KeyMapper;
+import org.pqca.scan.file.material.KeyMapper;
+import org.pqca.scan.file.material.ObservedCertificate;
 
 /**
  * Reports certificates and private key presence without reading private key bytes. A trusted entry

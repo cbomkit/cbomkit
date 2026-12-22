@@ -46,12 +46,12 @@ import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemReader;
+import org.pqca.scan.file.detect.ArmoredBlockLocator.Block;
 import org.pqca.scan.file.detect.MaterialContext;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
-import org.pqca.scan.file.detect.certificate.OpenSslTrust;
-import org.pqca.scan.file.detect.mapping.KeyMapper;
-import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator.Block;
-import org.pqca.scan.file.detect.parsing.Pkcs7;
+import org.pqca.scan.file.material.KeyMapper;
+import org.pqca.scan.file.material.ObservedCertificate;
+import org.pqca.scan.file.material.OpenSslTrust;
+import org.pqca.scan.file.material.Pkcs7;
 
 /** Reads a single labeled PEM block, including OpenSSL trust trailers. */
 final class PemParser {

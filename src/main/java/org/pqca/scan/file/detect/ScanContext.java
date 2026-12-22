@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.pqca.scan.ScanMetadata;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
+import org.pqca.scan.file.material.ObservedCertificate;
 
 /** State shared by post-processors for one scan. File contents stay in each file's context. */
 public final class ScanContext {

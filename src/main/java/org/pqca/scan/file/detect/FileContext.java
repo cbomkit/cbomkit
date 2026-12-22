@@ -30,10 +30,9 @@ import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
+import org.pqca.scan.file.detect.ArmoredBlockLocator.Block;
 import org.pqca.scan.file.detect.config.ConfigurationMapper;
-import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
-import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator.Block;
+import org.pqca.scan.file.material.ObservedCertificate;
 
 /**
  * Collects detector findings for one file or decoded value. After detection, {@link #evaluate()}

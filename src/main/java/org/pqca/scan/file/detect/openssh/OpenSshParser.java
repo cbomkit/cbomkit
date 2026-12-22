@@ -43,7 +43,7 @@ import org.pqca.scan.file.detect.ArmoredKeyContext;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyContext;
-import org.pqca.scan.file.detect.mapping.KeyMapper;
+import org.pqca.scan.file.material.KeyMapper;
 
 /** Reads SSH public keys, OpenSSH certificates and the clear headers of private keys. */
 final class OpenSshParser {

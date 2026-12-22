@@ -46,7 +46,7 @@ import org.junit.jupiter.api.Test;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.fixture.TrustedCertificates;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.certificate.OpenSslTrust;
+import org.pqca.scan.file.material.OpenSslTrust;
 
 class PemParserTest {
     @Test

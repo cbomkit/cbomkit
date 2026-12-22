@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.certificate;
+package org.pqca.scan.file.material;
 
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.CertificateExtensions;
@@ -55,7 +55,6 @@ import org.bouncycastle.asn1.x509.KeyPurposeId;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.asn1.x509.SubjectKeyIdentifier;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.pqca.scan.file.detect.mapping.KeyMapper;
 
 /** Maps an X.509 certificate together with any trust settings supplied by its container. */
 public final class CertificateMapper {

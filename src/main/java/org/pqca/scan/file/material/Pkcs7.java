@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.parsing;
+package org.pqca.scan.file.material;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;

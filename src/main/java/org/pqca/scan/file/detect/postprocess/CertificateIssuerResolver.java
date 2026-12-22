@@ -28,7 +28,7 @@ import java.util.Map;
 import javax.security.auth.x500.X500Principal;
 import org.pqca.scan.file.detect.ScanContext;
 import org.pqca.scan.file.detect.ScanPostProcessor;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
+import org.pqca.scan.file.material.ObservedCertificate;
 
 /** Verifies issuer relationships between certificates observed in the scanned filesystem. */
 public final class CertificateIssuerResolver implements ScanPostProcessor {

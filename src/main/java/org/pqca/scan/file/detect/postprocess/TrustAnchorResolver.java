@@ -25,7 +25,7 @@ import java.util.List;
 import java.util.Set;
 import org.pqca.scan.file.detect.ScanContext;
 import org.pqca.scan.file.detect.ScanPostProcessor;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
+import org.pqca.scan.file.material.ObservedCertificate;
 
 /** Trust sources in one scanned filesystem. Only files that survive the scan filters contribute. */
 public final class TrustAnchorResolver implements ScanPostProcessor {

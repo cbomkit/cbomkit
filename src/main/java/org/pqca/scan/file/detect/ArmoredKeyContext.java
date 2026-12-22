@@ -19,7 +19,7 @@ package org.pqca.scan.file.detect;
 
 import jakarta.annotation.Nonnull;
 import java.util.List;
-import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator.Block;
+import org.pqca.scan.file.detect.ArmoredBlockLocator.Block;
 
 /** Lets key detectors read the armored blocks shared by this file or decoded field. */
 public interface ArmoredKeyContext extends KeyContext {

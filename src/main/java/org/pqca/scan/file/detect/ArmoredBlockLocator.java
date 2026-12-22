@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.parsing;
+package org.pqca.scan.file.detect;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import jakarta.annotation.Nonnull;
@@ -26,8 +26,6 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.FindingLocation;
 
 /** Locates armored blocks in source text. Each detector decodes the blocks it recognizes. */
 public final class ArmoredBlockLocator {

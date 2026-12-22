@@ -24,7 +24,7 @@ import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-import org.pqca.scan.file.detect.mapping.AlgorithmIdentifiers;
+import org.pqca.scan.file.material.AlgorithmIdentifiers;
 
 /** A legacy encrypted PEM names the key type in the label and the cipher in DEK-Info. */
 final class LegacyPemKeyMapper {

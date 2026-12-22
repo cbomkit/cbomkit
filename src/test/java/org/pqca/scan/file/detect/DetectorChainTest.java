@@ -34,13 +34,13 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.Confidence;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
 import org.pqca.scan.file.detect.debian.DebianTrustConfigDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.openssh.OpenSshDetector;
+import org.pqca.scan.file.material.ObservedCertificate;
 
 class DetectorChainTest {
     @Test

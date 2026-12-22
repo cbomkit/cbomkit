@@ -24,8 +24,8 @@ import com.ibm.mapper.model.algorithms.BCryptPBKDF;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-import org.pqca.scan.file.detect.mapping.AlgorithmIdentifiers;
 import org.pqca.scan.file.detect.openssh.OpenSshParser.OpenSshCipher;
+import org.pqca.scan.file.material.AlgorithmIdentifiers;
 
 /** Maps the cipher and optional bcrypt parameters from an OpenSSH private key. */
 final class OpenSshProtectionMapper {

@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.mapping;
+package org.pqca.scan.file.material;
 
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;

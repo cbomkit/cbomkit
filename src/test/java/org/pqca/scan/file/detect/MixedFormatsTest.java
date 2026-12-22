@@ -49,8 +49,8 @@ import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.scan.file.detect.der.DerDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.openpgp.OpenPgpDetector;
-import org.pqca.scan.file.detect.parsing.Pkcs7;
 import org.pqca.scan.file.detect.pem.PemDetector;
+import org.pqca.scan.file.material.Pkcs7;
 
 class MixedFormatsTest {
     @Test

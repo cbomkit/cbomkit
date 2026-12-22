@@ -31,9 +31,9 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import org.bouncycastle.asn1.ASN1Encoding;
-import org.pqca.scan.file.detect.mapping.AlgorithmIdentifiers;
 import org.pqca.scan.file.detect.openpgp.OpenPgpParser.OpenPgpKey;
 import org.pqca.scan.file.detect.openpgp.OpenPgpParser.OpenPgpProtection;
+import org.pqca.scan.file.material.AlgorithmIdentifiers;
 
 /** Resolves the packet's algorithm, role and protection together. */
 final class OpenPgpKeyMapper {

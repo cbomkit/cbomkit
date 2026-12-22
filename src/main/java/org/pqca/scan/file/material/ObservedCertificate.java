@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.certificate;
+package org.pqca.scan.file.material;
 
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.PublicKey;

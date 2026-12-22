@@ -30,8 +30,8 @@ import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.detect.ScanContext;
 import org.pqca.scan.file.detect.ScanPostProcessor;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
-import org.pqca.scan.file.detect.mapping.KeyMapper;
+import org.pqca.scan.file.material.KeyMapper;
+import org.pqca.scan.file.material.ObservedCertificate;
 
 /** Adds public CA membership and looks up signing keys missing from the local scan. */
 public record CcadbResolver(@Nullable Path ccadb) implements ScanPostProcessor {

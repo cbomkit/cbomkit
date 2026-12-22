@@ -15,15 +15,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.detect.parsing;
+package org.pqca.scan.file.detect;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.FindingLocation;
-import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator.Block;
+import org.pqca.scan.file.detect.ArmoredBlockLocator.Block;
 
 class ArmoredBlockLocatorTest {
     @Test

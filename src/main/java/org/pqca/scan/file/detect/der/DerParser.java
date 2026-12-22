@@ -38,9 +38,9 @@ import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.MaterialContext;
-import org.pqca.scan.file.detect.certificate.ObservedCertificate;
-import org.pqca.scan.file.detect.mapping.KeyMapper;
-import org.pqca.scan.file.detect.parsing.Pkcs7;
+import org.pqca.scan.file.material.KeyMapper;
+import org.pqca.scan.file.material.ObservedCertificate;
+import org.pqca.scan.file.material.Pkcs7;
 
 /** Reads one complete ASN.1 object and reports its key or certificates. */
 final class DerParser {
