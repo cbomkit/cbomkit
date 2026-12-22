@@ -40,8 +40,11 @@ import java.util.zip.GZIPInputStream;
 import org.bouncycastle.cert.X509CertificateHolder;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Offline Common CA Database records. Disclosure alone implies no program membership. */
-final class CcadbSnapshot {
+/**
+ * Indexes an offline Common CA Database (CCADB) snapshot by certificate fingerprint and subject key
+ * identifier. Disclosure alone implies no program membership.
+ */
+final class CertificateAuthorityIndex {
     @Nonnull private final LocalDate date;
     @Nonnull private final Map<String, Entry> byFingerprint = new HashMap<>();
     @Nonnull private final Map<String, List<Entry>> byKeyId = new HashMap<>();
@@ -91,7 +94,7 @@ final class CcadbSnapshot {
         }
     }
 
-    private CcadbSnapshot(@Nonnull Report report) {
+    private CertificateAuthorityIndex(@Nonnull Report report) {
         // Reject an incomplete snapshot before building the indexes.
         date = Objects.requireNonNull(report.date());
         if (report.certificates().isEmpty()) {
@@ -110,13 +113,14 @@ final class CcadbSnapshot {
     }
 
     @Nonnull
-    static CcadbSnapshot load(@Nullable Path file) throws IOException {
+    static CertificateAuthorityIndex load(@Nullable Path file) throws IOException {
         try (InputStream input =
                         file == null
-                                ? CcadbSnapshot.class.getResourceAsStream("/ccadb.json.gz")
+                                ? CertificateAuthorityIndex.class.getResourceAsStream(
+                                        "/ccadb.json.gz")
                                 : Files.newInputStream(file);
                 var gzip = new GZIPInputStream(Objects.requireNonNull(input))) {
-            return new CcadbSnapshot(JsonMapper.shared().readValue(gzip, Report.class));
+            return new CertificateAuthorityIndex(JsonMapper.shared().readValue(gzip, Report.class));
         } catch (IOException | RuntimeException invalid) {
             throw new IOException(
                     "Cannot read CCADB snapshot: " + (file == null ? "ccadb.json.gz" : file),

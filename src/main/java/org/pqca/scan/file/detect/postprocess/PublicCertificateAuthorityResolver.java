@@ -33,8 +33,9 @@ import org.pqca.scan.file.detect.ScanPostProcessor;
 import org.pqca.scan.file.material.KeyMapper;
 import org.pqca.scan.file.material.ObservedCertificate;
 
-/** Adds public CA membership and looks up signing keys missing from the local scan. */
-public record CcadbResolver(@Nullable Path ccadb) implements ScanPostProcessor {
+/** Uses CCADB to identify public CA program membership and find missing issuer keys. */
+public record PublicCertificateAuthorityResolver(@Nullable Path ccadb)
+        implements ScanPostProcessor {
     @Override
     public void process(@Nonnull ScanContext context) throws IOException {
         // Skip the bundled index for empty scans. Always validate an explicit file.
@@ -44,29 +45,28 @@ public record CcadbResolver(@Nullable Path ccadb) implements ScanPostProcessor {
         }
 
         // A verified local issuer or self-signature takes precedence over external issuers.
-        CcadbSnapshot snapshot = CcadbSnapshot.load(ccadb);
+        var index = CertificateAuthorityIndex.load(ccadb);
         for (var certificate : certificates) {
-            snapshot.markMembership(certificate.node(), certificate.holder());
+            index.markMembership(certificate.node(), certificate.holder());
             if (!context.signingKeyKnown(certificate)) {
-                resolveMissingIssuer(context, certificate, snapshot);
+                resolveMissingIssuer(context, certificate, index);
             }
         }
 
         // Report the snapshot date even when an explicit snapshot was only validated.
         context.addMetadata(
-                ScanMetadata.of(
-                        Map.of("cbomkit:ccadbDate", snapshot.date().toString()), List.of()));
+                ScanMetadata.of(Map.of("cbomkit:ccadbDate", index.date().toString()), List.of()));
     }
 
     private static void resolveMissingIssuer(
             @Nonnull ScanContext context,
             @Nonnull ObservedCertificate child,
-            @Nonnull CcadbSnapshot snapshot)
+            @Nonnull CertificateAuthorityIndex index)
             throws IOException {
-        // Narrow the snapshot candidates by both authority key ID and issuer name.
+        // Narrow the issuer candidates by both authority key ID and issuer name.
         Certificate node = child.node();
         var issuer = new X500Principal(child.holder().getIssuer().getEncoded());
-        for (var entry : snapshot.candidates(node.getExtensions().authorityKeyIdentifier())) {
+        for (var entry : index.candidates(node.getExtensions().authorityKeyIdentifier())) {
             if (!issuer.equals(new X500Principal(entry.subject()))) {
                 continue;
             }

@@ -37,8 +37,8 @@ import org.pqca.scan.file.detect.openpgp.OpenPgpDetector;
 import org.pqca.scan.file.detect.openssh.OpenSshDetector;
 import org.pqca.scan.file.detect.openssl.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.pem.PemDetector;
-import org.pqca.scan.file.detect.postprocess.CcadbResolver;
 import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
+import org.pqca.scan.file.detect.postprocess.PublicCertificateAuthorityResolver;
 import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 
 /** Configures the detectors and post-processors for one directory or image scan. */
@@ -79,7 +79,7 @@ public final class FileDetectors {
                 List.of(
                         new CertificateIssuerResolver(),
                         new TrustAnchorResolver(options.trustStores(), directoryRoot),
-                        new CcadbResolver(options.ccadb())),
+                        new PublicCertificateAuthorityResolver(options.ccadb())),
                 output);
     }
 }
