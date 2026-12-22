@@ -288,10 +288,10 @@ class DetectorChainTest {
                 den]
                 MinProtocol = TLSv1.2
                 Groups = X25519
-                [safe]
+                [safe] # TLS settings
                 default_md = sha\\
                 256
-                MaxProtocol = TLSv1.3
+                1.MaxProtocol = "TLSv1.3"
                 """;
         var file = FileContent.ofText("openssl.cnf", text);
         var context = new FileContext(file);

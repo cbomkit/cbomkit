@@ -94,6 +94,67 @@ class OpenSslConfigParserTest {
     }
 
     @Test
+    void onlyAnUnquotedHashStartsAComment() {
+        var reports =
+                parse(
+                        "CAfile = \"/etc/ssl/a#b.pem\" # comment",
+                        "CApath = '/etc/ssl/#local ' # comment",
+                        "CAfile = \"/etc/ssl/a\\\"#b.pem\" # comment",
+                        "CAfile = /etc/ssl/'a#b'.pem # comment",
+                        "CAfile = `a#b.pem` # comment");
+
+        assertEquals(
+                List.of(
+                        "/etc/ssl/a#b.pem",
+                        "/etc/ssl/#local ",
+                        "/etc/ssl/a\\\"#b.pem",
+                        "/etc/ssl/a#b.pem",
+                        "a#b.pem"),
+                reports.stream().map(report -> report.setting().value()).toList());
+    }
+
+    @Test
+    void anEscapedBackslashEndsTheStatement() {
+        var reports = parse("CApath = /etc/ssl/\\\\", "MinProtocol = TLSv1.3");
+
+        assertEquals(
+                List.of(
+                        new Reported(
+                                new Setting(List.of(), "CApath", "/etc/ssl/\\\\"),
+                                FindingLocation.line(1)),
+                        new Reported(
+                                new Setting(List.of(), "MinProtocol", "TLSv1.3"),
+                                FindingLocation.line(2))),
+                reports);
+    }
+
+    @Test
+    void onlyTlsCommandsIgnoreThePrefixThroughTheFirstDot() {
+        var reports =
+                parse(
+                        "[tls]",
+                        "1.minprotocol = TLSv1.2",
+                        "client-2.MinProtocol = TLSv1.3",
+                        "extra.1.MinProtocol = TLSv1",
+                        "1.default_md = sha256");
+
+        assertEquals(
+                List.of(
+                        new Setting(List.of("tls"), "MinProtocol", "TLSv1.2"),
+                        new Setting(List.of("tls"), "MinProtocol", "TLSv1.3")),
+                reports.stream().map(Reported::setting).toList());
+    }
+
+    @Test
+    void keepsVariableReferencesLiteral() {
+        var reports = parse("dir = /etc/ssl", "CApath = $dir", "CAfile = ${ENV::HOME}/ca.pem");
+
+        assertEquals(
+                List.of("$dir", "${ENV::HOME}/ca.pem"),
+                reports.stream().map(report -> report.setting().value()).toList());
+    }
+
+    @Test
     void blankSectionsDoNotInheritThePreviousScopeOrPreventLaterReports() {
         var reports =
                 parse(

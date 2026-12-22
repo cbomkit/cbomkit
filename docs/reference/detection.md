@@ -139,4 +139,8 @@ The scanner applies [Betterleaks rules](https://github.com/betterleaks/betterlea
 
 ## OpenSSL configuration
 
-The scanner reads `openssl.cnf`, `openssl.cnf.dist` and files ending in `.openssl.cnf`. It groups TLS and digest settings by section. It omits a setting if its section header or any line of the directive contains a detected credential or decoded key material. `Groups = X25519MLKEM768` links both algorithms. `CipherString = DEFAULT` stays literal because the scanner does not expand host OpenSSL defaults.
+The scanner reads `openssl.cnf`, `openssl.cnf.dist` and files ending in `.openssl.cnf`. It groups TLS and digest settings by section. It omits a setting if its section header or any line of the directive contains a detected credential or decoded key material.
+
+Following [OpenSSL's SSL configuration rules](https://docs.openssl.org/3.5/man5/config/#ssl-configuration), the scanner reports `1.MinProtocol` and `2.MinProtocol` as separate `MinProtocol` settings. It joins continued lines, removes quotes and preserves backslash escapes in values. It skips `.include` directives and leaves variable references such as `$ENV::HOME` untouched.
+
+`Groups = X25519MLKEM768` links both algorithms. `CipherString = DEFAULT` stays literal because the scanner does not expand host OpenSSL defaults.

@@ -30,15 +30,16 @@ import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.LineRange;
 
 /**
- * Reads the directives of an OpenSSL configuration file that the CBOM reports. Settings before the
- * first section header have no scope.
+ * Reads the TLS and digest settings described by <a
+ * href="https://docs.openssl.org/3.5/man5/config/">OpenSSL config(5)</a>. Settings before the first
+ * section header have no scope. Scanning never follows includes or expands variables.
  */
 final class OpenSslConfigParser {
     @Nonnull static final String FORMAT = "openssl";
 
     // OpenSSL matches directive names case-insensitively. Report each with its documented case.
     @Nonnull
-    private static final Map<String, String> DIRECTIVES =
+    private static final Map<String, String> TLS_COMMANDS =
             Map.ofEntries(
                     Map.entry("minprotocol", "MinProtocol"),
                     Map.entry("maxprotocol", "MaxProtocol"),
@@ -49,14 +50,13 @@ final class OpenSslConfigParser {
                     Map.entry("signaturealgorithms", "SignatureAlgorithms"),
                     Map.entry("options", "Options"),
                     Map.entry("cafile", "CAfile"),
-                    Map.entry("capath", "CApath"),
-                    Map.entry("default_md", "default_md"));
+                    Map.entry("capath", "CApath"));
 
     @Nonnull private static final Pattern SECTION = Pattern.compile("\\[([^]]*)]");
 
+    // OpenSSL permits punctuation in command prefixes (crypto/conf/keysets.pl).
     @Nonnull
-    private static final Pattern DIRECTIVE =
-            Pattern.compile("([A-Za-z0-9_.;$]+)\\s*=\\s*(.*?)\\s*");
+    private static final Pattern DIRECTIVE = Pattern.compile("([\\w.!%&*+,/;?@^~|$-]+)\\s*=\\s*");
 
     private OpenSslConfigParser() {}
 
@@ -69,36 +69,40 @@ final class OpenSslConfigParser {
             // A continued statement occupies every physical line up to the final fragment.
             int first = index + 1;
             StringBuilder statement = new StringBuilder(lines.get(index));
-            while (!statement.isEmpty()
-                    && statement.charAt(statement.length() - 1) == '\\'
-                    && index + 1 < lines.size()) {
+            while (index + 1 < lines.size() && continues(lines.get(index))) {
                 statement.setLength(statement.length() - 1);
                 statement.append(lines.get(++index));
             }
-            String text = stripComment(statement.toString()).strip();
+            String text = statement.toString().strip();
 
             // The section name contributes to each qualified key, even many lines later.
-            Matcher header = SECTION.matcher(text);
-            if (header.matches()) {
+            if (text.startsWith("[")) {
+                Matcher header = SECTION.matcher(unquoteAndStripComment(text));
+                if (!header.matches()) {
+                    continue;
+                }
                 String name = header.group(1).strip();
                 scope = name.isEmpty() ? null : List.of(name);
                 section = LineRange.of(first, index + 1);
                 continue;
             }
 
-            // The mapper rejects blank scope names. Skip this section until the next header.
-            if (scope == null) {
+            // Skip blank scopes and legacy semicolon comments.
+            if (scope == null || text.startsWith(";")) {
                 continue;
             }
 
             // Keep only recognized directives with a nonempty value.
             Matcher directive = DIRECTIVE.matcher(text);
-            if (!directive.matches()) {
+            if (!directive.lookingAt()) {
                 continue;
             }
-            @Nullable String key = DIRECTIVES.get(directive.group(1).toLowerCase(Locale.ROOT));
-            String value = unquote(directive.group(2));
-            if (key == null || value.isEmpty()) {
+            @Nullable String key = directiveName(directive.group(1));
+            if (key == null) {
+                continue;
+            }
+            String value = unquoteAndStripComment(text.substring(directive.end()));
+            if (value.isEmpty()) {
                 continue;
             }
 
@@ -112,32 +116,50 @@ final class OpenSslConfigParser {
         }
     }
 
-    @Nonnull
-    private static String stripComment(@Nonnull String line) {
-        // A comment starts at an unescaped '#'. OpenSSL also treats ';' at the start as a comment.
-        if (line.stripLeading().startsWith(";")) {
-            return "";
+    private static boolean continues(@Nonnull String line) {
+        return line.endsWith("\\") && !line.endsWith("\\\\");
+    }
+
+    @Nullable private static String directiveName(@Nonnull String name) {
+        // The digest setting is outside OpenSSL's SSL configuration module.
+        if (name.equalsIgnoreCase("default_md")) {
+            return "default_md";
         }
 
-        // Skip escaped characters when looking for an inline comment.
-        for (int i = 0; i < line.length(); i++) {
-            if (line.charAt(i) == '\\') {
-                i++;
-            } else if (line.charAt(i) == '#') {
-                return line.substring(0, i);
-            }
-        }
-
-        return line;
+        // SSL configurations can repeat a command by prefixing it up to the first dot.
+        String command = name.substring(name.indexOf('.') + 1);
+        return TLS_COMMANDS.get(command.toLowerCase(Locale.ROOT));
     }
 
     @Nonnull
-    private static String unquote(@Nonnull String value) {
-        if (value.length() >= 2
-                && (value.startsWith("\"") && value.endsWith("\"")
-                        || value.startsWith("'") && value.endsWith("'"))) {
-            return value.substring(1, value.length() - 1);
+    private static String unquoteAndStripComment(@Nonnull String text) {
+        // Preserve escape sequences as written, even when they protect a quote or a hash.
+        var value = new StringBuilder();
+        int start = 0;
+        char quote = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\') {
+                i++;
+                continue;
+            }
+
+            // Trim only the unquoted text before an inline comment.
+            if (quote == 0 && c == '#') {
+                return value.append(text.substring(start, i).stripTrailing()).toString();
+            }
+
+            // Quoted and unquoted fragments can occur in the same value.
+            if (quote == 0 && (c == '"' || c == '\'' || c == '`')) {
+                quote = c;
+            } else if (quote != 0 && c == quote) {
+                quote = 0;
+            } else {
+                continue;
+            }
+            value.append(text, start, i);
+            start = i + 1;
         }
-        return value;
+        return value.append(text, start, text.length()).toString();
     }
 }
