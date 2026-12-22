@@ -42,6 +42,8 @@ record EncodedObject(
         /** A complete OpenSSH public-key or authorized_keys line. */
         OPENSSH_PUBLIC,
         /** A complete RFC 4716 public-key block. */
-        SSH2_PUBLIC
+        SSH2_PUBLIC,
+        /** The base64 value of a WireGuard key property, labeled with its section and name. */
+        WIREGUARD
     }
 }

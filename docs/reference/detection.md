@@ -16,10 +16,13 @@ Each X.509 certificate links to its subject key, signature algorithm and [verifi
 | PEM, binary DER and OpenSSH keys | Key and known algorithm. Encrypted keys retain their format and location. |
 | RFC 4716 and OpenSSH public keys | Public keys without comments, commands or options. For OpenSSH certificates, `additionalContext` distinguishes the certified key from the signing CA key. |
 | OpenPGP armored blocks and binary key rings | A separate component for each primary key and subkey |
+| WireGuard configuration | X25519 keys from `PrivateKey` in `[Interface]` and `PublicKey` in `[Peer]`, and each `PresharedKey` as a symmetric key |
 
 Escaped quotes in `authorized_keys` options or empty SSH2 header values can prevent detection.
 
 **Binary DER keys.** In addition to PKCS#8 private keys and `SubjectPublicKeyInfo` public keys, the scanner recognizes PKCS#1 RSA public and private keys and SEC1 EC private keys. Each file must contain one complete key. Standalone SEC1 keys must include named or explicit curve parameters. To distinguish unlabeled PKCS#1 keys from other integer sequences, the scanner requires a modulus of at least 512 bits and limits the exponent of a standalone public key to 256 bits.
+
+**WireGuard.** The scanner recognizes a configuration by its content, not its name. It must start with an `[Interface]` or `[Peer]` section and contain no others. Values that `wg` would reject and commented lines are skipped.
 
 **Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker.
 

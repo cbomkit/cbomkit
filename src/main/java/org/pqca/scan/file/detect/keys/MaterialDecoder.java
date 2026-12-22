@@ -89,6 +89,7 @@ final class MaterialDecoder {
             case DER -> der(object.body());
             case OPENPGP -> OpenPgpDecoder.decode(object.body());
             case OPENSSH_PUBLIC, SSH2_PUBLIC -> OpenSshDecoder.publicKeys(object);
+            case WIREGUARD -> WireGuardConfig.decode(object);
         };
     }
 

@@ -988,6 +988,66 @@ class KeyMaterialDetectorTest {
         assertEquals("DER", binary.getCertificateFormat().orElseThrow());
     }
 
+    @Test
+    void wireGuardValuesNeedTheExactLengthEncodingAndSection() {
+        // Only the last canonical base64 digit differs: its two unused bits must be zero.
+        String key = Base64.getEncoder().encodeToString(new byte[31]).substring(0, 42);
+        String valid = key + "E=";
+        String config =
+                """
+                [Interface]
+                PublicKey = %1$s
+                PrivateKey = %1$s
+                [Peer]
+                PrivateKey = %1$s
+                PublicKey = %2$sF=
+                PublicKey = %2$sE
+                PublicKey = %2$s==
+                PublicKey = %1$sAAAA
+                PublicKey = <base64 of 32 bytes>
+                PublicKey
+                PublicKey =
+                PresharedKey = %1$s
+                """
+                        .formatted(valid, key)
+                        .replace("\n", "\r\n");
+
+        // The surrounding malformed values neither hide nor claim a readable one.
+        Findings findings = detect(FileContent.ofText("wg0.conf", config));
+        assertEquals(2, findings.nodes().size());
+        for (int line = 1; line <= 13; line++) {
+            assertEquals(line == 3 || line == 13, findings.claimed(line), "line " + line);
+        }
+
+        // A property before the first section or a foreign section rules out WireGuard.
+        for (String other :
+                List.of(
+                        "PublicKey = " + valid,
+                        "id = 1\n[Peer]\nPublicKey = " + valid,
+                        "[Peer]\nPublicKey = " + valid + "\n[Server]\n",
+                        "# [Peer]\nPublicKey = " + valid)) {
+            assertEquals(List.of(), detect(FileContent.ofText("other.conf", other)).nodes(), other);
+        }
+    }
+
+    @Test
+    void wireGuardConfigurationInASecretPointsToItsEncodedValue() {
+        // A peer list without an interface is a complete input for wg addconf.
+        String config =
+                "[Peer]\nPublicKey = " + Base64.getEncoder().encodeToString(new byte[32]) + "\n";
+        String yaml =
+                "apiVersion: v1\nkind: Secret\ndata:\n  peers.conf: "
+                        + Base64.getEncoder()
+                                .encodeToString(config.getBytes(StandardCharsets.UTF_8));
+
+        Findings findings = detect(FileContent.ofText("secret.yaml", yaml));
+        assertEquals(1, findings.nodes().size());
+        var key = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        assertEquals(4, key.getDetectionContext().lineNumber());
+        assertTrue(findings.claimed(4));
+        assertFalse(findings.claimed(3));
+    }
+
     private static byte[] resource(String name) throws Exception {
         try (var input = KeyMaterialDetectorTest.class.getResourceAsStream("/fixtures/" + name)) {
             assertNotNull(input, "Missing test fixture: " + name);

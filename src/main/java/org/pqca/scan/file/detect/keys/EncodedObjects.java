@@ -68,7 +68,7 @@ final class EncodedObjects {
         return label.endsWith(" KEY BLOCK") ? Encoding.OPENPGP : Encoding.PEM;
     }
 
-    /** The armored blocks and OpenSSH public-key lines of a text file, in file order. */
+    /** The armored blocks, OpenSSH public-key lines and WireGuard keys of a text file. */
     @Nonnull
     static List<EncodedObject> inText(@Nonnull FileContent file) {
         // Keep the opening location until a matching footer closes the block.
@@ -147,6 +147,7 @@ final class EncodedObjects {
             }
         }
 
+        objects.addAll(WireGuardConfig.keys(file, lines));
         return objects;
     }
 

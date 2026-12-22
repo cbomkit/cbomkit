@@ -26,6 +26,7 @@ import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.model.Sha256Fingerprint;
 import com.ibm.mapper.utils.DetectionLocation;
@@ -52,6 +53,7 @@ import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedCertificate;
 import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedPrivateKey;
 import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedPublicKey;
+import org.pqca.scan.file.detect.keys.DecodedMaterial.DecodedSecretKey;
 import org.pqca.scan.file.detect.keys.DecodedMaterial.EncryptedPrivateKey;
 import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenPgpKey;
 import org.pqca.scan.file.detect.keys.DecodedMaterial.OpenSshPrivateKey;
@@ -87,6 +89,7 @@ final class MaterialMapper {
                             certificate.trust());
             case DecodedPublicKey key -> publicKey(key.info(), withRole(location, key.role()));
             case DecodedPrivateKey key -> privateKey(key.info(), key.format(), location);
+            case DecodedSecretKey key -> secretKey(key, location);
             // The envelope hides the key algorithm. Never infer it from the encryption scheme.
             case EncryptedPrivateKey key ->
                     new PrivateKey(
@@ -196,6 +199,15 @@ final class MaterialMapper {
                 id,
                 () -> RSAPrivateKey.getInstance(info.parsePrivateKey()).getModulus(),
                 location);
+    }
+
+    @Nonnull
+    private static SecretKey secretKey(
+            @Nonnull DecodedSecretKey key, @Nonnull DetectionLocation location) {
+        // SecretKey has no constructor without an algorithm, but recasting a key supports it.
+        SecretKey secret = new SecretKey(new PrivateKey(location, key.format()));
+        secret.put(new KeyLength(key.bits(), location));
+        return secret;
     }
 
     @Nonnull

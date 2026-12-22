@@ -107,6 +107,9 @@ sealed interface DecodedMaterial {
     record DecodedPrivateKey(@Nonnull PrivateKeyInfo info, @Nonnull String format)
             implements DecodedMaterial {}
 
+    /** A symmetric key stored in clear, with its size in bits. Its bytes are never reported. */
+    record DecodedSecretKey(@Nonnull String format, int bits) implements DecodedMaterial {}
+
     /**
      * A private key inside an encrypted envelope, which hides the key algorithm.
      *
