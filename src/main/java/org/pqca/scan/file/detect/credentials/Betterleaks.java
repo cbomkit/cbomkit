@@ -44,6 +44,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.pqca.scan.file.detect.FindingLocation;
+import org.pqca.scan.file.detect.LineRange;
 import org.pqca.scan.file.detect.credentials.Expression.EvaluationException;
 import org.pqca.scan.file.detect.credentials.Expression.Function;
 
@@ -63,22 +65,22 @@ import org.pqca.scan.file.detect.credentials.Expression.Function;
  * and Unicode escapes and scans the decoded text again; this engine scans the text as it is.
  */
 final class Betterleaks {
-    /**
-     * A finding: its rule and confidence, the line where Betterleaks locates it, which is where the
-     * rule's match begins, and the secret with its byte range in the file. Keep the lines of
-     * optional values for redaction, without copying those values into the finding.
-     */
+    /** Keep the primary secret's byte offsets and all matched lines, including optional parts. */
     record Finding(
             @Nonnull String ruleId,
             @Nonnull Confidence confidence,
-            int line,
+            @Nonnull FindingLocation.LineRanges location,
             @Nonnull String secret,
             int start,
-            int end,
-            @Nonnull List<Integer> partLines) {
+            int end) {
+        int line() {
+            return location.primary().first();
+        }
+
         @Override
         public String toString() {
-            return "Finding[ruleId=%s, confidence=%s, line=%d]".formatted(ruleId, confidence, line);
+            return "Finding[ruleId=%s, confidence=%s, line=%d]"
+                    .formatted(ruleId, confidence, line());
         }
     }
 
@@ -144,14 +146,14 @@ final class Betterleaks {
             int first = 0;
             for (Accepted primary : matches) {
                 while (first < candidates.size()
-                        && primary.startLine - candidates.get(first).startLine > lines) {
+                        && primary.startLine() - candidates.get(first).startLine() > lines) {
                     first++;
                 }
 
                 // Stop as soon as the remaining candidates are past this match's window.
                 for (int i = first; i < candidates.size(); i++) {
                     Accepted candidate = candidates.get(i);
-                    if (candidate.startLine - primary.endLine > lines) {
+                    if (candidate.startLine() - primary.endLine > lines) {
                         break;
                     }
                     if (withinColumns(primary, candidate)) {
@@ -167,7 +169,7 @@ final class Betterleaks {
 
         private boolean withinColumns(@Nonnull Accepted primary, @Nonnull Accepted candidate) {
             return columns == 0
-                    || primary.startLine != primary.endLine
+                    || primary.startLine() != primary.endLine
                     || (primary.startColumn - candidate.startColumn <= columns
                             && candidate.startColumn - primary.endColumn <= columns);
         }
@@ -415,13 +417,10 @@ final class Betterleaks {
                     new Finding(
                             match.rule.id,
                             match.confidence,
-                            match.startLine,
+                            match.location(),
                             Expression.text(match.secret),
                             match.valueStart,
-                            match.valueEnd,
-                            match.parts.stream()
-                                    .map(part -> input.lines.lineAt(part.valueStart))
-                                    .toList()));
+                            match.valueEnd));
         }
 
         return findings;
@@ -515,14 +514,27 @@ final class Betterleaks {
             @Nonnull String secret,
             int valueStart,
             int valueEnd,
-            int startLine,
+            @Nonnull LineRange matchedLines,
             int startColumn,
             int endLine,
             int endColumn,
             @Nonnull List<Accepted> parts) {
+        int startLine() {
+            return matchedLines.first();
+        }
+
+        @Nonnull
+        FindingLocation.LineRanges location() {
+            // Keep the primary first even when a supporting part occurs earlier in the file.
+            var ranges = new ArrayList<LineRange>(1 + parts.size());
+            ranges.add(matchedLines);
+            parts.forEach(part -> ranges.add(part.matchedLines));
+            return FindingLocation.ranges(ranges);
+        }
+
         @Override
         public String toString() {
-            return "Accepted[ruleId=%s, line=%d]".formatted(rule.id, startLine);
+            return "Accepted[ruleId=%s, line=%d]".formatted(rule.id, startLine());
         }
     }
 
@@ -595,13 +607,16 @@ final class Betterleaks {
             }
         }
 
+        // A leading newline can shift Betterleaks' end position before the last matched line.
+        // Use the actual end for redaction and keep Betterleaks' coordinates for precedence.
+        int lastLine = trimmedStart == matchStart ? endLine : lines.lineAt(trimmedEnd - 1);
         return new Accepted(
                 rule,
                 confidence,
                 secret,
                 value[0],
                 value[1],
-                startLine,
+                LineRange.of(startLine, lastLine),
                 matchStart - lines.start(startLine) + 1,
                 endLine,
                 locationEnd - lines.start(endLine),
@@ -676,9 +691,10 @@ final class Betterleaks {
     }
 
     private static boolean overlap(@Nonnull Accepted a, @Nonnull Accepted b) {
-        return (a.startLine < b.endLine || a.startLine == b.endLine && a.startColumn <= b.endColumn)
-                && (b.startLine < a.endLine
-                        || b.startLine == a.endLine && b.startColumn <= a.endColumn);
+        return (a.startLine() < b.endLine
+                        || a.startLine() == b.endLine && a.startColumn <= b.endColumn)
+                && (b.startLine() < a.endLine
+                        || b.startLine() == a.endLine && b.startColumn <= a.endColumn);
     }
 
     /** The last CR or LF before an offset, or -1. */

@@ -29,6 +29,7 @@ import java.util.function.IntPredicate;
 import org.pqca.scan.file.detect.ConfigurationContext;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.FindingLocation;
 
 /** Reports the TLS and digest settings of an OpenSSL configuration file. */
 public final class OpenSslConfigDetector implements Detector<ConfigurationContext> {
@@ -44,7 +45,7 @@ public final class OpenSslConfigDetector implements Detector<ConfigurationContex
 
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull ConfigurationContext context) {
-        context.addConfiguration(OpenSslConfigDetector::read);
+        context.addConfiguration(OpenSslConfigDetector::read, FindingLocation.wholeFile());
     }
 
     @Nonnull

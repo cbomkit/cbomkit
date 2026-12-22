@@ -51,9 +51,9 @@ import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.asn1.x509.X509ObjectIdentifiers;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyContext;
 import org.pqca.scan.file.detect.MaterialContext;
-import org.pqca.scan.file.detect.SourceRange;
 import org.pqca.scan.file.detect.mapping.AlgorithmIdentifiers;
 import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedCertificate;
 import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedPrivateKey;
@@ -82,8 +82,8 @@ final class MaterialMapper {
 
     private record MappedBlock(
             @Nonnull List<Key> keys, @Nonnull List<ObservedCertificate> certificates) {
-        boolean reportKeys(@Nonnull KeyContext context, @Nonnull SourceRange range) {
-            keys.forEach(key -> context.addKey(key, range));
+        boolean reportKeys(@Nonnull KeyContext context, @Nonnull FindingLocation location) {
+            keys.forEach(key -> context.addKey(key, location));
             return !keys.isEmpty();
         }
     }
@@ -92,18 +92,18 @@ final class MaterialMapper {
     static void collect(@Nonnull EncodedObject object, @Nonnull MaterialContext context) {
         // Resolve all nodes before reporting anything from this block.
         var block = mapBlock(object);
-        var range = object.range();
+        var location = object.location();
 
         // Keep the signed objects for issuer verification after the walk.
-        block.reportKeys(context, range);
+        block.reportKeys(context, location);
         for (var certificate : block.certificates()) {
-            context.addCertificate(certificate.node(), certificate.holder(), range);
+            context.addCertificate(certificate.node(), certificate.holder(), location);
         }
     }
 
     /** A failed key decode leaves the detector free to try another encoding. */
     static boolean collectKeys(@Nonnull EncodedObject object, @Nonnull KeyContext context) {
-        return mapBlock(object).reportKeys(context, object.range());
+        return mapBlock(object).reportKeys(context, object.location());
     }
 
     @Nonnull
@@ -112,8 +112,9 @@ final class MaterialMapper {
         List<Key> keys = new ArrayList<>();
         List<ObservedCertificate> certificates = new ArrayList<>();
         try {
+            var evidence = object.file().location(object.location());
             for (var material : MaterialDecoder.decode(object)) {
-                var node = map(material, object.location());
+                var node = map(material, evidence);
                 if (node instanceof Key key) {
                     keys.add(key);
                 } else if (material instanceof DecodedCertificate certificate) {

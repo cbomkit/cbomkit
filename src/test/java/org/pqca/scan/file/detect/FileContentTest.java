@@ -56,17 +56,17 @@ class FileContentTest {
     void embeddedLocationsReferToTheFieldWhileParsingStaysLocal() {
         // The parent and its decoded field have independent text and line numbers.
         var parent = FileContent.ofText("secret.yaml", "kind: Secret\ndata:\n  value: YQpi\n");
-        var field = parent.location(3, 9);
+        var field = FindingLocation.line(3).atColumn(9);
         var content = parent.embedded("a\nb".getBytes(StandardCharsets.UTF_8), field);
         assertEquals(parent.path(), content.path());
         assertEquals(2, content.lineAt(2));
         assertEquals(List.of("a", "b"), content.lines());
 
         // Both whole-input and line-based evidence identify the encoded scalar.
-        assertEquals(field, content.location());
-        assertEquals(field, content.location(2));
-        assertEquals(field, content.location(2, 1));
-        assertEquals(9, content.location(1).offSet());
+        var evidence = parent.location(field);
+        assertEquals(evidence, content.location());
+        assertEquals(evidence, content.location(FindingLocation.lines(1, 2).atColumn(1)));
+        assertEquals(9, evidence.offSet());
         assertEquals(1, parent.location(1).lineNumber());
     }
 

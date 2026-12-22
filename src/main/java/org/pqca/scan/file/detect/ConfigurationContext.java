@@ -22,13 +22,14 @@ import jakarta.annotation.Nonnull;
 import java.util.Optional;
 import java.util.function.IntPredicate;
 
-/** Defers reading configuration values until all sensitive lines are known. */
+/** Defers reading settings in the given location until all sensitive lines are known. */
 @FunctionalInterface
 public interface ConfigurationContext {
-    void addConfiguration(@Nonnull ConfigurationSource source);
+    void addConfiguration(@Nonnull ConfigurationSource source, @Nonnull FindingLocation location);
 
     @FunctionalInterface
     interface ConfigurationSource {
+        /** Exclude a setting if any of its lines are sensitive or outside the reported location. */
         @Nonnull
         Optional<Configuration> read(@Nonnull FileContent file, @Nonnull IntPredicate sensitive);
     }

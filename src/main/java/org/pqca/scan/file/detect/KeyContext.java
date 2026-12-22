@@ -20,8 +20,8 @@ package org.pqca.scan.file.detect;
 import com.ibm.mapper.model.Key;
 import jakarta.annotation.Nonnull;
 
-/** Reports keys with the input range from which they were decoded. */
+/** Reports keys and their locations. */
 @FunctionalInterface
 public interface KeyContext {
-    void addKey(@Nonnull Key key, @Nonnull SourceRange range);
+    void addKey(@Nonnull Key key, @Nonnull FindingLocation location);
 }

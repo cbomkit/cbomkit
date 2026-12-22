@@ -36,7 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.SourceRange;
+import org.pqca.scan.file.detect.FindingLocation;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -60,7 +60,7 @@ final class KubernetesData {
 
     private KubernetesData() {}
 
-    record Value(@Nonnull FileContent content, @Nonnull SourceRange range) {}
+    record Value(@Nonnull byte[] decoded, @Nonnull FindingLocation location) {}
 
     @Nonnull
     static List<Value> in(@Nonnull FileContent file) {
@@ -71,7 +71,7 @@ final class KubernetesData {
         try {
             for (Object document : new Yaml(sources).loadAll(text)) {
                 for (ScalarNode field : sources.forDocument(binaryFields(document))) {
-                    decode(file, field).ifPresent(values::add);
+                    decode(field).ifPresent(values::add);
                 }
             }
         } catch (YAMLException | IllegalArgumentException malformed) {
@@ -144,7 +144,7 @@ final class KubernetesData {
     }
 
     @Nonnull
-    private static Optional<Value> decode(@Nonnull FileContent file, @Nonnull ScalarNode field) {
+    private static Optional<Value> decode(@Nonnull ScalarNode field) {
         // Folded YAML scalars may contain whitespace between base64 characters.
         byte[] decoded;
         try {
@@ -167,8 +167,8 @@ final class KubernetesData {
         }
 
         // The field's start supplies evidence; its full span determines parent coverage.
-        var content = file.embedded(decoded, file.location(firstLine, start.getColumn()));
-        return Optional.of(new Value(content, SourceRange.lines(firstLine, lastLine)));
+        var location = FindingLocation.lines(firstLine, lastLine).atColumn(start.getColumn());
+        return Optional.of(new Value(decoded, location));
     }
 
     @Nonnull

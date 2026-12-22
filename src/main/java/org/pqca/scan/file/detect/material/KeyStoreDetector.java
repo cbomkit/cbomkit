@@ -42,8 +42,8 @@ import java.util.Set;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyStoreContext;
-import org.pqca.scan.file.detect.SourceRange;
 import org.pqca.scan.file.detect.material.Pkcs12Contents.CertificateBag;
 
 /**
@@ -77,7 +77,8 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
     public void detect(@Nonnull FileContent file, @Nonnull KeyStoreContext context) {
         // Use the outer field as evidence when the store is embedded.
         KeyStore store = Objects.requireNonNull(probe(file));
-        DetectionLocation source = file.location();
+        var location = FindingLocation.wholeFile();
+        DetectionLocation source = file.location(location);
         var entries = new Entries();
         @Nullable Configuration status = null;
 
@@ -94,7 +95,7 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
         }
 
         // The header identifies the store independently of how many entries were readable.
-        context.addKeyStore(entries.keys, entries.certificates, status, SourceRange.wholeFile());
+        context.addKeyStore(entries.keys, entries.certificates, status, location);
     }
 
     private static void reportPkcs12Contents(

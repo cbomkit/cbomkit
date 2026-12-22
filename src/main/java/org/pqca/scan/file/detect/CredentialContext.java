@@ -18,10 +18,9 @@
 package org.pqca.scan.file.detect;
 
 import jakarta.annotation.Nonnull;
-import java.util.List;
 
-/** Reports only the rule and source lines, including any optional credential parts. */
+/** Reports a rule and its location in text, with the primary match before any supporting parts. */
 @FunctionalInterface
 public interface CredentialContext {
-    void addCredential(@Nonnull String rule, int line, @Nonnull List<Integer> partLines);
+    void addCredential(@Nonnull String rule, @Nonnull FindingLocation location);
 }

@@ -38,8 +38,8 @@ import org.pqca.files.ScanFile;
 /**
  * The contents of one scanned file or decoded field, classified as binary or UTF-8 text.
  *
- * <p>Locations identify evidence in the original file. For embedded content they always point to
- * the enclosing field. Line numbers used for parsing and coverage stay local to this input.
+ * <p>Locations identify evidence in the original file. A decoded value retains the entire location
+ * of its enclosing field, even when it contains several independent objects.
  */
 public final class FileContent {
     // Larger files are rarely configuration or key material and would dominate scan time.
@@ -51,7 +51,7 @@ public final class FileContent {
     @Nonnull private final String path;
     @Nonnull private final byte[] bytes;
     @Nullable private final String text;
-    @Nullable private final DetectionLocation origin;
+    @Nullable private final FindingLocation origin;
     @Nullable private int[] lineStarts;
     @Nullable private Map<Class<?>, Object> parsed;
 
@@ -59,7 +59,7 @@ public final class FileContent {
             @Nonnull String path,
             @Nonnull byte[] bytes,
             @Nullable String text,
-            @Nullable DetectionLocation origin) {
+            @Nullable FindingLocation origin) {
         this.path = path;
         this.bytes = bytes;
         this.text = text;
@@ -95,8 +95,13 @@ public final class FileContent {
 
     /** Give a decoded value its own content and parser cache while retaining its field location. */
     @Nonnull
-    public FileContent embedded(@Nonnull byte[] decoded, @Nonnull DetectionLocation location) {
-        return new FileContent(path, decoded.clone(), decode(decoded), location);
+    public FileContent embedded(@Nonnull byte[] decoded, @Nonnull FindingLocation location) {
+        return new FileContent(
+                path, decoded.clone(), decode(decoded), origin == null ? location : origin);
+    }
+
+    boolean isEmbedded() {
+        return origin != null;
     }
 
     @Nullable private static String decode(@Nonnull byte[] bytes) {
@@ -152,7 +157,7 @@ public final class FileContent {
     /** Evidence for a whole input, including a binary object inside a text field. */
     @Nonnull
     public DetectionLocation location() {
-        return origin == null ? new DetectionLocation(path) : origin;
+        return location(FindingLocation.wholeFile());
     }
 
     /** Evidence at the start of a one-based line. */
@@ -164,7 +169,19 @@ public final class FileContent {
     /** Evidence at a zero-based column on a one-based line. */
     @Nonnull
     public DetectionLocation location(int line, int column) {
-        return origin == null ? new DetectionLocation(path, line, column) : origin;
+        return location(FindingLocation.line(line).atColumn(column));
+    }
+
+    /**
+     * Translate the primary position to mapper evidence, preserving an enclosing field's column.
+     */
+    @Nonnull
+    public DetectionLocation location(@Nonnull FindingLocation location) {
+        return switch (origin == null ? location : origin) {
+            case FindingLocation.WholeFile ignored -> new DetectionLocation(path);
+            case FindingLocation.LineRanges lines ->
+                    new DetectionLocation(path, lines.primary().first(), lines.column());
+        };
     }
 
     /** The lines of the text, without their terminators. */

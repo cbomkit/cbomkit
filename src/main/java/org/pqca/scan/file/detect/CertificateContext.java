@@ -27,5 +27,5 @@ public interface CertificateContext {
     void addCertificate(
             @Nonnull Certificate node,
             @Nonnull X509CertificateHolder holder,
-            @Nonnull SourceRange range);
+            @Nonnull FindingLocation location);
 }

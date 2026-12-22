@@ -20,11 +20,15 @@ package org.pqca.scan.file.detect.credentials;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.dataformat.toml.TomlMapper;
+import com.ibm.mapper.model.Configuration;
+import com.ibm.mapper.model.Credential;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FileContext;
+import org.pqca.scan.file.detect.FindingLocation;
+import org.pqca.scan.file.detect.LineRange;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.Betterleaks.Finding;
 
@@ -176,6 +180,61 @@ class BetterleaksTest {
     }
 
     @Test
+    void multilineCredentialAndEarlierPartLeaveInterveningSettingsVisible() throws Exception {
+        // Put a supporting value before the primary match, with a safe directive between them.
+        Betterleaks engine =
+                rules(
+                        """
+                        [[rules]]
+                        id = "primary"
+                        regex = 'primary\\s+CAfile = (\\w+)'
+                        components = [{ id = "part", optional = true, within = "7L" }]
+
+                        [[rules]]
+                        id = "part"
+                        regex = 'part\\s+CApath = (\\w+)'
+                        skipReport = true
+                        """);
+        String text = "part\nCApath = first\nMinProtocol = TLSv1.3\nprimary\nCAfile = second\n";
+        var file = FileContent.ofText("openssl.cnf", text);
+        var finding = engine.scan(file.path(), text).getFirst();
+        assertEquals(
+                FindingLocation.ranges(LineRange.of(4, 5), LineRange.of(1, 2)), finding.location());
+
+        // Only the primary produces evidence. Both full ranges are hidden from configuration.
+        var context = new FileContext(file);
+        new OpenSslConfigDetector().detect(file, context);
+        context.addCredential(finding.ruleId(), finding.location());
+        var nodes = context.evaluate();
+        assertEquals(2, nodes.size());
+        var credential = assertInstanceOf(Credential.class, nodes.getFirst());
+        assertEquals(4, credential.getDetectionContext().lineNumber());
+        for (int line = 1; line <= 5; line++) {
+            assertEquals(line != 3, context.covered(line), "line " + line);
+        }
+        var config = assertInstanceOf(Configuration.class, nodes.getLast());
+        assertEquals(
+                List.of(new Configuration.Setting(List.of(), "MinProtocol", "TLSv1.3", 3)),
+                config.getSettings());
+    }
+
+    @Test
+    void leadingNewlinesDoNotShiftCoverageOffTheEndOfTheMatch() throws Exception {
+        // Betterleaks locates the match before trimming its leading and trailing newlines.
+        var engine =
+                rules(
+                        """
+                        [[rules]]
+                        id = "token"
+                        regex = '\\n\\n(x)\\n'
+                        """);
+
+        // Preserve the reported line and include the actual value, leaving the next line alone.
+        var match = engine.scan("input", "before\n\nx\nafter").getFirst();
+        assertEquals(FindingLocation.lines(1, 3), match.location());
+    }
+
+    @Test
     void optionalPartUsesItsOwnFilterAndColumnWindowButNotTheMinimum() throws Exception {
         // Give the supporting rule its own filter and a limited search window.
         Betterleaks engine =
@@ -315,7 +374,7 @@ class BetterleaksTest {
                         """);
 
         Finding finding = keep.scan("a.txt", text).getFirst();
-        assertEquals(2, finding.line());
+        assertEquals(FindingLocation.lines(2, 3), finding.location());
         assertEquals(RANDOM, finding.secret());
         assertEquals(
                 text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length - 1, finding.end());

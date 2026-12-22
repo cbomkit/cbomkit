@@ -17,28 +17,21 @@
  */
 package org.pqca.scan.file.detect.material;
 
-import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.SourceRange;
+import org.pqca.scan.file.detect.FindingLocation;
 
-/**
- * An encoded key or certificate found in a file, before it is decoded.
- *
- * @param location the evidence location in the original file
- * @param range the extent of this object within the current input
- */
+/** An encoded key or certificate and its location in the input being parsed. */
 record EncodedObject(
         @Nonnull Encoding encoding,
         @Nonnull String label,
         @Nonnull byte[] body,
-        @Nonnull DetectionLocation location,
-        @Nonnull SourceRange range) {
+        @Nonnull FileContent file,
+        @Nonnull FindingLocation location) {
 
     @Nonnull
     static EncodedObject wholeFile(@Nonnull FileContent file, @Nonnull Encoding encoding) {
-        return new EncodedObject(
-                encoding, "", file.bytes(), file.location(), SourceRange.wholeFile());
+        return new EncodedObject(encoding, "", file.bytes(), file, FindingLocation.wholeFile());
     }
 
     enum Encoding {

@@ -52,7 +52,7 @@ public final class ScanContext {
 
     void accept(@Nonnull FileContext file) {
         // Keep certificate evidence and trust declarations for post-processing.
-        trustAnchors.addAll(file.trustAnchors());
+        file.trustAnchors().forEach(anchor -> trustAnchors.add(anchor.path()));
         file.certificates().forEach(this::addCertificate);
 
         // Stream independent findings before the next file is read.

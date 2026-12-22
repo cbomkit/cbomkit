@@ -39,18 +39,23 @@ import org.pqca.scan.file.detect.material.ObservedCertificate;
 public final class FileContext implements Detector.Findings {
     @Nonnull private final FileContent file;
 
+    record TrustAnchor(@Nonnull String path, @Nonnull FindingLocation location) {}
+
+    private record PendingConfiguration(
+            @Nonnull ConfigurationSource source, @Nonnull FindingLocation location) {}
+
     // Keys and unreadable store reports, including those from decoded fields.
     @Nonnull private final List<INode> material = new ArrayList<>();
 
     // Certificate issuers and trust can depend on other files in the scan.
     @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
-    @Nonnull private final List<String> trustAnchors = new ArrayList<>();
+    @Nonnull private final List<TrustAnchor> trustAnchors = new ArrayList<>();
 
     // Record credential locations now and read configuration values after detection.
     @Nonnull private final List<Credential> credentials = new ArrayList<>();
-    @Nonnull private final List<ConfigurationSource> pendingConfigurations = new ArrayList<>();
+    @Nonnull private final List<PendingConfiguration> pendingConfigurations = new ArrayList<>();
 
-    // Material suppresses overlapping credentials. Both mark lines as sensitive.
+    // Material suppresses credentials starting on its lines. Both mark lines as sensitive.
     @Nonnull private final BitSet materialLines = new BitSet();
     @Nonnull private final BitSet credentialLines = new BitSet();
     private boolean wholeFileCovered;
@@ -65,18 +70,18 @@ public final class FileContext implements Detector.Findings {
     }
 
     @Override
-    public void addKey(@Nonnull Key key, @Nonnull SourceRange range) {
+    public void addKey(@Nonnull Key key, @Nonnull FindingLocation location) {
         material.add(key);
-        coverMaterial(range);
+        coverMaterial(location);
     }
 
     @Override
     public void addCertificate(
             @Nonnull Certificate node,
             @Nonnull X509CertificateHolder holder,
-            @Nonnull SourceRange range) {
+            @Nonnull FindingLocation location) {
         certificates.add(new ObservedCertificate(node, holder, false));
-        coverMaterial(range);
+        coverMaterial(location);
     }
 
     @Override
@@ -84,7 +89,7 @@ public final class FileContext implements Detector.Findings {
             @Nonnull List<PrivateKey> keys,
             @Nonnull List<ObservedCertificate> entries,
             @Nullable Configuration status,
-            @Nonnull SourceRange range) {
+            @Nonnull FindingLocation location) {
         // Keep entries the provider could read, even if a later entry failed.
         material.addAll(keys);
         certificates.addAll(entries);
@@ -93,49 +98,71 @@ public final class FileContext implements Detector.Findings {
         }
 
         // A recognized store covers its input even when it exposes no entries.
-        coverMaterial(range);
+        coverMaterial(location);
     }
 
     @Override
-    public void addTrustAnchor(@Nonnull String path) {
-        trustAnchors.add(path);
+    public void addTrustAnchor(@Nonnull String path, @Nonnull FindingLocation location) {
+        trustAnchors.add(new TrustAnchor(path, location));
     }
 
     @Override
-    public void addCredential(@Nonnull String rule, int line, @Nonnull List<Integer> partLines) {
-        credentials.add(new Credential(rule, file.path(), line));
-        credentialLines.set(line);
-        partLines.forEach(credentialLines::set);
+    public void addCredential(@Nonnull String rule, @Nonnull FindingLocation location) {
+        // Count physical lines the same way as the deferred configuration reader.
+        var lines =
+                switch (location) {
+                    case FindingLocation.WholeFile ignored -> {
+                        int count = (int) file.text().orElseThrow().lines().count();
+                        yield FindingLocation.lines(1, Math.max(1, count));
+                    }
+                    case FindingLocation.LineRanges ranges -> ranges;
+                };
+
+        // Only the primary match creates evidence. Every part is sensitive, including earlier ones.
+        credentials.add(new Credential(rule, file.path(), lines.primary().first()));
+        markLines(credentialLines, lines);
     }
 
     @Override
-    public void addConfiguration(@Nonnull ConfigurationSource source) {
-        pendingConfigurations.add(source);
+    public void addConfiguration(
+            @Nonnull ConfigurationSource source, @Nonnull FindingLocation location) {
+        pendingConfigurations.add(new PendingConfiguration(source, location));
     }
 
     @Override
     public void detectEmbedded(
-            @Nonnull FileContent content,
-            @Nonnull SourceRange field,
-            @Nonnull DetectorChain formats)
+            @Nonnull byte[] decoded,
+            @Nonnull DetectorChain formats,
+            @Nonnull FindingLocation location)
             throws IOException {
-        // A whole-file match inside a decoded value covers only the enclosing field.
-        var embedded = new FileContext(content);
+        // An empty store still identifies the whole value. A failed decode leaves it available.
+        var embedded = new FileContext(file.embedded(decoded, location));
         formats.detect(embedded);
-        if (!embedded.wholeFileCovered && embedded.materialLines.isEmpty()) {
+        if (!embedded.wholeFileCovered
+                && embedded.material.isEmpty()
+                && embedded.certificates.isEmpty()) {
             return;
         }
 
-        // Merge successful findings, including certificates deferred until the scan finishes.
+        // Every finding in the decoded value belongs to the same field in the parent file.
         material.addAll(embedded.material);
         certificates.addAll(embedded.certificates);
-        coverMaterial(field);
+        coverMaterial(location);
     }
 
-    private void coverMaterial(@Nonnull SourceRange range) {
-        switch (range) {
-            case SourceRange.WholeFile ignored -> wholeFileCovered = true;
-            case SourceRange.Lines(int first, int last) -> materialLines.set(first, last + 1);
+    private void coverMaterial(@Nonnull FindingLocation location) {
+        // Embedded inputs only need the dispatch stop signal. Their parent tracks line coverage.
+        if (location instanceof FindingLocation.WholeFile) {
+            wholeFileCovered = true;
+        } else if (!file.isEmbedded() && location instanceof FindingLocation.LineRanges lines) {
+            markLines(materialLines, lines);
+        }
+    }
+
+    private static void markLines(
+            @Nonnull BitSet covered, @Nonnull FindingLocation.LineRanges lines) {
+        for (var range : lines.ranges()) {
+            covered.set(range.first(), range.last() + 1);
         }
     }
 
@@ -154,7 +181,7 @@ public final class FileContext implements Detector.Findings {
     }
 
     @Nonnull
-    List<String> trustAnchors() {
+    List<TrustAnchor> trustAnchors() {
         return trustAnchors;
     }
 
@@ -172,7 +199,7 @@ public final class FileContext implements Detector.Findings {
     }
 
     private void appendCredentialsOutsideMaterial(@Nonnull List<INode> nodes) {
-        // Multiple credentials can share a line, so only check material coverage here.
+        // A match starting in a broken block can extend into a later, valid key.
         for (Credential credential : credentials) {
             int line = credential.getDetectionContext().lineNumber();
             if (!materialLines.get(line)) {
@@ -182,8 +209,11 @@ public final class FileContext implements Detector.Findings {
     }
 
     private void appendSafeConfigurations(@Nonnull List<INode> nodes) {
-        for (ConfigurationSource source : pendingConfigurations) {
-            source.read(file, this::covered).ifPresent(nodes::add);
+        // A continued setting must be entirely within the source and free of sensitive lines.
+        for (var pending : pendingConfigurations) {
+            pending.source()
+                    .read(file, line -> !pending.location().contains(line) || covered(line))
+                    .ifPresent(nodes::add);
         }
     }
 }

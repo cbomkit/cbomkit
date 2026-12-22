@@ -58,7 +58,7 @@ public final class CredentialDetector implements Detector<CredentialContext> {
             if (!match.ruleId().equals(PRIVATE_KEY) && within(match, privateKeys)) {
                 continue;
             }
-            context.addCredential(match.ruleId(), match.line(), match.partLines());
+            context.addCredential(match.ruleId(), match.location());
         }
     }
 

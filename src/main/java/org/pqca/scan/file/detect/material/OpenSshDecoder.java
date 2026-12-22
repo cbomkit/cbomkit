@@ -56,9 +56,7 @@ final class OpenSshDecoder {
             // MINA 2.21.0 does not support empty RFC 4716 header values (e.g. "Comment:").
             key =
                     Ssh2PublicKeyEntryDecoder.INSTANCE.readPublicKey(
-                            null,
-                            object.location()::filePath,
-                            new ByteArrayInputStream(object.body()));
+                            null, object.file()::path, new ByteArrayInputStream(object.body()));
         } else {
             // MINA 2.21.0 does not reliably handle escaped quotes in authorized_keys options.
             @Nullable AuthorizedKeyEntry entry =

@@ -31,5 +31,5 @@ public interface KeyStoreContext {
             @Nonnull List<PrivateKey> keys,
             @Nonnull List<ObservedCertificate> certificates,
             @Nullable Configuration status,
-            @Nonnull SourceRange range);
+            @Nonnull FindingLocation location);
 }

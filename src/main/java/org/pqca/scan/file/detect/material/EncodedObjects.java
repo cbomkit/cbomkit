@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
 import org.apache.sshd.common.config.keys.loader.KeyPairResourceParser;
 import org.apache.sshd.common.config.keys.loader.ssh2.Ssh2PublicKeyEntryDecoder;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.SourceRange;
+import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.material.EncodedObject.Encoding;
 
 /** Finds the boundaries of interleaved armored blocks and SSH keys in a single pass. */
@@ -88,8 +88,8 @@ record EncodedObjects(@Nonnull List<EncodedObject> blocks) {
                                     Encoding.SSH2_PUBLIC,
                                     "",
                                     ssh2.getBytes(StandardCharsets.UTF_8),
-                                    file.location(line),
-                                    SourceRange.lines(line, end + 1)));
+                                    file,
+                                    FindingLocation.lines(line, end + 1)));
                     index = end;
                 }
                 label = null;
@@ -102,8 +102,8 @@ record EncodedObjects(@Nonnull List<EncodedObject> blocks) {
                                 Encoding.OPENSSH_PUBLIC,
                                 "",
                                 text.getBytes(StandardCharsets.UTF_8),
-                                file.location(line),
-                                SourceRange.lines(line, line)));
+                                file,
+                                FindingLocation.line(line)));
                 label = null;
                 continue;
             }
@@ -134,8 +134,8 @@ record EncodedObjects(@Nonnull List<EncodedObject> blocks) {
                                 encoding(label),
                                 label,
                                 block.toString().getBytes(StandardCharsets.UTF_8),
-                                file.location(begin, column),
-                                SourceRange.lines(begin, line)));
+                                file,
+                                FindingLocation.lines(begin, line).atColumn(column)));
                 label = null;
             }
         }
@@ -174,8 +174,8 @@ record EncodedObjects(@Nonnull List<EncodedObject> blocks) {
                                     encoding(label),
                                     label,
                                     block.getBytes(StandardCharsets.UTF_8),
-                                    file.location(line, header.start()),
-                                    SourceRange.lines(line, line)));
+                                    file,
+                                    FindingLocation.line(line).atColumn(header.start())));
                 }
             } catch (IOException malformed) {
                 // Skip this literal without logging its contents or hiding a later block.

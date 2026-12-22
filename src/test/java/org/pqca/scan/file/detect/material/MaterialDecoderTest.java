@@ -19,9 +19,7 @@ package org.pqca.scan.file.detect.material;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.ibm.mapper.utils.DetectionLocation;
 import java.io.StringWriter;
-import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.util.Arrays;
 import java.util.Base64;
@@ -49,7 +47,7 @@ import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.fixture.TrustedCertificates;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.SourceRange;
+import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.material.DecodedMaterial.DecodedCertificate;
 import org.pqca.scan.file.detect.material.DecodedMaterial.EncryptedPrivateKey;
 import org.pqca.scan.file.detect.material.DecodedMaterial.OpenSshCipher;
@@ -60,8 +58,6 @@ import org.pqca.scan.file.detect.material.DecodedMaterial.Pkcs8Scheme;
 import org.pqca.scan.file.detect.material.EncodedObject.Encoding;
 
 class MaterialDecoderTest {
-    private static final DetectionLocation LOCATION = new DetectionLocation("k.pem", 1);
-
     @Test
     void pkcs8EnvelopesKeepTheirEncryptionScheme() throws Exception {
         // Read the encrypted envelope once for both representations.
@@ -323,12 +319,13 @@ class MaterialDecoderTest {
     }
 
     private static EncodedObject pemObject(String label, String text) {
+        var file = FileContent.ofText("k.pem", text);
         return new EncodedObject(
                 Encoding.PEM,
                 label,
-                text.getBytes(StandardCharsets.US_ASCII),
-                LOCATION,
-                SourceRange.lines(1, (int) text.lines().count()));
+                file.bytes(),
+                file,
+                FindingLocation.lines(1, (int) text.lines().count()));
     }
 
     private static DecodedMaterial single(EncodedObject object) throws Exception {

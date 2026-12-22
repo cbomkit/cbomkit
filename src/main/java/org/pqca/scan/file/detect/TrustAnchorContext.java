@@ -22,5 +22,5 @@ import jakarta.annotation.Nonnull;
 /** Reports certificate paths enabled by a trust configuration file. */
 @FunctionalInterface
 public interface TrustAnchorContext {
-    void addTrustAnchor(@Nonnull String path);
+    void addTrustAnchor(@Nonnull String path, @Nonnull FindingLocation location);
 }

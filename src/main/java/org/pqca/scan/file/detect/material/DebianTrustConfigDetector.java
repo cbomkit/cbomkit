@@ -20,6 +20,7 @@ package org.pqca.scan.file.detect.material;
 import jakarta.annotation.Nonnull;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.TrustAnchorContext;
 
 /** Debian selects packaged CA certificates by name, independently of traversal order. */
@@ -32,13 +33,15 @@ public final class DebianTrustConfigDetector implements Detector<TrustAnchorCont
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull TrustAnchorContext context) {
         // Only enabled entries under the shared CA directory qualify.
-        for (String line : file.lines()) {
-            String name = line.strip();
+        var lines = file.lines();
+        for (int index = 0; index < lines.size(); index++) {
+            String name = lines.get(index).strip();
             if (name.endsWith(".crt")
                     && !name.startsWith("#")
                     && !name.startsWith("!")
                     && !name.startsWith("trust-source/")) {
-                context.addTrustAnchor("usr/share/ca-certificates/" + name);
+                context.addTrustAnchor(
+                        "usr/share/ca-certificates/" + name, FindingLocation.line(index + 1));
             }
         }
     }

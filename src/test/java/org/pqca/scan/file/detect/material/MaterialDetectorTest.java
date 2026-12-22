@@ -229,24 +229,27 @@ class MaterialDetectorTest {
     }
 
     @Test
-    void embeddedPemUsesLocalCoverageAndTheOriginalFieldForEvidence() {
+    void embeddedPemCoversOnlyTheOriginalField() {
         // The YAML field starts after the last line number of the decoded PEM block.
         String block = pem("PUBLIC KEY", EC_PUBLIC_KEY);
         String decoded = "before\n" + block + "after\n";
         String encoded =
                 Base64.getEncoder().encodeToString(decoded.getBytes(StandardCharsets.UTF_8));
-        String yaml = "kind: Secret\ndata:\n" + "\n".repeat(10) + "  key: " + encoded + "\n";
+        String yaml =
+                "kind: Secret\ndata:\n"
+                        + "\n".repeat(10)
+                        + "  key: |\n    "
+                        + encoded
+                        + "\nafter: ok\n";
         var manifest = FileContent.ofText("secret.yaml", yaml);
 
-        // Local coverage includes the PEM boundaries and excludes surrounding text.
-        var content = KubernetesData.in(manifest).getFirst().content();
+        // A decoded block produces a finding without reserving any local lines.
+        var field = KubernetesData.in(manifest).getFirst();
+        var content = manifest.embedded(field.decoded(), field.location());
         var local = new FileContext(content);
         new PemDetector().detect(content, local);
-        int last = 1 + (int) block.lines().count();
-        assertFalse(local.covered(1));
-        assertTrue(local.covered(2));
-        assertTrue(local.covered(last));
-        assertFalse(local.covered(last + 1));
+        assertEquals(1, local.evaluate().size());
+        assertFalse(local.covered(2));
 
         // The enclosing document only covers the field and retains its exact column.
         var findings = detect(manifest);
@@ -256,7 +259,10 @@ class MaterialDetectorTest {
         assertEquals(13, location.lineNumber());
         assertEquals(7, location.offSet());
         assertFalse(findings.claimed(2));
+        assertFalse(findings.claimed(12));
         assertTrue(findings.claimed(13));
+        assertTrue(findings.claimed(14));
+        assertFalse(findings.claimed(15));
     }
 
     @Test

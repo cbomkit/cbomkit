@@ -32,6 +32,7 @@ import org.pqca.fixture.OpenSshKeys;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.Confidence;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
+import org.pqca.scan.file.detect.material.DebianTrustConfigDetector;
 import org.pqca.scan.file.detect.material.KeyStoreDetector;
 import org.pqca.scan.file.detect.material.PemDetector;
 
@@ -40,7 +41,7 @@ class DetectorChainTest {
     void checksSupportUntilAFindingCoversTheWholeFile() throws Exception {
         // Record eligibility and detection separately so a rejected detector cannot silently run.
         var calls = new ArrayList<String>();
-        record Probe(String name, boolean supported, SourceRange range, List<String> calls)
+        record Probe(String name, boolean supported, FindingLocation location, List<String> calls)
                 implements Detector<KeyContext> {
             @Override
             public boolean supports(@NonNull FileContent file) {
@@ -51,17 +52,17 @@ class DetectorChainTest {
             @Override
             public void detect(@NonNull FileContent file, @NonNull KeyContext context) {
                 calls.add("detect " + name);
-                context.addKey(new PrivateKey(file.location(), name), range);
+                context.addKey(new PrivateKey(file.location(location), name), location);
             }
         }
 
         // A single line leaves the rest of the file available. A whole-file finding ends dispatch.
-        var line = SourceRange.lines(1, 1);
+        var line = FindingLocation.line(1);
         var detectors =
                 List.of(
                         new Probe("skip", false, line, calls),
                         new Probe("line", true, line, calls),
-                        new Probe("file", true, SourceRange.wholeFile(), calls),
+                        new Probe("file", true, FindingLocation.wholeFile(), calls),
                         new Probe("later", true, line, calls));
         var chain = new DetectorChain(detectors);
         chain.detect(new FileContext(FileContent.ofText("input", "a\nb")));
@@ -76,8 +77,9 @@ class DetectorChainTest {
         var file = FileContent.ofText("keys", "before\nstart\nmiddle\nend\nafter\n");
         var context = new FileContext(file);
         KeyContext keys = context;
-        var key = new PrivateKey(file.location(2), "PEM");
-        keys.addKey(key, SourceRange.lines(2, 4));
+        var location = FindingLocation.lines(2, 4);
+        var key = new PrivateKey(file.location(location), "PEM");
+        keys.addKey(key, location);
 
         // FileContext retains the finding and both inclusive boundaries in one operation.
         assertEquals(List.of(key), context.evaluate());
@@ -89,9 +91,112 @@ class DetectorChainTest {
 
     @Test
     void invalidLineRangesCannotBeReportedAsWholeFileFindings() {
-        assertThrows(IllegalArgumentException.class, () -> SourceRange.lines(0, 0));
-        assertThrows(IllegalArgumentException.class, () -> SourceRange.lines(2, 1));
-        assertThrows(IllegalArgumentException.class, () -> SourceRange.lines(1, Integer.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> FindingLocation.line(0));
+        assertThrows(IllegalArgumentException.class, () -> FindingLocation.lines(2, 1));
+        assertThrows(
+                IllegalArgumentException.class, () -> FindingLocation.lines(1, Integer.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> FindingLocation.ranges(List.of()));
+        assertThrows(IllegalArgumentException.class, () -> FindingLocation.line(1).atColumn(-1));
+    }
+
+    @Test
+    void aLocationKeepsItsPrimaryRangeAndGapsWhenTheInputListChanges() {
+        // The primary range comes first even if a related part precedes it in the file.
+        var ranges = new ArrayList<>(List.of(LineRange.of(10, 12), LineRange.of(3, 4)));
+        var location = FindingLocation.ranges(ranges).atColumn(7);
+        ranges.clear();
+
+        // Both coverage and evidence use the original ranges.
+        assertEquals(LineRange.of(10, 12), location.primary());
+        assertTrue(location.contains(4));
+        assertFalse(location.contains(5));
+        assertTrue(location.contains(10));
+        var evidence = FileContent.ofText("input", "").location(location);
+        assertEquals(10, evidence.lineNumber());
+        assertEquals(7, evidence.offSet());
+    }
+
+    @Test
+    void materialSuppressesOnlyCredentialsStartingOnItsLines() {
+        // The same key covers one primary position and one supporting part.
+        var file = FileContent.ofText("input", "a\nb\nc\nd\ne\n");
+        var context = new FileContext(file);
+        context.addCredential("overlapping", FindingLocation.line(2));
+        context.addCredential(
+                "independent", FindingLocation.ranges(LineRange.of(4, 5), LineRange.of(2, 2)));
+        var location = FindingLocation.line(2);
+        context.addKey(new PrivateKey(file.location(location), "PEM"), location);
+
+        // The second credential keeps its own position and the gap stays available.
+        var nodes = context.evaluate();
+        assertEquals(2, nodes.size());
+        var credential = assertInstanceOf(Credential.class, nodes.getLast());
+        assertEquals("independent", credential.asString());
+        assertEquals(4, credential.getDetectionContext().lineNumber());
+        assertFalse(context.covered(3));
+    }
+
+    @Test
+    void wholeFileCredentialHidesSettingsAndAllowsFurtherDetection() {
+        // A bare CR separates settings, while a trailing newline adds no physical line.
+        var file = FileContent.ofText("openssl.cnf", "first\rMinProtocol = TLSv1.2\n");
+        var context = new FileContext(file);
+        context.addCredential("token", FindingLocation.wholeFile());
+        assertFalse(context.wholeFileCovered());
+        assertTrue(context.covered(1));
+        assertTrue(context.covered(2));
+        assertFalse(context.covered(3));
+
+        // The deferred reader sees both lines as sensitive.
+        new OpenSslConfigDetector().detect(file, context);
+        var nodes = context.evaluate();
+        assertEquals(1, nodes.size());
+        assertEquals(
+                1,
+                assertInstanceOf(Credential.class, nodes.getFirst())
+                        .getDetectionContext()
+                        .lineNumber());
+    }
+
+    @Test
+    void configurationSourceExcludesSettingsThatCrossAGap() {
+        // The continuation line falls outside the two ranges assigned to this reader.
+        String text =
+                "MinProtocol = TLSv1.2\nCipherString = DEFAULT:\\\nextra\nMaxProtocol = TLSv1.3\n";
+        var file = FileContent.ofText("openssl.cnf", text);
+        var context = new FileContext(file);
+        var ranges = FindingLocation.ranges(LineRange.of(1, 2), LineRange.of(4, 4));
+        new OpenSslConfigDetector()
+                .detect(
+                        file,
+                        (source, location) -> {
+                            assertEquals(FindingLocation.wholeFile(), location);
+                            context.addConfiguration(source, ranges);
+                        });
+
+        // The other settings keep their original positions and the gap remains unclaimed.
+        var config = assertInstanceOf(Configuration.class, context.evaluate().getFirst());
+        assertEquals(
+                List.of(
+                        new Configuration.Setting(List.of(), "MinProtocol", "TLSv1.2", 1),
+                        new Configuration.Setting(List.of(), "MaxProtocol", "TLSv1.3", 4)),
+                config.getSettings());
+        assertFalse(context.covered(3));
+    }
+
+    @Test
+    void trustDeclarationsKeepTheirLineWithoutReservingIt() {
+        // Only the enabled entry supplies a trust path.
+        var file =
+                FileContent.ofText("etc/ca-certificates.conf", "# header\n!off.crt\nca/on.crt\n");
+        var context = new FileContext(file);
+        new DebianTrustConfigDetector().detect(file, context);
+
+        // Trust selection uses the path, while the file context retains the declaration location.
+        var anchor = context.trustAnchors().getFirst();
+        assertEquals("usr/share/ca-certificates/ca/on.crt", anchor.path());
+        assertEquals(FindingLocation.line(3), anchor.location());
+        assertFalse(context.covered(3));
     }
 
     @Test
@@ -108,6 +213,17 @@ class DetectorChainTest {
         assertTrue(context.wholeFileCovered());
         assertTrue(context.evaluate().isEmpty());
         assertTrue(context.certificates().isEmpty());
+
+        // The same whole-input match inside a field leaves the parent chain free to continue.
+        var parent = new FileContext(FileContent.ofText("manifest", "before\nstore\nafter"));
+        parent.detectEmbedded(
+                bytes.toByteArray(),
+                new DetectorChain(List.of(new KeyStoreDetector())),
+                FindingLocation.line(2));
+        assertFalse(parent.wholeFileCovered());
+        assertFalse(parent.covered(1));
+        assertTrue(parent.covered(2));
+        assertFalse(parent.covered(3));
     }
 
     @Test
