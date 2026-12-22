@@ -17,9 +17,11 @@
  */
 package org.pqca.scan.file.detect.openssh;
 
+import com.ibm.mapper.model.Key;
+import com.ibm.mapper.model.PrivateKey;
+import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
@@ -37,9 +39,17 @@ import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.crypto.util.OpenSSHPublicKeyUtil;
 import org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory;
 import org.bouncycastle.util.io.pem.PemReader;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.FindingLocation;
+import org.pqca.scan.file.detect.KeyContext;
+import org.pqca.scan.file.detect.mapping.KeyMapper;
+import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
 
 /** Reads SSH public keys, OpenSSH certificates and the clear headers of private keys. */
 final class OpenSshParser {
+    private static final String PRIVATE_KEY = "OPENSSH PRIVATE KEY";
+    private static final String PRIVATE_HEADER = "-----BEGIN " + PRIVATE_KEY + "-----";
+
     @Nonnull
     private static final byte[] OPENSSH_MAGIC =
             (OpenSSHKeyPairResourceParser.AUTH_MAGIC + '\0').getBytes(StandardCharsets.US_ASCII);
@@ -58,26 +68,104 @@ final class OpenSshParser {
     /** The OpenSSH cipher and KDF names, plus the unsigned bcrypt round count when available. */
     record OpenSshCipher(@Nonnull String cipher, @Nonnull String kdf, @Nullable Long rounds) {}
 
-    record PublicPart(@Nonnull SubjectPublicKeyInfo info, @Nullable String role) {}
+    static boolean hasPrivateKeyHeader(@Nonnull String text) {
+        return text.contains(PRIVATE_HEADER);
+    }
+
+    static boolean mayContainPublicKey(@Nonnull String text) {
+        return text.contains(Ssh2PublicKeyEntryDecoder.BEGIN_MARKER)
+                || looksLikeAuthorizedKey(text);
+    }
+
+    private static boolean looksLikeAuthorizedKey(@Nonnull String text) {
+        // SSH key blobs start with the base64-encoded length of the key type.
+        return text.contains("AAAA") && (text.contains("ssh-") || text.contains("ecdsa-"));
+    }
+
+    static void parse(@Nonnull FileContent file, @Nonnull KeyContext context) {
+        // A file can contain both public entries and armored private keys.
+        String text = file.text().orElse("");
+        if (mayContainPublicKey(text)) {
+            parsePublicKeys(file, context);
+        }
+        if (hasPrivateKeyHeader(text)) {
+            parsePrivateKeys(file, context);
+        }
+    }
+
+    private static void parsePublicKeys(@Nonnull FileContent file, @Nonnull KeyContext context) {
+        // A public entry occupies one authorized_keys line or a complete RFC 4716 block.
+        List<String> lines = file.lines();
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index);
+            FindingLocation location;
+            List<Key> keys;
+            if (line.contains(Ssh2PublicKeyEntryDecoder.BEGIN_MARKER)) {
+                int end = ssh2Footer(lines, index);
+                if (end < 0) {
+                    continue;
+                }
+
+                // Never interpret lines inside a complete block as independent keys.
+                location = FindingLocation.lines(index + 1, end + 1);
+                keys = readSsh2Block(lines.subList(index, end + 1), file.location(location));
+                index = end;
+            } else if (looksLikeAuthorizedKey(line)) {
+                location = FindingLocation.line(index + 1);
+                keys = readAuthorizedKey(line, file.location(location));
+            } else {
+                continue;
+            }
+
+            // Both keys of an SSH certificate must map successfully before reporting either.
+            keys.forEach(key -> context.addKey(key, location));
+        }
+    }
+
+    /** A new header before the footer leaves the unfinished block's lines available. */
+    private static int ssh2Footer(@Nonnull List<String> lines, int start) {
+        for (int index = start + 1; index < lines.size(); index++) {
+            String line = lines.get(index);
+            if (line.contains(Ssh2PublicKeyEntryDecoder.BEGIN_MARKER)) {
+                return -1;
+            }
+            if (line.contains(Ssh2PublicKeyEntryDecoder.END_MARKER)) {
+                return index;
+            }
+        }
+        return -1;
+    }
 
     @Nonnull
-    static List<PublicPart> publicKeys(@Nonnull String text, @Nonnull String path, boolean ssh2)
-            throws IOException, GeneralSecurityException {
-        // Choose the parser for the key's original text format.
-        @Nullable PublicKey key;
-        if (ssh2) {
-            // MINA 2.21.0 does not support empty RFC 4716 header values (e.g. "Comment:").
-            key =
-                    Ssh2PublicKeyEntryDecoder.INSTANCE.readPublicKey(
-                            null,
-                            () -> path,
-                            new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
-        } else {
-            // MINA 2.21.0 does not reliably handle escaped quotes in authorized_keys options.
-            @Nullable AuthorizedKeyEntry entry = AuthorizedKeyEntry.parseAuthorizedKeyEntry(text);
-            key = entry == null ? null : entry.resolvePublicKey(null, null);
+    private static List<Key> readSsh2Block(
+            @Nonnull List<String> block, @Nonnull DetectionLocation source) {
+        // MINA 2.21.0 does not support empty RFC 4716 header values (e.g. "Comment:").
+        try {
+            var key =
+                    Ssh2PublicKeyEntryDecoder.INSTANCE.readPublicKey(null, source::filePath, block);
+            return mapPublicKeys(key, source);
+        } catch (IOException | GeneralSecurityException | RuntimeException unreadable) {
+            return List.of();
         }
+    }
 
+    @Nonnull
+    private static List<Key> readAuthorizedKey(
+            @Nonnull String line, @Nonnull DetectionLocation source) {
+        // MINA 2.21.0 does not reliably handle escaped quotes in authorized_keys options.
+        try {
+            @Nullable AuthorizedKeyEntry entry = AuthorizedKeyEntry.parseAuthorizedKeyEntry(line);
+            return entry == null
+                    ? List.of()
+                    : mapPublicKeys(entry.resolvePublicKey(null, null), source);
+        } catch (IOException | GeneralSecurityException | RuntimeException unreadable) {
+            return List.of();
+        }
+    }
+
+    @Nonnull
+    private static List<Key> mapPublicKeys(
+            @Nullable PublicKey key, @Nonnull DetectionLocation source) throws IOException {
         if (key == null) {
             return List.of();
         }
@@ -85,18 +173,46 @@ final class OpenSshParser {
         // A certificate identifies both the certified key and the signing CA key.
         if (key instanceof OpenSshCertificate certificate) {
             return List.of(
-                    publicKey(certificate.getCertPubKey(), "OpenSSH certified key"),
-                    publicKey(certificate.getCaPubKey(), "OpenSSH signing CA key"));
+                    KeyMapper.publicKey(
+                            subjectInfo(certificate.getCertPubKey()),
+                            source,
+                            "OpenSSH certified key"),
+                    KeyMapper.publicKey(
+                            subjectInfo(certificate.getCaPubKey()),
+                            source,
+                            "OpenSSH signing CA key"));
         }
 
-        return List.of(publicKey(key, null));
+        return List.of(KeyMapper.publicKey(subjectInfo(key), source));
     }
 
     @Nonnull
-    private static PublicPart publicKey(@Nonnull PublicKey key, @Nullable String role) {
+    private static SubjectPublicKeyInfo subjectInfo(@Nonnull PublicKey key) {
         PublicKey subject =
                 key instanceof SecurityKeyPublicKey<?> sk ? sk.getDelegatePublicKey() : key;
-        return new PublicPart(SubjectPublicKeyInfo.getInstance(subject.getEncoded()), role);
+        return SubjectPublicKeyInfo.getInstance(subject.getEncoded());
+    }
+
+    private static void parsePrivateKeys(@Nonnull FileContent file, @Nonnull KeyContext context) {
+        // The shared locator also finds armor inside escaped string literals.
+        for (var block : ArmoredBlockLocator.inText(file)) {
+            if (!PRIVATE_KEY.equals(block.label())) {
+                continue;
+            }
+
+            // Read only the clear header and the public half of the key.
+            PrivateKey key;
+            try {
+                var header = privateKey(block.text());
+                var source = file.location(block.location());
+                var protection = OpenSshProtectionMapper.securedBy(header.protection(), source);
+                key = KeyMapper.privateKey(header.publicKey(), "OpenSSH", protection, source);
+            } catch (IOException | RuntimeException unreadable) {
+                // Keep malformed blocks available to credential detection.
+                continue;
+            }
+            context.addKey(key, block.location());
+        }
     }
 
     @Nonnull

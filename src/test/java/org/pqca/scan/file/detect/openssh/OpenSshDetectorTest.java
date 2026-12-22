@@ -20,6 +20,7 @@ package org.pqca.scan.file.detect.openssh;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.pqca.scan.file.detect.DetectorTestSupport.*;
 
+import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
 import java.security.KeyPairGenerator;
 import java.util.Base64;
@@ -87,6 +88,27 @@ class OpenSshDetectorTest {
     }
 
     @Test
+    void missingSsh2FooterLeavesLaterPublicAndPrivateKeysAvailable() throws Exception {
+        // The unfinished block has no claim on the authorized key or the private key after it.
+        var key = OpenSshKeys.ed25519().getPublic();
+        String blob = Base64.getEncoder().encodeToString(OpenSshKeys.publicBlob(key));
+        String text =
+                "---- BEGIN SSH2 PUBLIC KEY ----\nssh-ed25519 "
+                        + blob
+                        + "\n"
+                        + OpenSshKeys.pem(key);
+
+        // Each key keeps its own location, including the private key's full armor.
+        Findings findings = detect(new OpenSshDetector(), FileContent.ofText("keys", text));
+        assertFalse(findings.claimed(1));
+        assertEquals(2, findings.nodes().size());
+        assertEquals(List.of(2), findings.linesForPublicKey(key.getEncoded()));
+        var privateKey = assertInstanceOf(PrivateKey.class, findings.nodes().getLast());
+        assertEquals(3, privateKey.getDetectionContext().lineNumber());
+        assertTrue(findings.claimed((int) text.lines().count()));
+    }
+
+    @Test
     void malformedSsh2BlockDoesNotHideTheNextKey() throws Exception {
         // Prepare an SSH2 block with interchangeable valid and malformed payloads.
         var key = OpenSshKeys.ed25519().getPublic();
@@ -129,6 +151,10 @@ class OpenSshDetectorTest {
             assertEquals(2, findings.nodes().size());
             PublicKey certified = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
             PublicKey signer = assertInstanceOf(PublicKey.class, findings.nodes().getLast());
+            assertEquals(
+                    List.of("OpenSSH certified key"), certified.getDetectionContext().keywords());
+            assertEquals(
+                    List.of("OpenSSH signing CA key"), signer.getDetectionContext().keywords());
             assertArrayEquals(subject.getEncoded(), certified.getPublicKeyContent().orElseThrow());
             assertArrayEquals(
                     ca.getPublic().getEncoded(), signer.getPublicKeyContent().orElseThrow());
