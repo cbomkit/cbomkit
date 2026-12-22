@@ -54,7 +54,7 @@ public record ObservedCertificate(
             @Nonnull X509CertificateHolder holder,
             @Nonnull String format,
             @Nonnull DetectionLocation location,
-            @Nullable OpenSslTrust trust)
+            @Nullable OpenSslTrustSettings trust)
             throws IOException {
         var node = CertificateMapper.certificate(holder, format, location, trust);
         return new ObservedCertificate(node, holder, false);

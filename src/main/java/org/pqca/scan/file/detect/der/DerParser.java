@@ -38,9 +38,9 @@ import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.MaterialContext;
+import org.pqca.scan.file.detect.pkcs7.Pkcs7Parser;
 import org.pqca.scan.file.material.KeyMapper;
 import org.pqca.scan.file.material.ObservedCertificate;
-import org.pqca.scan.file.material.Pkcs7;
 
 /** Reads one complete ASN.1 object and reports its key or certificates. */
 final class DerParser {
@@ -59,7 +59,7 @@ final class DerParser {
                 case ContentInfo bundle ->
                         certificates =
                                 ObservedCertificate.bundle(
-                                        Pkcs7.certificates(bundle), "DER", source);
+                                        Pkcs7Parser.certificates(bundle), "DER", source);
                 case Certificate certificate -> {
                     var holder = new X509CertificateHolder(certificate);
                     certificates = List.of(ObservedCertificate.from(holder, "DER", source));

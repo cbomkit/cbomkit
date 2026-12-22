@@ -48,17 +48,17 @@ import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemReader;
 import org.pqca.scan.file.detect.ArmoredBlockLocator.Block;
 import org.pqca.scan.file.detect.MaterialContext;
+import org.pqca.scan.file.detect.pkcs7.Pkcs7Parser;
 import org.pqca.scan.file.material.KeyMapper;
 import org.pqca.scan.file.material.ObservedCertificate;
-import org.pqca.scan.file.material.OpenSslTrust;
-import org.pqca.scan.file.material.Pkcs7;
+import org.pqca.scan.file.material.OpenSslTrustSettings;
 
 /** Reads a single labeled PEM block, including OpenSSL trust trailers. */
 final class PemParser {
     private PemParser() {}
 
     record TrustedCertificate(
-            @Nonnull X509CertificateHolder holder, @Nullable OpenSslTrust trust) {}
+            @Nonnull X509CertificateHolder holder, @Nullable OpenSslTrustSettings trust) {}
 
     static void parse(
             @Nonnull Block block,
@@ -116,7 +116,9 @@ final class PemParser {
                                     new X509CertificateHolder(content), "PEM", source));
             case "PKCS7", "CMS" ->
                     ObservedCertificate.bundle(
-                            Pkcs7.certificates(ContentInfo.getInstance(content)), "PEM", source);
+                            Pkcs7Parser.certificates(ContentInfo.getInstance(content)),
+                            "PEM",
+                            source);
             default -> List.of();
         };
     }
@@ -148,7 +150,7 @@ final class PemParser {
         if (ASN1Primitive.fromByteArray(der) instanceof ASN1Sequence sequence
                 && sequence.size() == 2
                 && CMSObjectIdentifiers.signedData.equals(sequence.getObjectAt(0))) {
-            return Pkcs7.certificates(ContentInfo.getInstance(sequence));
+            return Pkcs7Parser.certificates(ContentInfo.getInstance(sequence));
         }
 
         return List.of(new X509CertificateHolder(der));
@@ -166,11 +168,11 @@ final class PemParser {
             var holder = new X509CertificateHolder(Certificate.getInstance(certificate));
 
             // Preserve the certificate even when the trust settings are malformed.
-            @Nullable OpenSslTrust trust;
+            @Nullable OpenSslTrustSettings trust;
             try {
                 trust = trustSettings(input.readObject());
             } catch (IOException | RuntimeException malformed) {
-                trust = OpenSslTrust.UNREADABLE;
+                trust = OpenSslTrustSettings.UNREADABLE;
             }
 
             return new TrustedCertificate(holder, trust);
@@ -185,7 +187,7 @@ final class PemParser {
      *
      * @throws IllegalArgumentException for a field OpenSSL's trust store would reject
      */
-    @Nullable private static OpenSslTrust trustSettings(@Nullable ASN1Primitive aux) {
+    @Nullable private static OpenSslTrustSettings trustSettings(@Nullable ASN1Primitive aux) {
         if (aux == null) {
             return null;
         }
@@ -207,7 +209,9 @@ final class PemParser {
             }
         }
 
-        return trusted == null && rejected == null ? null : OpenSslTrust.of(trusted, rejected);
+        return trusted == null && rejected == null
+                ? null
+                : OpenSslTrustSettings.of(trusted, rejected);
     }
 
     /** The position of a field in {@code X509_CERT_AUX}, or -1 if it is not one of them. */

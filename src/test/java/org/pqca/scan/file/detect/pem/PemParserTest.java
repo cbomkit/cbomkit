@@ -46,7 +46,7 @@ import org.junit.jupiter.api.Test;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.fixture.TrustedCertificates;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.material.OpenSslTrust;
+import org.pqca.scan.file.material.OpenSslTrustSettings;
 
 class PemParserTest {
     @Test
@@ -83,19 +83,20 @@ class PemParserTest {
         String unregistered = "1.2.3.4";
 
         // Exercise the optional fields and encodings of the OpenSSL trust trailer.
-        Map<String, OpenSslTrust> cases =
+        Map<String, OpenSslTrustSettings> cases =
                 Map.of(
                         TrustedCertificates.pem(
                                 root,
                                 List.of(unregistered, serverAuth),
                                 List.of(emailProtection),
                                 "alias"),
-                        OpenSslTrust.of(oids(unregistered, serverAuth), oids(emailProtection)),
+                        OpenSslTrustSettings.of(
+                                oids(unregistered, serverAuth), oids(emailProtection)),
                         TrustedCertificates.pem(root, null, List.of(serverAuth), null),
-                        OpenSslTrust.of(null, oids(serverAuth)),
+                        OpenSslTrustSettings.of(null, oids(serverAuth)),
                         // p11-kit writes an empty trust list for a certificate that is only known.
                         TrustedCertificates.pem(root, List.of(), null, "neutral"),
-                        OpenSslTrust.of(List.of(), null),
+                        OpenSslTrustSettings.of(List.of(), null),
                         // Every field, in the order X509_CERT_AUX defines them.
                         TrustedCertificates.pem(
                                 root,
@@ -108,13 +109,13 @@ class PemParserTest {
                                             new DEROctetString(new byte[] {1}),
                                             new DERTaggedObject(false, 1, new DERSequence())
                                         })),
-                        OpenSslTrust.of(oids(serverAuth), oids(emailProtection)),
+                        OpenSslTrustSettings.of(oids(serverAuth), oids(emailProtection)),
                         // A streaming encoder can use indefinite lengths.
                         TrustedCertificates.pem(root, new BERSequence(purposes(serverAuth))),
-                        OpenSslTrust.of(oids(serverAuth), null),
+                        OpenSslTrustSettings.of(oids(serverAuth), null),
                         // Newer p11-kit versions also reject anyExtendedKeyUsage, kept as written.
                         TrustedCertificates.pem(root, null, List.of("2.5.29.37.0"), null),
-                        OpenSslTrust.of(null, oids("2.5.29.37.0")));
+                        OpenSslTrustSettings.of(null, oids("2.5.29.37.0")));
 
         // Check purpose order before any sorting done for the report.
         cases.forEach((text, expected) -> {
@@ -163,7 +164,7 @@ class PemParserTest {
         for (var aux : malformed) {
             var decoded = trusted(TrustedCertificates.pem(root, aux));
             assertEquals(root, decoded.holder());
-            assertEquals(OpenSslTrust.UNREADABLE, decoded.trust(), aux::toString);
+            assertEquals(OpenSslTrustSettings.UNREADABLE, decoded.trust(), aux::toString);
         }
 
         // A legacy label and an ordinary block never carry settings.

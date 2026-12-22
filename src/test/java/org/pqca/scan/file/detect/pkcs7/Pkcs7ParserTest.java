@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.material;
+package org.pqca.scan.file.detect.pkcs7;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -29,7 +29,7 @@ import org.bouncycastle.asn1.x509.Certificate;
 import org.junit.jupiter.api.Test;
 import org.pqca.fixture.Pkcs7Bundles;
 
-class Pkcs7Test {
+class Pkcs7ParserTest {
     @Test
     void anUnreadableEntryDoesNotHideTheRestOfTheSet() throws Exception {
         Certificate first = Pkcs7Bundles.certificate("first").toASN1Structure();
@@ -40,7 +40,7 @@ class Pkcs7Test {
         byte[] der = Pkcs7Bundles.der(List.of(first, notACertificate, last));
 
         var subjects =
-                Pkcs7.certificates(ContentInfo.getInstance(der)).stream()
+                Pkcs7Parser.certificates(ContentInfo.getInstance(der)).stream()
                         .map(holder -> holder.getSubject().toString())
                         .sorted()
                         .toList();
@@ -50,12 +50,12 @@ class Pkcs7Test {
     @Test
     void signedDataWithoutCertificatesYieldsNothing() throws Exception {
         byte[] der = Pkcs7Bundles.der(List.of());
-        assertEquals(List.of(), Pkcs7.certificates(ContentInfo.getInstance(der)));
+        assertEquals(List.of(), Pkcs7Parser.certificates(ContentInfo.getInstance(der)));
 
         // Other CMS content types, such as enveloped data, hold no certificate set.
         byte[] enveloped =
                 new ContentInfo(CMSObjectIdentifiers.envelopedData, new DERSequence())
                         .getEncoded(ASN1Encoding.DER);
-        assertEquals(List.of(), Pkcs7.certificates(ContentInfo.getInstance(enveloped)));
+        assertEquals(List.of(), Pkcs7Parser.certificates(ContentInfo.getInstance(enveloped)));
     }
 }

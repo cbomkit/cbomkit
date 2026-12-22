@@ -50,7 +50,7 @@ import org.pqca.scan.file.detect.der.DerDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.openpgp.OpenPgpDetector;
 import org.pqca.scan.file.detect.pem.PemDetector;
-import org.pqca.scan.file.material.Pkcs7;
+import org.pqca.scan.file.detect.pkcs7.Pkcs7Parser;
 
 class MixedFormatsTest {
     @Test
@@ -187,7 +187,7 @@ class MixedFormatsTest {
         byte[] bundle = Pkcs7Bundles.der(List.of(first, new DERSequence(signed)));
 
         // Both entries must survive parsing so the failure occurs during mapping.
-        var holders = Pkcs7.certificates(ContentInfo.getInstance(bundle));
+        var holders = Pkcs7Parser.certificates(ContentInfo.getInstance(bundle));
         assertEquals(2, holders.size());
         assertEquals(first, holders.getFirst().toASN1Structure());
         byte[] subject = holders.getLast().getSubject().getEncoded();

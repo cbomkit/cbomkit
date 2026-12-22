@@ -45,6 +45,7 @@ import org.bouncycastle.asn1.DERNull;
 import org.bouncycastle.asn1.DERSequence;
 import org.bouncycastle.asn1.DERTaggedObject;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x500.style.BCStyle;
 import org.bouncycastle.asn1.x509.AuthorityKeyIdentifier;
 import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.ExtendedKeyUsage;
@@ -58,15 +59,13 @@ import org.bouncycastle.cert.X509CertificateHolder;
 
 /** Maps an X.509 certificate together with any trust settings supplied by its container. */
 public final class CertificateMapper {
-    // RFC 2253 would print these common attributes as encoded values.
+    // The JDK's RFC 2253 formatter otherwise prints these attributes as OIDs and hex values.
     @Nonnull
     private static final Map<String, String> DN_KEYWORDS =
             Map.of(
-                    "1.2.840.113549.1.9.1", "EMAILADDRESS",
-                    "2.5.4.5", "SERIALNUMBER",
-                    "2.5.4.41", "NAME",
-                    "0.9.2342.19200300.100.1.25", "DC",
-                    "0.9.2342.19200300.100.1.1", "UID");
+                    BCStyle.EmailAddress.getId(), "EMAILADDRESS",
+                    BCStyle.SERIALNUMBER.getId(), "SERIALNUMBER",
+                    BCStyle.NAME.getId(), "NAME");
 
     private CertificateMapper() {}
 
@@ -85,7 +84,7 @@ public final class CertificateMapper {
             @Nonnull X509CertificateHolder holder,
             @Nonnull String format,
             @Nonnull DetectionLocation location,
-            @Nullable OpenSslTrust trust)
+            @Nullable OpenSslTrustSettings trust)
             throws IOException {
         // CycloneDX fingerprints only the signed portion.
         PublicKey subject = KeyMapper.publicKey(holder.getSubjectPublicKeyInfo(), location);
@@ -108,7 +107,7 @@ public final class CertificateMapper {
                         .signatureAlgorithm(CertificateSignatureMapper.algorithm(holder, location))
                         .build();
 
-        OpenSslTrustSettings.describe(certificate, holder, trust);
+        OpenSslTrustProperties.describe(certificate, holder, trust);
         return certificate;
     }
 
@@ -297,7 +296,8 @@ public final class CertificateMapper {
          * and [2] marks unreadable settings. The alias and key identifier do not contribute.
          */
         @Nonnull
-        static String of(@Nonnull X509CertificateHolder holder, @Nullable OpenSslTrust trust)
+        static String of(
+                @Nonnull X509CertificateHolder holder, @Nullable OpenSslTrustSettings trust)
                 throws IOException {
             // Plain certificates use the fingerprint of the original encoding.
             if (trust == null) {
@@ -325,20 +325,21 @@ public final class CertificateMapper {
         @Nonnull
         private static DERTaggedObject purposes(
                 int tag, @Nonnull List<ASN1ObjectIdentifier> purposes) {
-            return new DERTaggedObject(false, tag, new DERSequence(OpenSslTrust.sorted(purposes)));
+            return new DERTaggedObject(
+                    false, tag, new DERSequence(OpenSslTrustSettings.sorted(purposes)));
         }
     }
 
     /**
      * Component properties for the OpenSSL trust settings of a {@code TRUSTED CERTIFICATE} block.
      */
-    private static final class OpenSslTrustSettings {
+    private static final class OpenSslTrustProperties {
         @Nonnull private static final String CERTIFICATE_SHA256 = "cbomkit:certificateSha256";
         @Nonnull private static final String TRUSTED = "cbomkit:opensslTrustedPurposes";
         @Nonnull private static final String REJECTED = "cbomkit:opensslRejectedPurposes";
         @Nonnull private static final String STATUS = "cbomkit:opensslTrustSettings";
 
-        private OpenSslTrustSettings() {}
+        private OpenSslTrustProperties() {}
 
         /**
          * Repeat a property for each purpose, in OID order. An explicitly empty list has the value
@@ -347,7 +348,7 @@ public final class CertificateMapper {
         static void describe(
                 @Nonnull Certificate node,
                 @Nonnull X509CertificateHolder holder,
-                @Nullable OpenSslTrust trust)
+                @Nullable OpenSslTrustSettings trust)
                 throws IOException {
             // Plain certificates have no OpenSSL properties.
             if (trust == null) {
@@ -379,7 +380,7 @@ public final class CertificateMapper {
             }
 
             // Use the same ordering and deduplication as the component identity.
-            for (ASN1ObjectIdentifier purpose : OpenSslTrust.sorted(purposes)) {
+            for (ASN1ObjectIdentifier purpose : OpenSslTrustSettings.sorted(purposes)) {
                 node.addProperty(name, purpose.getId());
             }
         }

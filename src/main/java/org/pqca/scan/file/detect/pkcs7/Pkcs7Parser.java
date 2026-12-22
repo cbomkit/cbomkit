@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.scan.file.material;
+package org.pqca.scan.file.detect.pkcs7;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -30,8 +30,8 @@ import org.bouncycastle.asn1.x509.Certificate;
 import org.bouncycastle.cert.X509CertificateHolder;
 
 /** Reads X.509 certificates from a CMS SignedData object. */
-public final class Pkcs7 {
-    private Pkcs7() {}
+public final class Pkcs7Parser {
+    private Pkcs7Parser() {}
 
     /**
      * The X.509 certificates of a CMS {@code SignedData}, as a PKCS#7 bundle such as a {@code .p7b}

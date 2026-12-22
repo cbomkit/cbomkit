@@ -51,7 +51,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.fixture.TrustedCertificates;
 
-class OpenSslTrustTest {
+class OpenSslTrustSettingsTest {
     private static final String SERVER_AUTH = "1.3.6.1.5.5.7.3.1";
     private static final String EMAIL = "1.3.6.1.5.5.7.3.4";
     // The purposes p11-kit 0.26 rejects for a blocklisted certificate, as in UBI 9.

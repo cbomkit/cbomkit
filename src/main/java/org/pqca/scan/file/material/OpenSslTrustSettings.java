@@ -29,11 +29,13 @@ import org.bouncycastle.asn1.ASN1ObjectIdentifier;
  *
  * @param readable whether the structure could be decoded. Unreadable settings have no lists.
  */
-public record OpenSslTrust(
+public record OpenSslTrustSettings(
         boolean readable,
         @Nullable List<ASN1ObjectIdentifier> trusted,
         @Nullable List<ASN1ObjectIdentifier> rejected) {
-    @Nonnull public static final OpenSslTrust UNREADABLE = new OpenSslTrust(false, null, null);
+    @Nonnull
+    public static final OpenSslTrustSettings UNREADABLE =
+            new OpenSslTrustSettings(false, null, null);
 
     // OpenSSL tests membership, so neither the order nor repetition of a purpose matters.
     @Nonnull
@@ -57,10 +59,10 @@ public record OpenSslTrust(
             };
 
     @Nonnull
-    public static OpenSslTrust of(
+    public static OpenSslTrustSettings of(
             @Nullable List<ASN1ObjectIdentifier> trusted,
             @Nullable List<ASN1ObjectIdentifier> rejected) {
-        return new OpenSslTrust(true, trusted, rejected);
+        return new OpenSslTrustSettings(true, trusted, rejected);
     }
 
     /** The distinct purposes of a list, in OID order. */
