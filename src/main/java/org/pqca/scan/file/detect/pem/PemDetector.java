@@ -22,7 +22,7 @@ import java.util.Set;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.MaterialContext;
-import org.pqca.scan.file.detect.parsing.ArmoredBlocks;
+import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
 
 /** Recognizes keys, certificates, requests and bundles in PEM armor. */
 public final class PemDetector implements Detector<MaterialContext> {
@@ -47,13 +47,13 @@ public final class PemDetector implements Detector<MaterialContext> {
     @Override
     public boolean supports(@Nonnull FileContent file) {
         return file.text().orElse("").contains("-----BEGIN ")
-                && ArmoredBlocks.inText(file).stream()
+                && ArmoredBlockLocator.inText(file).stream()
                         .anyMatch(block -> LABELS.contains(block.label()));
     }
 
     @Override
     public void detect(@Nonnull FileContent file, @Nonnull MaterialContext context) {
-        for (var block : ArmoredBlocks.inText(file)) {
+        for (var block : ArmoredBlockLocator.inText(file)) {
             if (LABELS.contains(block.label())) {
                 PemParser.parse(block, file.location(block.location()), context);
             }

@@ -31,7 +31,7 @@ import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyContext;
 import org.pqca.scan.file.detect.mapping.KeyMapper;
-import org.pqca.scan.file.detect.parsing.ArmoredBlocks;
+import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
 
 /** Recognizes authorized_keys entries, RFC 4716 public keys and OpenSSH private keys. */
 public final class OpenSshDetector implements Detector<KeyContext> {
@@ -65,7 +65,7 @@ public final class OpenSshDetector implements Detector<KeyContext> {
 
         // The private container has ASCII armor, including in escaped string literals.
         if (text.contains(PRIVATE_HEADER)) {
-            for (var block : ArmoredBlocks.inText(file)) {
+            for (var block : ArmoredBlockLocator.inText(file)) {
                 if (PRIVATE_KEY.equals(block.label())) {
                     privateKey(file, block, context);
                 }
@@ -108,7 +108,7 @@ public final class OpenSshDetector implements Detector<KeyContext> {
 
     private static void privateKey(
             @Nonnull FileContent file,
-            @Nonnull ArmoredBlocks.Block block,
+            @Nonnull ArmoredBlockLocator.Block block,
             @Nonnull KeyContext context) {
         // Read only the clear header and the public half of the key.
         PrivateKey key;

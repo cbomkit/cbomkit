@@ -50,7 +50,7 @@ import org.pqca.scan.file.detect.certificate.CertificateMapper;
 import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.certificate.OpenSslTrust;
 import org.pqca.scan.file.detect.mapping.KeyMapper;
-import org.pqca.scan.file.detect.parsing.ArmoredBlocks.Block;
+import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator.Block;
 import org.pqca.scan.file.detect.parsing.Pkcs7;
 
 /** Reads a single labeled PEM block, including OpenSSL trust trailers. */

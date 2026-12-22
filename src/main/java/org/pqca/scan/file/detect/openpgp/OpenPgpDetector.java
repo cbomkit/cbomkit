@@ -27,7 +27,7 @@ import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyContext;
-import org.pqca.scan.file.detect.parsing.ArmoredBlocks;
+import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
 
 /** Recognizes binary key rings and armored OpenPGP key blocks. */
 public final class OpenPgpDetector implements Detector<KeyContext> {
@@ -46,7 +46,7 @@ public final class OpenPgpDetector implements Detector<KeyContext> {
 
         // Preserve the line ranges of all complete armored key blocks.
         if (hasArmor(file)) {
-            for (var block : ArmoredBlocks.inText(file)) {
+            for (var block : ArmoredBlockLocator.inText(file)) {
                 if (block.label().equals("PGP PUBLIC KEY BLOCK")
                         || block.label().equals("PGP PRIVATE KEY BLOCK")) {
                     collect(
