@@ -135,7 +135,7 @@ final class PemParser {
                 case PKCS8EncryptedPrivateKeyInfo info ->
                         KeyMapper.encryptedPrivateKey(info.getEncryptionAlgorithm(), "PEM", source);
                 case PEMEncryptedKeyPair pair ->
-                        PemProtectionMapper.privateKey(block.label(), pair.getDekAlgName(), source);
+                        LegacyPemKeyMapper.privateKey(block.label(), pair.getDekAlgName(), source);
                 case null, default -> null;
             };
         }

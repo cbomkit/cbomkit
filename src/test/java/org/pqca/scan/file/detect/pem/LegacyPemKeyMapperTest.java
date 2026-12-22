@@ -24,7 +24,7 @@ import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.utils.DetectionLocation;
 import org.junit.jupiter.api.Test;
 
-class PemProtectionMapperTest {
+class LegacyPemKeyMapperTest {
     @Test
     void mapsLegacyCiphersByTheirOpenSslNames() {
         assertEquals("AES-256-CBC", algorithm("AES-256-CBC").asString());
@@ -38,7 +38,7 @@ class PemProtectionMapperTest {
 
     private static Algorithm algorithm(String name) {
         var key =
-                PemProtectionMapper.privateKey(
+                LegacyPemKeyMapper.privateKey(
                         "RSA PRIVATE KEY", name, new DetectionLocation("k.pem", 1));
         return key.getSecuredBy().orElseThrow().getAlgorithm().orElseThrow();
     }
