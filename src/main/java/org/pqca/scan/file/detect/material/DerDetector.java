@@ -19,15 +19,16 @@ package org.pqca.scan.file.detect.material;
 
 import jakarta.annotation.Nonnull;
 import org.pqca.scan.file.detect.Detector;
-import org.pqca.scan.file.detect.FileContext;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.MaterialContext;
 import org.pqca.scan.file.detect.material.EncodedObject.Encoding;
 
 /** A DER key, certificate or request, or a DER/BER bundle spanning the whole input. */
-public final class DerDetector implements Detector {
+public final class DerDetector implements Detector<MaterialContext> {
     @Override
-    public boolean supports(@Nonnull FileContext context) {
+    public boolean supports(@Nonnull FileContent file) {
         // Only an ASN.1 sequence can represent a supported whole-file object here.
-        byte[] bytes = context.file().bytes();
+        byte[] bytes = file.bytes();
         if (bytes.length < 2 || bytes[0] != 0x30) {
             return false;
         }
@@ -58,7 +59,7 @@ public final class DerDetector implements Detector {
     }
 
     @Override
-    public void detect(@Nonnull FileContext context) {
-        MaterialMapper.collect(EncodedObject.wholeFile(context.file(), Encoding.DER), context);
+    public void detect(@Nonnull FileContent file, @Nonnull MaterialContext context) {
+        MaterialMapper.collect(EncodedObject.wholeFile(file, Encoding.DER), context);
     }
 }

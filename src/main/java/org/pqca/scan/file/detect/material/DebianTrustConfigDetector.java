@@ -19,20 +19,20 @@ package org.pqca.scan.file.detect.material;
 
 import jakarta.annotation.Nonnull;
 import org.pqca.scan.file.detect.Detector;
-import org.pqca.scan.file.detect.FileContext;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.TrustAnchorContext;
 
 /** Debian selects packaged CA certificates by name, independently of traversal order. */
-public final class DebianTrustConfigDetector implements Detector {
+public final class DebianTrustConfigDetector implements Detector<TrustAnchorContext> {
     @Override
-    public boolean supports(@Nonnull FileContext context) {
-        return context.file().path().equals("etc/ca-certificates.conf")
-                && context.file().text().isPresent();
+    public boolean supports(@Nonnull FileContent file) {
+        return file.path().equals("etc/ca-certificates.conf") && file.text().isPresent();
     }
 
     @Override
-    public void detect(@Nonnull FileContext context) {
+    public void detect(@Nonnull FileContent file, @Nonnull TrustAnchorContext context) {
         // Only enabled entries under the shared CA directory qualify.
-        for (String line : context.file().lines()) {
+        for (String line : file.lines()) {
             String name = line.strip();
             if (name.endsWith(".crt")
                     && !name.startsWith("#")

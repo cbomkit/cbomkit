@@ -20,6 +20,7 @@ package org.pqca.scan.file.detect.material;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.SourceRange;
 
 /**
  * An encoded key or certificate found in a file, before it is decoded.
@@ -36,6 +37,13 @@ record EncodedObject(
     @Nonnull
     static EncodedObject wholeFile(@Nonnull FileContent file, @Nonnull Encoding encoding) {
         return new EncodedObject(encoding, "", file.bytes(), file.location(), 0);
+    }
+
+    @Nonnull
+    SourceRange range() {
+        return lastLine == 0
+                ? SourceRange.wholeFile()
+                : SourceRange.lines(location.lineNumber(), lastLine);
     }
 
     enum Encoding {

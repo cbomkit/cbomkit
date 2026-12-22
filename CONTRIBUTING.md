@@ -143,13 +143,15 @@ mvn test -DbetterleaksRuleTests="$work/rule-tests.json"
 
 ## Code layout
 
-The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/). Directory and image scans use [`FileDetectors.create`](src/main/java/org/pqca/scan/file/FileDetectors.java) to configure fresh detectors and resolvers for each scan. Code scans pass the file tree to the language analyzers.
+The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/). Directory and image scans use [`FileDetectors.create`](src/main/java/org/pqca/scan/file/FileDetectors.java) to configure fresh detectors and post-processors for each scan. Code scans pass the file tree to the language analyzers.
 
-[`FileAnalyzer`](src/main/java/org/pqca/scan/file/detect/FileAnalyzer.java) creates a [`FileContext`](src/main/java/org/pqca/scan/file/detect/FileContext.java) for each input. Every [detector](src/main/java/org/pqca/scan/file/detect/Detector.java) checks `supports(context)` and contributes discoveries through `detect(context)`. A recognized whole-file object stops further detection. Kubernetes values get their own contexts and reuse only the key, certificate and store detectors.
+[`FileAnalyzer`](src/main/java/org/pqca/scan/file/detect/FileAnalyzer.java) creates a [`FileContext`](src/main/java/org/pqca/scan/file/detect/FileContext.java) for each input. Each [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) checks `supports(file)` and reports findings through `detect(file, context)`. Choose the narrowest reporting interface for `C`: for example, OpenSSH uses `KeyContext`, while PEM uses `MaterialContext` for both keys and certificates.
+
+Report each key, certificate or store with its [`SourceRange`](src/main/java/org/pqca/scan/file/detect/SourceRange.java). `FileContext` tracks coverage from those findings. A whole-file finding stops further detection. Line ranges are one-based and inclusive. Decoded Kubernetes values get their own contexts and reuse only the key, certificate and store detectors. A match inside a decoded value covers just the original field.
 
 Once the detectors finish, `FileContext.evaluate()` excludes credential matches inside decoded material and prevents sensitive values from appearing in configuration settings. [`ScanContext`](src/main/java/org/pqca/scan/file/detect/ScanContext.java) streams these results and keeps the certificate occurrences and trust declarations needed across files.
 
-After a successful walk, `FileAnalyzer.finish()` runs each [`Resolver`](src/main/java/org/pqca/scan/file/detect/Resolver.java) on the same scan context. The resolvers verify local issuers, mark trust anchors and consult CCADB for membership and missing issuers. The scan context then publishes the enriched certificates and returns the combined metadata.
+After a successful walk, `FileAnalyzer.finish()` calls `process(context)` on each [`ScanPostProcessor`](src/main/java/org/pqca/scan/file/detect/ScanPostProcessor.java) in registration order. The post-processors verify local issuers, mark trust anchors and consult CCADB for membership and missing issuers. The scan context then publishes the enriched certificates and returns the combined metadata.
 
 | Package | Responsibility |
 | --- | --- |
@@ -161,7 +163,7 @@ After a successful walk, `FileAnalyzer.finish()` runs each [`Resolver`](src/main
 | `scan.file` | Options and detector registration shared by the directory and image scanners |
 | `scan.file.directory` | Directory scanner |
 | `scan.file.image` | Image references, manifest selection, layer application, and the final filesystem |
-| `scan.file.detect` | File analysis, text or binary classification, detectors, resolvers, and file and scan contexts |
+| `scan.file.detect` | File analysis, text or binary classification, detectors, post-processors, and file and scan contexts |
 | `scan.file.detect.material` | Key and certificate decoding, key stores, issuer relationships, and trust settings |
 | `scan.file.detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
 | `scan.file.detect.config` | OpenSSL configuration parsing and TLS setting resolution |

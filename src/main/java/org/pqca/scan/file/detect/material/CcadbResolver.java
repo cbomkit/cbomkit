@@ -28,13 +28,13 @@ import java.util.Map;
 import javax.security.auth.x500.X500Principal;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.pqca.scan.ScanMetadata;
-import org.pqca.scan.file.detect.Resolver;
 import org.pqca.scan.file.detect.ScanContext;
+import org.pqca.scan.file.detect.ScanPostProcessor;
 
 /** Adds public CA membership and looks up signing keys missing from the local scan. */
-public record CcadbResolver(@Nullable Path ccadb) implements Resolver {
+public record CcadbResolver(@Nullable Path ccadb) implements ScanPostProcessor {
     @Override
-    public void resolve(@Nonnull ScanContext context) throws IOException {
+    public void process(@Nonnull ScanContext context) throws IOException {
         // Skip the bundled index for empty scans. Always validate an explicit file.
         var certificates = context.certificates();
         if (certificates.isEmpty() && ccadb == null) {

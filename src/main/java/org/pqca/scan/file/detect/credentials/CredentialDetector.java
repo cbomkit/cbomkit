@@ -19,16 +19,16 @@ package org.pqca.scan.file.detect.credentials;
 
 import jakarta.annotation.Nonnull;
 import java.util.List;
+import org.pqca.scan.file.detect.CredentialContext;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.FileContext;
 import org.pqca.scan.file.detect.credentials.Betterleaks.Finding;
 
 /**
  * Reports Betterleaks findings as credentials. A credential is named after its rule, e.g. {@code
  * jwt}, and records the line where Betterleaks locates it, never the secret or the text around it.
  */
-public final class CredentialDetector implements Detector {
+public final class CredentialDetector implements Detector<CredentialContext> {
     @Nonnull private static final String PRIVATE_KEY = "private-key";
 
     @Nonnull private final Confidence minimum;
@@ -39,14 +39,13 @@ public final class CredentialDetector implements Detector {
     }
 
     @Override
-    public boolean supports(@Nonnull FileContext context) {
-        return context.file().text().isPresent();
+    public boolean supports(@Nonnull FileContent file) {
+        return file.text().isPresent();
     }
 
     @Override
-    public void detect(@Nonnull FileContext context) {
+    public void detect(@Nonnull FileContent file, @Nonnull CredentialContext context) {
         // Scan the full text so matches retain their original line numbers.
-        FileContent file = context.file();
         List<Finding> matches =
                 Betterleaks.defaultRules().scan(file.path(), file.text().orElseThrow(), minimum);
 

@@ -20,21 +20,22 @@ package org.pqca.scan.file.detect.material;
 import jakarta.annotation.Nonnull;
 import java.util.regex.Pattern;
 import org.pqca.scan.file.detect.Detector;
-import org.pqca.scan.file.detect.FileContext;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.MaterialContext;
 import org.pqca.scan.file.detect.material.EncodedObject.Encoding;
 
 /** Recognizes PEM blocks, including escaped or indented blocks and OpenSSH private keys. */
-public final class PemDetector implements Detector {
+public final class PemDetector implements Detector<MaterialContext> {
     @Nonnull private static final Pattern HEADER = Pattern.compile("-----BEGIN (?!PGP )");
 
     @Override
-    public boolean supports(@Nonnull FileContext context) {
-        return context.file().text().filter(text -> HEADER.matcher(text).find()).isPresent();
+    public boolean supports(@Nonnull FileContent file) {
+        return file.text().filter(text -> HEADER.matcher(text).find()).isPresent();
     }
 
     @Override
-    public void detect(@Nonnull FileContext context) {
-        for (EncodedObject block : EncodedObjects.inText(context.file())) {
+    public void detect(@Nonnull FileContent file, @Nonnull MaterialContext context) {
+        for (EncodedObject block : EncodedObjects.inText(file)) {
             if (block.encoding() == Encoding.PEM) {
                 MaterialMapper.collect(block, context);
             }

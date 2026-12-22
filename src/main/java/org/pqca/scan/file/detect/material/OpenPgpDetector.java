@@ -20,23 +20,22 @@ package org.pqca.scan.file.detect.material;
 import jakarta.annotation.Nonnull;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.FileContext;
+import org.pqca.scan.file.detect.KeyContext;
 import org.pqca.scan.file.detect.material.EncodedObject.Encoding;
 
 /** Recognizes binary key rings and armored OpenPGP key blocks. */
-public final class OpenPgpDetector implements Detector {
+public final class OpenPgpDetector implements Detector<KeyContext> {
     @Override
-    public boolean supports(@Nonnull FileContext context) {
-        return hasPacketHeader(context.file()) || hasArmor(context.file());
+    public boolean supports(@Nonnull FileContent file) {
+        return hasPacketHeader(file) || hasArmor(file);
     }
 
     @Override
-    public void detect(@Nonnull FileContext context) {
+    public void detect(@Nonnull FileContent file, @Nonnull KeyContext context) {
         // A high first bit can also be the start of UTF-8 text containing an armored key.
-        FileContent file = context.file();
         if (hasPacketHeader(file)) {
-            MaterialMapper.collect(EncodedObject.wholeFile(file, Encoding.OPENPGP), context);
-            if (context.fileClaimed() || !hasArmor(file)) {
+            var binary = EncodedObject.wholeFile(file, Encoding.OPENPGP);
+            if (MaterialMapper.collectKeys(binary, context) || !hasArmor(file)) {
                 return;
             }
         }
@@ -44,7 +43,7 @@ public final class OpenPgpDetector implements Detector {
         // Preserve the line ranges of all complete armored blocks.
         for (EncodedObject block : EncodedObjects.inText(file)) {
             if (block.encoding() == Encoding.OPENPGP) {
-                MaterialMapper.collect(block, context);
+                MaterialMapper.collectKeys(block, context);
             }
         }
     }

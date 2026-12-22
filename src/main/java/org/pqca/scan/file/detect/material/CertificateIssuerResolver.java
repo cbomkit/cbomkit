@@ -26,13 +26,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.security.auth.x500.X500Principal;
-import org.pqca.scan.file.detect.Resolver;
 import org.pqca.scan.file.detect.ScanContext;
+import org.pqca.scan.file.detect.ScanPostProcessor;
 
 /** Verifies issuer relationships between certificates observed in the scanned filesystem. */
-public final class CertificateIssuerResolver implements Resolver {
+public final class CertificateIssuerResolver implements ScanPostProcessor {
     @Override
-    public void resolve(@Nonnull ScanContext context) throws IOException {
+    public void process(@Nonnull ScanContext context) throws IOException {
         // Index all subjects before linking children, independently of traversal order.
         var certificates = context.certificates();
         Map<X500Principal, List<ObservedCertificate>> subjects = new HashMap<>();

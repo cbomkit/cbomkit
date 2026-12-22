@@ -31,6 +31,7 @@ import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FileContext;
 import org.pqca.scan.file.detect.credentials.Confidence;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
+import org.pqca.scan.file.detect.material.PemDetector;
 
 class CredentialsIT {
     @Nonnull private static final Path SECRETS = PackagedCli.FILE_FIXTURES.resolve("secrets");
@@ -38,7 +39,7 @@ class CredentialsIT {
     @Nonnull
     private static List<Credential> credentials(@Nonnull FileContext context) {
         // Collect credential candidates for the fixture.
-        new CredentialDetector(Confidence.DEFAULT).detect(context);
+        new CredentialDetector(Confidence.DEFAULT).detect(context.file(), context);
 
         // Keep only credential findings for comparison with the fixture baseline.
         List<Credential> credentials = new ArrayList<>();
@@ -88,10 +89,12 @@ class CredentialsIT {
 
     @Test
     void decodedKeyLinesAreNotReportedAgain() throws Exception {
-        // The key detector owns lines 1 through 39 of the OpenSSH private key.
+        // Let the PEM detector report the actual range of the OpenSSH private key.
         String key = Files.readString(SECRETS.resolve("rsa/ssh_rsa"));
         var context = new FileContext(FileContent.ofText("rsa/ssh_rsa", key));
-        context.claimMaterial(1, 39);
+        new PemDetector().detect(context.file(), context);
+
+        // The same key must not also appear as a credential.
         assertEquals(List.of(), credentials(context));
     }
 }

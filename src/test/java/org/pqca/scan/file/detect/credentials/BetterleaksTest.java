@@ -167,10 +167,10 @@ class BetterleaksTest {
         FileContent config =
                 FileContent.ofText("openssl.cnf", token + "\nCipherString = " + secret);
         FileContext context = new FileContext(config);
-        new OpenSslConfigDetector().detect(context);
-        new CredentialDetector(Confidence.LOW).detect(context);
+        new OpenSslConfigDetector().detect(config, context);
+        new CredentialDetector(Confidence.LOW).detect(config, context);
         var nodes = context.evaluate();
-        assertTrue(context.claimed(2));
+        assertTrue(context.covered(2));
         assertEquals(1, nodes.size());
         assertEquals("aws-access-token", nodes.getFirst().asString());
     }

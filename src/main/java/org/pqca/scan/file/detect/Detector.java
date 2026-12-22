@@ -20,10 +20,23 @@ package org.pqca.scan.file.detect;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
 
-/** Contributes discoveries to one file. The completed context decides what can be reported. */
-public interface Detector {
-    /** Check whether the file is a candidate without parsing it or claiming any input. */
-    boolean supports(@Nonnull FileContext context);
+/**
+ * Contributes discoveries to one file. The file context decides how findings overlap.
+ *
+ * @param <C> the reporting interface needed by this detector
+ */
+public interface Detector<C> {
+    /** The chain can supply any of these reporting interfaces. Coverage stays with FileContext. */
+    interface Findings
+            extends MaterialContext,
+                    KeyStoreContext,
+                    CredentialContext,
+                    ConfigurationContext,
+                    TrustAnchorContext,
+                    EmbeddedContext {}
 
-    void detect(@Nonnull FileContext context) throws IOException;
+    /** Check whether the input is a candidate before reporting any findings. */
+    boolean supports(@Nonnull FileContent file);
+
+    void detect(@Nonnull FileContent file, @Nonnull C context) throws IOException;
 }

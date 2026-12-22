@@ -33,20 +33,20 @@ import org.pqca.scan.ScanMetadata;
  */
 public final class FileAnalyzer implements FileTree.Visitor {
     @Nonnull private final DetectorChain detectors;
-    @Nonnull private final List<Resolver> resolvers;
+    @Nonnull private final List<ScanPostProcessor> postProcessors;
     @Nonnull private final ScanContext scan;
 
     /**
      * @param detectors detector chain for individual files
-     * @param resolvers visitors for the completed scan, in dependency order
+     * @param postProcessors steps to run after the file walk, in dependency order
      * @param output receives batches of nodes as they become available
      */
     public FileAnalyzer(
             @Nonnull DetectorChain detectors,
-            @Nonnull List<Resolver> resolvers,
+            @Nonnull List<ScanPostProcessor> postProcessors,
             @Nonnull Consumer<List<INode>> output) {
         this.detectors = detectors;
-        this.resolvers = List.copyOf(resolvers);
+        this.postProcessors = List.copyOf(postProcessors);
         this.scan = new ScanContext(output);
     }
 
@@ -66,17 +66,19 @@ public final class FileAnalyzer implements FileTree.Visitor {
         var context = new FileContext(file);
         detectors.detect(context);
 
-        // The scan retains only discoveries needed by its resolvers.
+        // The scan retains only discoveries needed for post-processing.
         scan.accept(context);
         return context;
     }
 
-    /** Resolve cross-file relationships before publishing any deferred findings. */
+    /** Run all post-processors before publishing deferred findings. */
     @Nonnull
     public ScanMetadata finish() throws IOException {
-        for (Resolver resolver : resolvers) {
-            resolver.resolve(scan);
+        // Later processors can use findings added by earlier ones.
+        for (ScanPostProcessor processor : postProcessors) {
+            processor.process(scan);
         }
+
         return scan.publish();
     }
 }

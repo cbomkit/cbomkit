@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import org.pqca.scan.file.detect.Detector;
+import org.pqca.scan.file.detect.Detector.Findings;
 import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
@@ -40,7 +41,7 @@ import org.pqca.scan.file.detect.material.OpenSshDetector;
 import org.pqca.scan.file.detect.material.PemDetector;
 import org.pqca.scan.file.detect.material.TrustAnchorResolver;
 
-/** Configures the detectors and resolvers for one directory or image scan. */
+/** Configures the detectors and post-processors for one directory or image scan. */
 public final class FileDetectors {
     private FileDetectors() {}
 
@@ -53,7 +54,7 @@ public final class FileDetectors {
             @Nullable Path directoryRoot,
             @Nonnull Consumer<List<INode>> output) {
         // Probe stores before binary key formats since their headers can overlap.
-        List<Detector> formats =
+        List<Detector<? super Findings>> formats =
                 List.of(
                         new KeyStoreDetector(),
                         new DerDetector(),

@@ -22,14 +22,14 @@ import com.ibm.mapper.model.Configuration;
 import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
+import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
-import java.util.Optional;
-import java.util.function.IntPredicate;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.scan.file.detect.material.ObservedCertificate;
 
@@ -37,7 +37,7 @@ import org.pqca.scan.file.detect.material.ObservedCertificate;
  * Collects detector findings for one file or decoded value. After detection, {@link #evaluate()}
  * resolves overlaps and {@link ScanContext} keeps the certificates and trust declarations.
  */
-public final class FileContext {
+public final class FileContext implements Detector.Findings {
     @Nonnull private final FileContent file;
     @Nullable private final DetectionLocation enclosingValue;
 
@@ -55,14 +55,14 @@ public final class FileContext {
     // Material suppresses overlapping credentials. Both mark lines as sensitive.
     @Nonnull private final BitSet materialLines = new BitSet();
     @Nonnull private final BitSet credentialLines = new BitSet();
-    private boolean wholeFileClaimed;
+    private boolean wholeFileCovered;
 
     public FileContext(@Nonnull FileContent file) {
         this(file, null);
     }
 
-    /** Decoded content has its own line claims, but all its evidence points to the source value. */
-    public FileContext(@Nonnull FileContent file, @Nullable DetectionLocation enclosingValue) {
+    /** Decoded content has its own coverage, but its evidence points to the source value. */
+    private FileContext(@Nonnull FileContent file, @Nullable DetectionLocation enclosingValue) {
         this.file = file;
         this.enclosingValue = enclosingValue;
     }
@@ -72,75 +72,95 @@ public final class FileContext {
         return file;
     }
 
+    @Override
     @Nonnull
     public DetectionLocation source(@Nonnull DetectionLocation location) {
         return enclosingValue == null ? location : enclosingValue;
     }
 
-    public void addKey(@Nonnull Key key) {
+    @Override
+    public void addKey(@Nonnull Key key, @Nonnull SourceRange range) {
         material.add(key);
+        coverMaterial(range);
     }
 
-    public void addUnreadableStore(@Nonnull Configuration status) {
-        material.add(status);
-    }
-
-    public void addCertificate(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
+    @Override
+    public void addCertificate(
+            @Nonnull Certificate node,
+            @Nonnull X509CertificateHolder holder,
+            @Nonnull SourceRange range) {
         certificates.add(new ObservedCertificate(node, holder, false));
+        coverMaterial(range);
     }
 
-    public void addTrustedEntry(@Nonnull Certificate node, @Nonnull X509CertificateHolder holder) {
-        certificates.add(new ObservedCertificate(node, holder, true));
+    @Override
+    public void addKeyStore(
+            @Nonnull List<PrivateKey> keys,
+            @Nonnull List<ObservedCertificate> entries,
+            @Nullable Configuration status,
+            @Nonnull SourceRange range) {
+        // Keep entries the provider could read, even if a later entry failed.
+        material.addAll(keys);
+        certificates.addAll(entries);
+        if (status != null) {
+            material.add(status);
+        }
+
+        // A recognized store covers its input even when it exposes no entries.
+        coverMaterial(range);
     }
 
+    @Override
     public void addTrustAnchor(@Nonnull String path) {
         trustAnchors.add(path);
     }
 
-    /** Retain only the rule and source coordinates, including optional parts for redaction. */
+    @Override
     public void addCredential(@Nonnull String rule, int line, @Nonnull List<Integer> partLines) {
         credentials.add(new Credential(rule, file.path(), line));
         credentialLines.set(line);
         partLines.forEach(credentialLines::set);
     }
 
+    @Override
     public void addConfiguration(@Nonnull ConfigurationSource source) {
         pendingConfigurations.add(source);
     }
 
-    /** A decoded field can contain several keys or only deferred certificates. */
-    public void addEmbedded(@Nonnull FileContext embedded, int firstLine, int lastLine) {
-        // A failed decode leaves the original field available to other detectors.
-        if (!embedded.hasClaims()) {
+    @Override
+    public void detectEmbedded(
+            @Nonnull FileContent content,
+            @Nonnull DetectionLocation location,
+            int lastLine,
+            @Nonnull DetectorChain formats)
+            throws IOException {
+        // A whole-file match inside a decoded value covers only the enclosing field.
+        var embedded = new FileContext(content, location);
+        formats.detect(embedded);
+        if (!embedded.wholeFileCovered && embedded.materialLines.isEmpty()) {
             return;
         }
 
-        // Keep the findings and claim the field's lines in the enclosing document.
+        // Merge successful findings, including certificates deferred until the scan finishes.
         material.addAll(embedded.material);
-        certificates.addAll(embedded.certificates());
-        claimMaterial(firstLine, lastLine);
+        certificates.addAll(embedded.certificates);
+        coverMaterial(SourceRange.lines(location.lineNumber(), lastLine));
     }
 
-    public void claimMaterial(int firstLine, int lastLine) {
-        materialLines.set(firstLine, lastLine + 1);
+    private void coverMaterial(@Nonnull SourceRange range) {
+        switch (range) {
+            case SourceRange.WholeFile ignored -> wholeFileCovered = true;
+            case SourceRange.Lines(int first, int last) -> materialLines.set(first, last + 1);
+        }
     }
 
-    /** Marks the whole file as reported, e.g. when it is a single binary certificate. */
-    public void claimFile() {
-        wholeFileClaimed = true;
-    }
-
-    public boolean fileClaimed() {
-        return wholeFileClaimed;
-    }
-
-    public boolean hasClaims() {
-        return wholeFileClaimed || !materialLines.isEmpty() || !credentialLines.isEmpty();
+    boolean wholeFileCovered() {
+        return wholeFileCovered;
     }
 
     /** Whether the line must be excluded from configuration settings. */
-    public boolean claimed(int line) {
-        return wholeFileClaimed || materialLines.get(line) || credentialLines.get(line);
+    public boolean covered(int line) {
+        return wholeFileCovered || materialLines.get(line) || credentialLines.get(line);
     }
 
     @Nonnull
@@ -159,7 +179,7 @@ public final class FileContext {
         var nodes = new ArrayList<>(material);
 
         // A whole-file match leaves no text for credentials or configuration.
-        if (!wholeFileClaimed) {
+        if (!wholeFileCovered) {
             appendCredentialsOutsideMaterial(nodes);
             appendSafeConfigurations(nodes);
         }
@@ -167,7 +187,7 @@ public final class FileContext {
     }
 
     private void appendCredentialsOutsideMaterial(@Nonnull List<INode> nodes) {
-        // Multiple credentials can share a line, so only check material claims here.
+        // Multiple credentials can share a line, so only check material coverage here.
         for (Credential credential : credentials) {
             int line = credential.getDetectionContext().lineNumber();
             if (!materialLines.get(line)) {
@@ -178,14 +198,7 @@ public final class FileContext {
 
     private void appendSafeConfigurations(@Nonnull List<INode> nodes) {
         for (ConfigurationSource source : pendingConfigurations) {
-            source.read(file, this::claimed).ifPresent(nodes::add);
+            source.read(file, this::covered).ifPresent(nodes::add);
         }
-    }
-
-    /** Read configuration values only after every detector has identified sensitive lines. */
-    @FunctionalInterface
-    public interface ConfigurationSource {
-        @Nonnull
-        Optional<Configuration> read(@Nonnull FileContent file, @Nonnull IntPredicate sensitive);
     }
 }

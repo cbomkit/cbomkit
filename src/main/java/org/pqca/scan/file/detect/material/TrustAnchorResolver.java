@@ -23,11 +23,11 @@ import jakarta.annotation.Nullable;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
-import org.pqca.scan.file.detect.Resolver;
 import org.pqca.scan.file.detect.ScanContext;
+import org.pqca.scan.file.detect.ScanPostProcessor;
 
 /** Trust sources in one scanned filesystem. Only files that survive the scan filters contribute. */
-public final class TrustAnchorResolver implements Resolver {
+public final class TrustAnchorResolver implements ScanPostProcessor {
     // Match generated bundles by name. Their siblings can be server certificates or extended
     // OpenSSL bundles (ca-bundle.trust.crt) containing both trusted and rejected certificates.
     @Nonnull
@@ -70,7 +70,7 @@ public final class TrustAnchorResolver implements Resolver {
     }
 
     @Override
-    public void resolve(@Nonnull ScanContext context) {
+    public void process(@Nonnull ScanContext context) {
         // One trusted occurrence is sufficient for the merged component.
         for (var certificate : context.certificates()) {
             var copies = context.occurrencesOf(certificate);

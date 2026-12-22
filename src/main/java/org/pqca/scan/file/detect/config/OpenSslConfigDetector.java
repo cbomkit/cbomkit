@@ -26,25 +26,24 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntPredicate;
+import org.pqca.scan.file.detect.ConfigurationContext;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
-import org.pqca.scan.file.detect.FileContext;
 
 /** Reports the TLS and digest settings of an OpenSSL configuration file. */
-public final class OpenSslConfigDetector implements Detector {
+public final class OpenSslConfigDetector implements Detector<ConfigurationContext> {
     @Nonnull private static final String FORMAT = "openssl";
 
     @Nonnull private static final Set<String> NAMES = Set.of("openssl.cnf", "openssl.cnf.dist");
 
     @Override
-    public boolean supports(@Nonnull FileContext context) {
-        FileContent file = context.file();
+    public boolean supports(@Nonnull FileContent file) {
         String name = file.lowerCaseName();
         return file.text().isPresent() && (NAMES.contains(name) || name.endsWith(".openssl.cnf"));
     }
 
     @Override
-    public void detect(@Nonnull FileContext context) {
+    public void detect(@Nonnull FileContent file, @Nonnull ConfigurationContext context) {
         context.addConfiguration(OpenSslConfigDetector::read);
     }
 

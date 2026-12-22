@@ -38,6 +38,7 @@ import java.util.function.Consumer;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pqca.files.ScanFile;
@@ -57,9 +58,9 @@ class FileAnalyzerTest {
         return FileDetectors.create(new FileScanOptions(), root, findings);
     }
 
-    private record ReportingResolver(String name) implements Resolver {
+    private record ReportingProcessor(String name) implements ScanPostProcessor {
         @Override
-        public void resolve(ScanContext context) {
+        public void process(@NonNull ScanContext context) {
             context.addMetadata(
                     ScanMetadata.of(
                             Map.of(name, "enabled", "last", name),
@@ -68,13 +69,13 @@ class FileAnalyzerTest {
     }
 
     @Test
-    void runsAllResolversInOrderEvenForAnEmptyTree() throws Exception {
-        // Two resolvers contribute their own properties and tools.
+    void runsAllPostProcessorsInOrderEvenForAnEmptyTree() throws Exception {
+        // Two post-processors contribute their own properties and tools.
         var batches = new ArrayList<List<INode>>();
         var analyzer =
                 new FileAnalyzer(
                         new DetectorChain(List.of()),
-                        List.of(new ReportingResolver("first"), new ReportingResolver("second")),
+                        List.of(new ReportingProcessor("first"), new ReportingProcessor("second")),
                         batches::add);
 
         // Finishing preserves registration order and the last value of a shared property.
@@ -157,7 +158,7 @@ class FileAnalyzerTest {
             }
             assertTrue(nodes.isEmpty());
 
-            // Only the resolver can determine whether the certificate is a trust anchor.
+            // Trust anchor selection needs evidence from the entire scan.
             analyzer.finish();
             assertEquals(1, nodes.size());
             var ca = assertInstanceOf(Certificate.class, nodes.getFirst());
@@ -178,7 +179,7 @@ class FileAnalyzerTest {
         store.store(bytes, new char[0]);
 
         // Inspect the grouped copies after issuer and trust resolution.
-        Resolver checkCopies =
+        ScanPostProcessor checkCopies =
                 context -> {
                     var certificates = context.certificates();
                     assertEquals(1, certificates.size());

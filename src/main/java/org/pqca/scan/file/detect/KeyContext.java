@@ -17,12 +17,10 @@
  */
 package org.pqca.scan.file.detect;
 
+import com.ibm.mapper.model.Key;
 import jakarta.annotation.Nonnull;
-import java.io.IOException;
 
-/** Enriches the scan after every file has contributed its discoveries. */
-@FunctionalInterface
-public interface Resolver {
-    /** Called once after a successful walk, including an empty one, in registration order. */
-    void resolve(@Nonnull ScanContext context) throws IOException;
+/** Reports keys with the input range from which they were decoded. */
+public interface KeyContext extends DetectionSource {
+    void addKey(@Nonnull Key key, @Nonnull SourceRange range);
 }

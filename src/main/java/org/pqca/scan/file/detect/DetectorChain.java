@@ -20,22 +20,25 @@ package org.pqca.scan.file.detect;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.util.List;
+import org.pqca.scan.file.detect.Detector.Findings;
 
-/** Runs applicable detectors in order until one claims the entire input. */
+/** Runs applicable detectors in order until a finding covers the entire input. */
 public final class DetectorChain {
-    @Nonnull private final List<Detector> detectors;
+    @Nonnull private final List<Detector<? super Findings>> detectors;
 
-    public DetectorChain(@Nonnull List<Detector> detectors) {
+    public DetectorChain(@Nonnull List<? extends Detector<? super Findings>> detectors) {
         this.detectors = List.copyOf(detectors);
     }
 
     public void detect(@Nonnull FileContext context) throws IOException {
-        for (Detector detector : detectors) {
-            if (context.fileClaimed()) {
+        // All detectors inspect the same input and report through their own interfaces.
+        FileContent file = context.file();
+        for (var detector : detectors) {
+            if (context.wholeFileCovered()) {
                 break;
             }
-            if (detector.supports(context)) {
-                detector.detect(context);
+            if (detector.supports(file)) {
+                detector.detect(file, context);
             }
         }
     }

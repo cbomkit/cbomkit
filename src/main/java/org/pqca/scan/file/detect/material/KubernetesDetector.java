@@ -21,10 +21,11 @@ import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.DetectorChain;
-import org.pqca.scan.file.detect.FileContext;
+import org.pqca.scan.file.detect.EmbeddedContext;
+import org.pqca.scan.file.detect.FileContent;
 
 /** Inspects one layer of base64 values in Kubernetes manifests and kubeconfigs. */
-public final class KubernetesDetector implements Detector {
+public final class KubernetesDetector implements Detector<EmbeddedContext> {
     @Nonnull private final DetectorChain formats;
 
     public KubernetesDetector(@Nonnull DetectorChain formats) {
@@ -32,9 +33,9 @@ public final class KubernetesDetector implements Detector {
     }
 
     @Override
-    public boolean supports(@Nonnull FileContext context) {
+    public boolean supports(@Nonnull FileContent file) {
         // Kubeconfigs often have no extension. Check field names before loading YAML.
-        String text = context.file().text().orElse("");
+        String text = file.text().orElse("");
         return (text.contains("Secret") && text.contains("data"))
                 || text.contains("binaryData")
                 || (text.contains("-data")
@@ -42,12 +43,10 @@ public final class KubernetesDetector implements Detector {
     }
 
     @Override
-    public void detect(@Nonnull FileContext context) throws IOException {
-        for (KubernetesData.Value value : KubernetesData.in(context.file())) {
-            // Treat a decoded value as an independent input with the original field as evidence.
-            var embedded = new FileContext(value.content(), value.location());
-            formats.detect(embedded);
-            context.addEmbedded(embedded, value.location().lineNumber(), value.lastLine());
+    public void detect(@Nonnull FileContent file, @Nonnull EmbeddedContext context)
+            throws IOException {
+        for (KubernetesData.Value value : KubernetesData.in(file)) {
+            context.detectEmbedded(value.content(), value.location(), value.lastLine(), formats);
         }
     }
 }

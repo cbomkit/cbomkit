@@ -103,7 +103,7 @@ class MaterialDetectorTest {
 
     private record Findings(List<INode> nodes, FileContext context) {
         boolean claimed(int line) {
-            return context.claimed(line);
+            return context.covered(line);
         }
 
         List<Integer> linesForPublicKey(byte[] encoded) {
@@ -132,17 +132,15 @@ class MaterialDetectorTest {
     @Test
     void formatChecksUseContentEvenWhenFileNamesAreMisleading() {
         // A binary public key is a DER candidate, but it does not have a key store header.
-        var der = new FileContext(FileContent.ofBytes("store.jks", EC_PUBLIC_KEY));
+        var der = FileContent.ofBytes("store.jks", EC_PUBLIC_KEY);
         assertTrue(new DerDetector().supports(der));
         assertFalse(new KeyStoreDetector().supports(der));
 
         // OpenPGP armor has its own detector even though it shares the BEGIN prefix with PEM.
-        var pgp =
-                new FileContext(
-                        FileContent.ofText("key.pem", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n"));
+        var pgp = FileContent.ofText("key.pem", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n");
         assertTrue(new OpenPgpDetector().supports(pgp));
         assertFalse(new PemDetector().supports(pgp));
-        assertFalse(detect(pgp.file()).context().hasClaims());
+        assertFalse(detect(pgp).claimed(1));
     }
 
     @Test
@@ -886,21 +884,23 @@ class MaterialDetectorTest {
         String broken = bytes.toString(StandardCharsets.US_ASCII);
         String block = key.toAsciiArmoredString();
 
-        // Inspect the OpenPGP claims before the credential detector sees the broken block.
-        FileContent file = FileContent.ofText("keys.asc", broken + block + "after\n");
+        // The UTF-8 prefix looks like a packet header. A failed binary decode must try armor.
+        String prefix = "é\n" + broken;
+        FileContent file = FileContent.ofText("keys.asc", prefix + block + "after\n");
         var detector = new OpenPgpDetector();
         FileContext context = new FileContext(file);
-        assertTrue(detector.supports(context));
-        detector.detect(context);
+        assertTrue(detector.supports(file));
+        detector.detect(file, context);
         Findings findings = new Findings(context.evaluate(), context);
         assertEquals(1, findings.nodes().size());
         var secret = assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
         assertTrue(secret.getSecuredBy().isEmpty());
 
         // Check line ownership on both sides of the boundary between the blocks.
-        int first = (int) broken.lines().count() + 1;
-        int last = (int) (broken + block).lines().count();
+        int first = (int) prefix.lines().count() + 1;
+        int last = (int) (prefix + block).lines().count();
         assertFalse(findings.claimed(1));
+        assertFalse(findings.claimed(2));
         assertEquals(first, secret.getDetectionContext().lineNumber());
         assertTrue(findings.claimed(first));
         assertTrue(findings.claimed(last));
@@ -911,7 +911,8 @@ class MaterialDetectorTest {
         assertEquals(2, scan.nodes().size());
         assertInstanceOf(PrivateKey.class, scan.nodes().getFirst());
         assertInstanceOf(Credential.class, scan.nodes().getLast());
-        assertTrue(scan.claimed(1));
+        assertFalse(scan.claimed(1));
+        assertTrue(scan.claimed(2));
     }
 
     @Test

@@ -32,7 +32,7 @@ import java.util.function.Consumer;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.detect.material.ObservedCertificate;
 
-/** State shared by resolvers for one scan. File contents stay with their individual visits. */
+/** State shared by post-processors for one scan. File contents stay in each file's context. */
 public final class ScanContext {
     @Nonnull private final Consumer<List<INode>> output;
 
@@ -51,7 +51,7 @@ public final class ScanContext {
     }
 
     void accept(@Nonnull FileContext file) {
-        // Keep certificate evidence and trust declarations for the scan-wide resolvers.
+        // Keep certificate evidence and trust declarations for post-processing.
         trustAnchors.addAll(file.trustAnchors());
         file.certificates().forEach(this::addCertificate);
 
@@ -108,7 +108,7 @@ public final class ScanContext {
         return trustAnchors.contains(path);
     }
 
-    /** Keep tools in resolver order and the latest value of each property. */
+    /** Keep tools in post-processor order and the latest value of each property. */
     public void addMetadata(@Nonnull ScanMetadata metadata) {
         properties.putAll(metadata.properties());
         tools.addAll(metadata.tools());
@@ -116,7 +116,7 @@ public final class ScanContext {
 
     @Nonnull
     ScanMetadata publish() {
-        // Every resolver has finished enriching the same certificate occurrences.
+        // Publish all certificate occurrences once post-processing is complete.
         if (!certificatesByIdentity.isEmpty()) {
             var nodes = new ArrayList<INode>();
             for (var copies : certificatesByIdentity.values()) {
