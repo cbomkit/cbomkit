@@ -140,6 +140,22 @@ class OpenPgpDetectorTest {
     }
 
     @Test
+    void aTruncatedSecondRingLeavesTheWholeStreamUnclaimed() throws Exception {
+        // A complete ring and a truncated one share a single binary input.
+        var key =
+                new BcOpenPGPKeyGenerator(PublicKeyPacket.VERSION_6)
+                        .withPrimaryKey(PGPKeyPairGenerator::generateEd25519KeyPair)
+                        .build();
+        byte[] ring = key.toCertificate().getEncoded();
+        byte[] stream = Arrays.concatenate(ring, Arrays.copyOf(ring, 12));
+
+        // The first ring must not publish keys or prevent later detectors from running.
+        var findings = detect(new OpenPgpDetector(), FileContent.ofBytes("rings.gpg", stream));
+        assertTrue(findings.nodes().isEmpty());
+        assertFalse(findings.claimed(1));
+    }
+
+    @Test
     void onlyDecodedOpenPgpBlocksClaimTheirLines() throws Exception {
         // A truncated binary packet should leave the file unclaimed.
         var key =

@@ -18,10 +18,13 @@
 package org.pqca.scan.file.detect.openpgp;
 
 import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
+import com.ibm.mapper.model.Key;
+import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
@@ -38,6 +41,10 @@ import org.bouncycastle.openpgp.PGPSecretKeyRing;
 import org.bouncycastle.openpgp.PGPUtil;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyConverter;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.FindingLocation;
+import org.pqca.scan.file.detect.KeyContext;
+import org.pqca.scan.file.detect.parsing.ArmoredBlockLocator;
 
 /** Reads armored and binary key rings without decrypting secret packets or exporting user IDs. */
 final class OpenPgpParser {
@@ -56,37 +63,101 @@ final class OpenPgpParser {
      */
     record OpenPgpProtection(int usage, int cipher, int aead, @Nullable Specifier s2k) {}
 
-    @Nonnull
-    static List<OpenPgpKey> parse(@Nonnull byte[] bytes) throws IOException {
-        // Use the same packet reader for armored and binary input.
-        var keys = new ArrayList<OpenPgpKey>();
-        var fingerprints = new BcKeyFingerprintCalculator();
-        try (var input = PGPUtil.getDecoderStream(new ByteArrayInputStream(bytes))) {
-            var packets = BCPGInputStream.wrap(input);
+    static boolean hasPacketHeader(@Nonnull FileContent file) {
+        // Both OpenPGP packet header formats set the high bit of the first octet.
+        byte[] bytes = file.bytes();
+        return bytes.length > 0 && bytes[0] < 0;
+    }
 
-            // Each ring consumes one primary key and its subkeys. A file can contain several rings.
-            int tag;
-            while ((tag = packets.skipMarkerAndPaddingPackets()) != -1) {
-                if (tag == PacketTags.SECRET_KEY) {
-                    var ring = new PGPSecretKeyRing(packets, fingerprints);
-                    for (PGPSecretKey key : ring) {
-                        // An offline primary key can leave just its public half in the export.
-                        add(keys, key.getPublicKey(), key.isPrivateKeyEmpty() ? null : key);
-                    }
-                    ring.getExtraPublicKeys().forEachRemaining(key -> add(keys, key, null));
-                } else if (tag == PacketTags.PUBLIC_KEY) {
-                    for (PGPPublicKey key : new PGPPublicKeyRing(packets, fingerprints)) {
-                        add(keys, key, null);
-                    }
-                } else {
-                    // Messages, detached signatures and unrelated binary files are not key rings.
-                    return List.of();
-                }
+    static boolean hasArmor(@Nonnull FileContent file) {
+        return file.text().orElse("").contains("-----BEGIN PGP ");
+    }
+
+    static void parse(@Nonnull FileContent file, @Nonnull KeyContext context) {
+        // Only a successfully decoded binary stream can claim the whole input.
+        if (hasPacketHeader(file)) {
+            var location = FindingLocation.wholeFile();
+            var keys = readKeyRings(file.bytes(), file.location(location));
+            if (!keys.isEmpty()) {
+                keys.forEach(key -> context.addKey(key, location));
+                return;
+            }
+        }
+
+        // A high first bit can also be the start of UTF-8 text containing armored keys.
+        if (hasArmor(file)) {
+            parseArmoredBlocks(file, context);
+        }
+    }
+
+    private static void parseArmoredBlocks(@Nonnull FileContent file, @Nonnull KeyContext context) {
+        // Ignore other armor, including PGP messages and detached signatures.
+        for (var block : ArmoredBlockLocator.inText(file)) {
+            if (!block.label().equals("PGP PUBLIC KEY BLOCK")
+                    && !block.label().equals("PGP PRIVATE KEY BLOCK")) {
+                continue;
             }
 
+            // Each block has its own source range and can fail independently.
+            byte[] bytes = block.text().getBytes(StandardCharsets.UTF_8);
+            var keys = readKeyRings(bytes, file.location(block.location()));
+            keys.forEach(key -> context.addKey(key, block.location()));
+        }
+    }
+
+    @Nonnull
+    private static List<Key> readKeyRings(
+            @Nonnull byte[] bytes, @Nonnull DetectionLocation source) {
+        // Binary and armored inputs share the same packet reader.
+        try (var input = PGPUtil.getDecoderStream(new ByteArrayInputStream(bytes))) {
+            var packets = readKeyPackets(BCPGInputStream.wrap(input));
+
+            // Map the entire stream before reporting any key at this location.
+            var keys = new ArrayList<Key>(packets.size());
+            for (var packet : packets) {
+                keys.add(OpenPgpKeyMapper.map(packet, source));
+            }
             return keys;
-        } catch (PGPException malformed) {
-            throw new IOException("Unreadable OpenPGP key ring", malformed);
+        } catch (IOException | PGPException | RuntimeException unreadable) {
+            return List.of();
+        }
+    }
+
+    @Nonnull
+    private static List<OpenPgpKey> readKeyPackets(@Nonnull BCPGInputStream packets)
+            throws IOException, PGPException {
+        // Each ring consumes one primary key and its subkeys. A stream can contain several rings.
+        var keys = new ArrayList<OpenPgpKey>();
+        var fingerprints = new BcKeyFingerprintCalculator();
+        int tag;
+        while ((tag = packets.skipMarkerAndPaddingPackets()) != -1) {
+            if (tag == PacketTags.SECRET_KEY) {
+                readSecretKeyRing(new PGPSecretKeyRing(packets, fingerprints), keys);
+            } else if (tag == PacketTags.PUBLIC_KEY) {
+                readPublicKeyRing(new PGPPublicKeyRing(packets, fingerprints), keys);
+            } else {
+                // A stream containing unrelated packets cannot claim the input.
+                return List.of();
+            }
+        }
+        return keys;
+    }
+
+    private static void readSecretKeyRing(
+            @Nonnull PGPSecretKeyRing ring, @Nonnull List<OpenPgpKey> keys) {
+        // An offline primary key can leave just its public half in the export.
+        for (PGPSecretKey key : ring) {
+            addKey(keys, key.getPublicKey(), key.isPrivateKeyEmpty() ? null : key);
+        }
+
+        // A secret ring can also contain public subkeys without secret packets.
+        ring.getExtraPublicKeys().forEachRemaining(key -> addKey(keys, key, null));
+    }
+
+    private static void readPublicKeyRing(
+            @Nonnull PGPPublicKeyRing ring, @Nonnull List<OpenPgpKey> keys) {
+        for (PGPPublicKey key : ring) {
+            addKey(keys, key, null);
         }
     }
 
@@ -97,7 +168,7 @@ final class OpenPgpParser {
                 new JcaPGPKeyConverter().setProvider(new BouncyCastleProvider());
     }
 
-    private static void add(
+    private static void addKey(
             @Nonnull List<OpenPgpKey> keys,
             @Nonnull PGPPublicKey key,
             @Nullable PGPSecretKey secret) {
