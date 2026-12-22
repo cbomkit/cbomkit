@@ -20,12 +20,13 @@ package org.pqca.scan.file.detect;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
 
-/** Analyzes a decoded value at its enclosing field in the original file. */
+/** Reports decoded values for analysis by the scanner's embedded detectors. */
 @FunctionalInterface
 public interface EmbeddedContext {
-    void detectEmbedded(
-            @Nonnull byte[] decoded,
-            @Nonnull DetectorChain formats,
-            @Nonnull FindingLocation location)
+    /**
+     * @param decoded the contents of one decoded field
+     * @param location the field in the original file, used as evidence for all material found in it
+     */
+    void detectEmbedded(@Nonnull byte[] decoded, @Nonnull FindingLocation location)
             throws IOException;
 }

@@ -74,7 +74,8 @@ class FileAnalyzerTest {
         var batches = new ArrayList<List<INode>>();
         var analyzer =
                 new FileAnalyzer(
-                        new DetectorChain(List.of()),
+                        DetectorChain.EMPTY,
+                        DetectorChain.EMPTY,
                         List.of(new ReportingProcessor("first"), new ReportingProcessor("second")),
                         batches::add);
 
@@ -194,6 +195,7 @@ class FileAnalyzerTest {
         var analyzer =
                 new FileAnalyzer(
                         new DetectorChain(List.of(new KeyStoreDetector(), new DerDetector())),
+                        DetectorChain.EMPTY,
                         List.of(
                                 new CertificateIssuerResolver(),
                                 new TrustAnchorResolver(List.of(), null),

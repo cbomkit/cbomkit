@@ -33,19 +33,23 @@ import org.pqca.scan.ScanMetadata;
  */
 public final class FileAnalyzer implements FileTree.Visitor {
     @Nonnull private final DetectorChain detectors;
+    @Nonnull private final DetectorChain embeddedDetectors;
     @Nonnull private final List<ScanPostProcessor> postProcessors;
     @Nonnull private final ScanContext scan;
 
     /**
      * @param detectors detector chain for individual files
+     * @param embeddedDetectors material detectors for decoded fields within each file
      * @param postProcessors steps to run after the file walk, in dependency order
      * @param output receives batches of nodes as they become available
      */
     public FileAnalyzer(
             @Nonnull DetectorChain detectors,
+            @Nonnull DetectorChain embeddedDetectors,
             @Nonnull List<ScanPostProcessor> postProcessors,
             @Nonnull Consumer<List<INode>> output) {
         this.detectors = detectors;
+        this.embeddedDetectors = embeddedDetectors;
         this.postProcessors = List.copyOf(postProcessors);
         this.scan = new ScanContext(output);
     }
@@ -63,7 +67,7 @@ public final class FileAnalyzer implements FileTree.Visitor {
     @Nonnull
     public FileContext analyze(@Nonnull FileContent file) throws IOException {
         // Let all applicable detectors contribute before evaluating overlaps.
-        var context = new FileContext(file);
+        var context = new FileContext(file, embeddedDetectors);
         detectors.detect(context);
 
         // The scan retains only discoveries needed for post-processing.

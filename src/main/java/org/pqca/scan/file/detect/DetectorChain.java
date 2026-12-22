@@ -24,6 +24,8 @@ import org.pqca.scan.file.detect.Detector.Findings;
 
 /** Runs applicable detectors in order until a finding covers the entire input. */
 public final class DetectorChain {
+    @Nonnull static final DetectorChain EMPTY = new DetectorChain(List.of());
+
     @Nonnull private final List<Detector<? super Findings>> detectors;
 
     public DetectorChain(@Nonnull List<? extends Detector<? super Findings>> detectors) {

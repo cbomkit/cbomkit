@@ -62,11 +62,12 @@ public final class FileDetectors {
                         new OpenSshDetector(),
                         new PemDetector());
 
-        // Only run format detectors on decoded values to prevent recursive Kubernetes scans.
-        var detectors = new ArrayList<>(formats);
-        detectors.add(new KubernetesDetector(new DetectorChain(formats)));
+        // Decoded fields use only the material formats shared with the outer file.
+        var embeddedDetectors = new DetectorChain(formats);
 
-        // Only the outer file supplies trust settings, credentials and OpenSSL configuration.
+        // Only the outer file supplies Kubernetes fields, trust, credentials and configuration.
+        var detectors = new ArrayList<>(formats);
+        detectors.add(new KubernetesDetector());
         detectors.add(new DebianTrustConfigDetector());
         detectors.add(new CredentialDetector(options.confidence()));
         detectors.add(new OpenSslConfigDetector());
@@ -74,6 +75,7 @@ public final class FileDetectors {
         // Verify local issuers before consulting the public CA snapshot for missing ones.
         return new FileAnalyzer(
                 new DetectorChain(detectors),
+                embeddedDetectors,
                 List.of(
                         new CertificateIssuerResolver(),
                         new TrustAnchorResolver(options.trustStores(), directoryRoot),

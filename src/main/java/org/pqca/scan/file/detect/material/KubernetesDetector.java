@@ -20,18 +20,11 @@ package org.pqca.scan.file.detect.material;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import org.pqca.scan.file.detect.Detector;
-import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.EmbeddedContext;
 import org.pqca.scan.file.detect.FileContent;
 
 /** Inspects one layer of base64 values in Kubernetes manifests and kubeconfigs. */
 public final class KubernetesDetector implements Detector<EmbeddedContext> {
-    @Nonnull private final DetectorChain formats;
-
-    public KubernetesDetector(@Nonnull DetectorChain formats) {
-        this.formats = formats;
-    }
-
     @Override
     public boolean supports(@Nonnull FileContent file) {
         // Kubeconfigs often have no extension. Check field names before loading YAML.
@@ -46,7 +39,7 @@ public final class KubernetesDetector implements Detector<EmbeddedContext> {
     public void detect(@Nonnull FileContent file, @Nonnull EmbeddedContext context)
             throws IOException {
         for (KubernetesData.Value value : KubernetesData.in(file)) {
-            context.detectEmbedded(value.decoded(), formats, value.location());
+            context.detectEmbedded(value.decoded(), value.location());
         }
     }
 }

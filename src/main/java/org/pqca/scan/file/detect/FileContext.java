@@ -42,6 +42,7 @@ import org.pqca.scan.file.detect.material.ObservedCertificate;
  */
 public final class FileContext implements Detector.Findings {
     @Nonnull private final FileContent file;
+    @Nonnull private final DetectorChain embeddedDetectors;
 
     record TrustAnchor(@Nonnull String path, @Nonnull FindingLocation location) {}
 
@@ -64,8 +65,14 @@ public final class FileContext implements Detector.Findings {
     @Nonnull private final BitSet credentialLines = new BitSet();
     private boolean wholeFileCovered;
 
+    /** Collect findings for this input without scanning further embedded values. */
     public FileContext(@Nonnull FileContent file) {
+        this(file, DetectorChain.EMPTY);
+    }
+
+    public FileContext(@Nonnull FileContent file, @Nonnull DetectorChain embeddedDetectors) {
         this.file = file;
+        this.embeddedDetectors = embeddedDetectors;
     }
 
     @Nonnull
@@ -134,14 +141,13 @@ public final class FileContext implements Detector.Findings {
     }
 
     @Override
-    public void detectEmbedded(
-            @Nonnull byte[] decoded,
-            @Nonnull DetectorChain formats,
-            @Nonnull FindingLocation location)
+    public void detectEmbedded(@Nonnull byte[] decoded, @Nonnull FindingLocation location)
             throws IOException {
-        // An empty store still identifies the whole value. A failed decode leaves it available.
+        // The child has no embedded detectors, so decoding stops after one layer.
         var embedded = new FileContext(file.embedded(decoded, location));
-        formats.detect(embedded);
+        embeddedDetectors.detect(embedded);
+
+        // An empty store still identifies the whole value. A failed decode leaves it available.
         if (!embedded.wholeFileCovered
                 && embedded.material.isEmpty()
                 && embedded.certificates.isEmpty()) {

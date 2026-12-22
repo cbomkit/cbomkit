@@ -268,18 +268,17 @@ class DetectorChainTest {
         store.store(bytes, new char[0]);
 
         // No key or certificate is needed to establish that coverage.
+        var stores = new DetectorChain(List.of(new KeyStoreDetector()));
         var context = new FileContext(FileContent.ofBytes("store", bytes.toByteArray()));
-        new DetectorChain(List.of(new KeyStoreDetector())).detect(context);
+        stores.detect(context);
         assertTrue(context.wholeFileCovered());
         assertTrue(context.evaluate().isEmpty());
         assertTrue(context.certificates().isEmpty());
 
         // The same whole-input match inside a field leaves the parent chain free to continue.
-        var parent = new FileContext(FileContent.ofText("manifest", "before\nstore\nafter"));
-        parent.detectEmbedded(
-                bytes.toByteArray(),
-                new DetectorChain(List.of(new KeyStoreDetector())),
-                FindingLocation.line(2));
+        var parent =
+                new FileContext(FileContent.ofText("manifest", "before\nstore\nafter"), stores);
+        parent.detectEmbedded(bytes.toByteArray(), FindingLocation.line(2));
         assertFalse(parent.wholeFileCovered());
         assertFalse(parent.covered(1));
         assertTrue(parent.covered(2));
