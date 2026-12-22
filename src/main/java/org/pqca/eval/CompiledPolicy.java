@@ -20,39 +20,41 @@ package org.pqca.eval;
 import dev.cel.runtime.CelEvaluationException;
 import dev.cel.runtime.CelRuntime.Program;
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
 
-/** Run the same CEL program for every component and attach evidence to its outputs. */
-public final class PolicyEvaluator {
+/** Run one compiled policy across the inventory in component order. */
+public final class CompiledPolicy {
     @Nonnull private final String name;
+    @Nullable private final String version;
     @Nonnull private final Program program;
 
-    PolicyEvaluator(@Nonnull String name, @Nonnull Program program) {
+    CompiledPolicy(@Nonnull String name, @Nullable String version, @Nonnull Program program) {
         this.name = name;
+        this.version = version;
         this.program = program;
     }
 
     @Nonnull
-    public Evaluation evaluate(@Nonnull Path report) throws IOException {
-        // Read and validate the report once for all components.
-        CbomContext context = CbomContext.read(report);
-        var findings = new ArrayList<Finding>();
+    public EvaluationResult evaluate(@Nonnull Path report) throws IOException {
+        return evaluate(CbomReader.read(report));
+    }
 
-        // Evaluate each component with its own bindings and collect all matching outputs.
-        for (var component : context.components()) {
+    @Nonnull
+    EvaluationResult evaluate(@Nonnull CbomInventory inventory) throws IOException {
+        // Collect findings locally so a failed component never publishes a partial evaluation.
+        var findings = new ArrayList<Finding>();
+        for (var component : inventory.components()) {
             try {
-                var result = program.eval(context.bindings(component));
-                for (var output : outputs(result)) {
-                    findings.add(Finding.from(output, component));
-                }
+                var result = program.eval(CelEnvironment.bindingsFor(inventory, component));
+                findings.addAll(CelFindingMapper.toFindings(result, component));
             } catch (CelEvaluationException | IllegalArgumentException error) {
+                String policy = version == null ? name : name + "@" + version;
                 throw new IOException(
                         "Policy "
-                                + name
+                                + policy
                                 + " on "
                                 + component.name()
                                 + " ("
@@ -63,15 +65,6 @@ public final class PolicyEvaluator {
             }
         }
 
-        return Evaluation.of(name, findings);
-    }
-
-    @Nonnull
-    private static List<?> outputs(@Nonnull Object result) {
-        return switch (result) {
-            case List<?> aggregate -> aggregate;
-            case Optional<?> match -> match.stream().toList();
-            default -> List.of(result);
-        };
+        return new EvaluationResult(name, version, findings);
     }
 }

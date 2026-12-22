@@ -22,7 +22,7 @@ import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
-import org.pqca.eval.PolicyLoader;
+import org.pqca.eval.PolicyCompiler;
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Model.OptionSpec;
@@ -77,7 +77,7 @@ public final class EvalCommand implements Callable<Integer> {
         Path policy = args.matchedOptionValue("--policy", null);
 
         // Evaluate all rules before printing any findings.
-        var result = PolicyLoader.load(policy).evaluate(report);
+        var result = PolicyCompiler.compile(policy).evaluate(report);
 
         // PrintWriter reports write failures through checkError().
         var out = command.getOut();

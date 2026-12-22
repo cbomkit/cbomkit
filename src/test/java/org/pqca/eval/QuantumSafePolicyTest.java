@@ -33,11 +33,11 @@ import org.junit.jupiter.api.io.TempDir;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class QuantumSafePolicyTest {
     @Nonnull @TempDir Path temp;
-    private PolicyEvaluator policy;
+    private CompiledPolicy policy;
 
     @BeforeAll
-    void loadPolicy() throws IOException {
-        policy = PolicyLoader.load(Path.of("policies/quantum_safe.yaml"));
+    void compilePolicy() throws IOException {
+        policy = PolicyCompiler.compile(Path.of("policies/quantum_safe.yaml"));
     }
 
     @Test
@@ -162,7 +162,7 @@ class QuantumSafePolicyTest {
                 results(evaluation));
     }
 
-    private Map<String, String> results(Evaluation evaluation) {
+    private Map<String, String> results(EvaluationResult evaluation) {
         return evaluation.findings().stream()
                 .collect(Collectors.toMap(Finding::ref, Finding::result));
     }

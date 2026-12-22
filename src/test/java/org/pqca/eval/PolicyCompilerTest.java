@@ -23,13 +23,29 @@ import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class PolicyLoaderTest {
+class PolicyCompilerTest {
     @Nonnull @TempDir Path temp;
+
+    @ParameterizedTest
+    @CsvSource({"team@review@2, team@review, 2", "review@, review@,", "@review, @review,"})
+    void onlyAFinalNonemptySuffixSeparatesNameAndVersion(
+            String name, String expectedPolicy, String expectedVersion) throws IOException {
+        // Quote the name so YAML accepts an initial '@'.
+        String source = "name: '" + name + "'\nrule: {match: [{output: '{}'}]}";
+        var policy = PolicyCompiler.compile(Files.writeString(temp.resolve("policy.yaml"), source));
+
+        // An empty inventory still reports the compiled policy identity.
+        var result = policy.evaluate(new CbomInventory(Map.of()));
+        assertEquals(expectedPolicy, result.policy());
+        assertEquals(expectedVersion, result.version());
+    }
 
     @ParameterizedTest
     @ValueSource(
@@ -49,7 +65,7 @@ class PolicyLoaderTest {
     void invalidPolicyFailsBeforeVisitingComponents(String source) throws IOException {
         var path = Files.writeString(temp.resolve("policy.yaml"), "name: test\n" + source);
 
-        var error = assertThrows(IOException.class, () -> PolicyLoader.load(path));
+        var error = assertThrows(IOException.class, () -> PolicyCompiler.compile(path));
         assertTrue(error.getMessage().contains("policy.yaml"), error::getMessage);
     }
 
@@ -68,7 +84,7 @@ class PolicyLoaderTest {
                         """);
 
         // Check that the diagnostic points back to the policy source.
-        var error = assertThrows(IOException.class, () -> PolicyLoader.load(path));
+        var error = assertThrows(IOException.class, () -> PolicyCompiler.compile(path));
         assertTrue(error.getMessage().contains("bad.yaml:4:"), error::getMessage);
         assertTrue(error.getMessage().contains("boolean"), error::getMessage);
     }

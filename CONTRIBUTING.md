@@ -195,11 +195,11 @@ The CLI adds `[INFO]`, `[WARN]` or `[ERROR]` to each message. Leave these prefix
 
 ## Maintaining evaluation policies
 
-`PolicyLoader` uses CEL-Java’s YAML parser and policy compiler. The compiler composes variables, conditions and outputs into one program. `PolicyEvaluator` runs it for each component. `Finding` validates the returned decision and attaches evidence. `Evaluation` derives the overall pass or fail from those findings.
+`PolicyCompiler.compile(policyFile)` uses CEL-Java to turn a YAML policy into a reusable `CompiledPolicy`. `CbomReader` validates the saved JSON and builds a `CbomInventory` that multiple policies can reuse. `CompiledPolicy.evaluate(report)` runs the program for each component. `CelFindingMapper` checks the output type and attaches component identity and evidence to each decision. `Finding` validates field values and keeps a copy of the evidence. `EvaluationResult` derives the overall pass or fail from those findings.
 
-Keep the [policy inputs](docs/evaluation.md#policy-inputs) in `CbomContext.bindings` and `PolicyLoader.environment` in sync. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in `CbomContext` when they become available. Keep decisions such as which algorithms to flag in the policy file.
+Define each [policy input](docs/evaluation.md#policy-inputs) in `CelEnvironment` with its name, CEL type and runtime value. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in `CbomInventory` when they become available. Keep decisions such as which algorithms to flag in the policy file.
 
-When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `QuantumSafePolicyTest` covers saved reports and `ImageEvaluationIT` runs the packaged CLI against fresh image scanner output. Bump the policy version when its decisions change. When upgrading CEL-Java, verify that the policy still compiles within the composer and optimizer limits in `PolicyLoader`.
+When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `QuantumSafePolicyTest` covers saved reports and `ImageEvaluationIT` runs the packaged CLI against fresh image scanner output. Bump the policy version when its decisions change. When upgrading CEL-Java, verify that the policy still compiles within the composer and optimizer limits in `PolicyCompiler`.
 
 ## Adding a scanner
 

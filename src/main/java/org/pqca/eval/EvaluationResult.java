@@ -27,22 +27,11 @@ import java.util.List;
 /** The complete result for one policy and one saved inventory. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonPropertyOrder({"policy", "version", "passed", "findings"})
-public record Evaluation(
+public record EvaluationResult(
         @Nonnull String policy, @Nullable String version, @Nonnull List<Finding> findings) {
 
-    public Evaluation {
+    public EvaluationResult {
         findings = List.copyOf(findings);
-    }
-
-    @Nonnull
-    static Evaluation of(@Nonnull String name, @Nonnull List<Finding> findings) {
-        // CEL policies have a name but no separate version field.
-        int separator = name.lastIndexOf('@');
-        if (separator > 0 && separator < name.length() - 1) {
-            return new Evaluation(
-                    name.substring(0, separator), name.substring(separator + 1), findings);
-        }
-        return new Evaluation(name, null, findings);
     }
 
     @JsonProperty("passed")

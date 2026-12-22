@@ -20,19 +20,11 @@ package org.pqca.eval;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import dev.cel.bundle.Cel;
-import dev.cel.bundle.CelFactory;
-import dev.cel.common.CelOptions;
-import dev.cel.common.types.ListType;
-import dev.cel.common.types.MapType;
-import dev.cel.common.types.OptionalType;
-import dev.cel.common.types.SimpleType;
-import dev.cel.extensions.CelExtensions;
 import dev.cel.optimizer.CelOptimizationException;
 import dev.cel.optimizer.optimizers.ConstantFoldingOptimizer;
 import dev.cel.optimizer.optimizers.ConstantFoldingOptimizer.ConstantFoldingOptions;
 import dev.cel.optimizer.optimizers.SubexpressionOptimizer;
 import dev.cel.optimizer.optimizers.SubexpressionOptimizer.SubexpressionOptimizerOptions;
-import dev.cel.parser.CelStandardMacro;
 import dev.cel.policy.CelPolicyCompiler;
 import dev.cel.policy.CelPolicyCompilerFactory;
 import dev.cel.policy.CelPolicyParserFactory;
@@ -45,39 +37,38 @@ import java.nio.file.Path;
 import java.util.List;
 
 /** Compile a native CEL policy into one reusable program before reading the inventory. */
-public final class PolicyLoader {
+public final class PolicyCompiler {
     private static final int COMPILE_ITERATIONS = 10_000;
 
-    private PolicyLoader() {}
+    private PolicyCompiler() {}
 
     @Nonnull
-    public static PolicyEvaluator load(@Nonnull Path file) throws IOException {
+    public static CompiledPolicy compile(@Nonnull Path file) throws IOException {
         // Check the original YAML before CEL parses the policy.
         var parser = CelPolicyParserFactory.newYamlParserBuilder().build();
         try {
             String source = Files.readString(file);
             rejectDuplicateKeys(source);
             var policy = parser.parse(source, file.toString());
-            if (policy.name().value().isBlank() || policy.rule().matches().isEmpty()) {
+            String name = policy.name().value();
+            if (name.isBlank() || policy.rule().matches().isEmpty()) {
                 throw new IllegalArgumentException(
                         "Expected a name and a non-empty rule.match or rule.aggregate");
             }
 
             // Compile against the same bindings used for evaluation.
-            Cel cel = environment();
+            Cel cel = CelEnvironment.create();
             var ast = compiler(cel).compile(policy);
+            CelFindingMapper.validateType(ast.getResultType());
+            var program = cel.createProgram(ast);
 
-            // A match may return no value; aggregate collects all matching outputs in a list.
-            var type = ast.getResultType();
-            if (type instanceof ListType || type instanceof OptionalType) {
-                type = type.parameters().getFirst();
+            // A final @version suffix is optional in the policy name.
+            int separator = name.lastIndexOf('@');
+            if (separator > 0 && separator < name.length() - 1) {
+                return new CompiledPolicy(
+                        name.substring(0, separator), name.substring(separator + 1), program);
             }
-            if (!(type instanceof MapType) && !type.kind().isDyn()) {
-                throw new IllegalArgumentException(
-                        "Expected a CEL output map with rule and message");
-            }
-
-            return new PolicyEvaluator(policy.name().value(), cel.createProgram(ast));
+            return new CompiledPolicy(name, null, program);
         } catch (IOException
                 | CelPolicyValidationException
                 | CelEvaluationException
@@ -100,26 +91,6 @@ public final class PolicyLoader {
             tokens.nextToken();
             tokens.skipChildren();
         }
-    }
-
-    @Nonnull
-    private static Cel environment() {
-        var object = MapType.create(SimpleType.STRING, SimpleType.DYN);
-        return CelFactory.plannerCelBuilder()
-                .setStandardMacros(CelStandardMacro.STANDARD_MACROS)
-                .setOptions(
-                        CelOptions.current()
-                                .enableOptionalSyntax(true)
-                                .comprehensionMaxIterations(100_000)
-                                .maxRegexProgramSize(10_000)
-                                .build())
-                .addCompilerLibraries(CelExtensions.optional())
-                .addRuntimeLibraries(CelExtensions.optional())
-                .addVar("bom", object)
-                .addVar("component", object)
-                .addVar("byRef", MapType.create(SimpleType.STRING, object))
-                .addVar("dependsOn", ListType.create(SimpleType.STRING))
-                .build();
     }
 
     @Nonnull

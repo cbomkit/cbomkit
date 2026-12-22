@@ -30,7 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class PolicyEvaluatorTest {
+class CompiledPolicyTest {
     private static final Path EXAMPLE = Path.of("examples/assessment.cdx.json");
     private static final Path MD5 = Path.of("policies/no-md5.yaml");
 
@@ -40,7 +40,7 @@ class PolicyEvaluatorTest {
     void nestedComponentsAndMultipleOccurrencesDoNotCollapseByName() throws Exception {
         // Use the same name for a container, a nested asset and a top-level asset.
         var result =
-                PolicyLoader.load(MD5)
+                PolicyCompiler.compile(MD5)
                         .evaluate(
                                 report(
                                         """
@@ -167,10 +167,12 @@ class PolicyEvaluatorTest {
                       output: "{'rule': 'review-source', 'severity': 'info', 'message': 'Review the custom implementation.'}"
                 """;
 
-        // Evaluate both policy revisions against the same saved report.
-        assertFalse(policy(source).evaluate(saved).passed());
-        var revised =
-                policy(source.replace("@1", "@2").replace("violation", "warning")).evaluate(saved);
+        // Reuse one validated inventory across both revisions and compare with a fresh read.
+        var inventory = CbomReader.read(saved);
+        assertFalse(policy(source).evaluate(inventory).passed());
+        var updated = policy(source.replace("@1", "@2").replace("violation", "warning"));
+        var revised = updated.evaluate(inventory);
+        assertEquals(updated.evaluate(saved), revised);
         assertTrue(revised.passed());
         assertEquals("2", revised.version());
         assertEquals(
@@ -189,9 +191,10 @@ class PolicyEvaluatorTest {
                 "{'rule':'a','message':component.evidence}"
             })
     void invalidFindingCannotPass(String output) throws IOException {
-        var policy = policy("name: broken\nrule:\n  match:\n    - output: \"" + output + "\"\n");
+        var policy = policy("name: broken@2\nrule:\n  match:\n    - output: \"" + output + "\"\n");
 
         var error = assertThrows(IOException.class, () -> policy.evaluate(EXAMPLE));
+        assertTrue(error.getMessage().contains("broken@2"), error::getMessage);
         assertTrue(error.getMessage().contains("digest"), error::getMessage);
     }
 
@@ -210,12 +213,12 @@ class PolicyEvaluatorTest {
                         + "{\"type\":\"cryptographic-asset\",\"name\":\"MD5\",\"cryptoProperties\":{\"assetType\":\"algorithm\"}}]}"
             })
     void invalidOrAmbiguousInputCannotPass(String json) throws Exception {
-        var policy = PolicyLoader.load(MD5);
+        var policy = PolicyCompiler.compile(MD5);
         assertThrows(IOException.class, () -> policy.evaluate(report(json)));
     }
 
-    private PolicyEvaluator policy(String text) throws IOException {
-        return PolicyLoader.load(Files.writeString(temp.resolve("policy.yaml"), text));
+    private CompiledPolicy policy(String text) throws IOException {
+        return PolicyCompiler.compile(Files.writeString(temp.resolve("policy.yaml"), text));
     }
 
     private Path report(String json) throws IOException {
