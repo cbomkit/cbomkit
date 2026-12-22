@@ -41,7 +41,6 @@ import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyStoreContext;
-import org.pqca.scan.file.detect.certificate.CertificateMapper;
 import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.keystore.Pkcs12Contents.CertificateBag;
 import org.pqca.scan.file.detect.mapping.KeyMapper;
@@ -131,8 +130,7 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
             if (store.isCertificateEntry(alias)) {
                 var location = entryLocation(source, format + " trustedCertEntry: " + alias);
                 var holder = new X509CertificateHolder(store.getCertificate(alias).getEncoded());
-                var certificate = CertificateMapper.certificate(holder, "DER", location);
-                entries.certificates.add(new ObservedCertificate(certificate, holder, true));
+                entries.certificates.add(ObservedCertificate.fromKeyStore(holder, location, true));
             } else if (store.entryInstanceOf(alias, KeyStore.PrivateKeyEntry.class)) {
                 var location = entryLocation(source, format + " PrivateKeyEntry: " + alias);
                 reportPrivateKeyEntry(format, store.getCertificateChain(alias), location, entries);
@@ -170,8 +168,7 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
             @Nonnull Entries entries)
             throws GeneralSecurityException, IOException {
         var holder = new X509CertificateHolder(certificate.getEncoded());
-        var node = CertificateMapper.certificate(holder, "DER", location);
-        entries.certificates.add(new ObservedCertificate(node, holder, false));
+        entries.certificates.add(ObservedCertificate.fromKeyStore(holder, location, false));
         return holder;
     }
 
@@ -188,8 +185,8 @@ public final class KeyStoreDetector implements Detector<KeyStoreContext> {
 
         // A standalone bag has no explicit trust designation.
         var location = entryLocation(source, description);
-        var node = CertificateMapper.certificate(bag.certificate(), "DER", location);
-        entries.certificates.add(new ObservedCertificate(node, bag.certificate(), false));
+        entries.certificates.add(
+                ObservedCertificate.fromKeyStore(bag.certificate(), location, false));
     }
 
     @Nonnull

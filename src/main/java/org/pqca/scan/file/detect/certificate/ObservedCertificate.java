@@ -19,13 +19,64 @@ package org.pqca.scan.file.detect.certificate;
 
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
 
 /** One certificate discovery and whether its keystore entry explicitly declares trust. */
 public record ObservedCertificate(
         @Nonnull Certificate node, @Nonnull X509CertificateHolder holder, boolean trustedEntry) {
+    @Nonnull
+    public static ObservedCertificate from(
+            @Nonnull X509CertificateHolder holder,
+            @Nonnull String format,
+            @Nonnull DetectionLocation location)
+            throws IOException {
+        return from(holder, format, location, null);
+    }
+
+    /** OpenSSL purposes affect the component identity independently of keystore trust. */
+    @Nonnull
+    public static ObservedCertificate from(
+            @Nonnull X509CertificateHolder holder,
+            @Nonnull String format,
+            @Nonnull DetectionLocation location,
+            @Nullable OpenSslTrust trust)
+            throws IOException {
+        var node = CertificateMapper.certificate(holder, format, location, trust);
+        return new ObservedCertificate(node, holder, false);
+    }
+
+    /** Only an explicit trusted certificate entry declares trust in a keystore. */
+    @Nonnull
+    public static ObservedCertificate fromKeyStore(
+            @Nonnull X509CertificateHolder holder,
+            @Nonnull DetectionLocation location,
+            boolean trustedEntry)
+            throws IOException {
+        var node = CertificateMapper.certificate(holder, "DER", location);
+        return new ObservedCertificate(node, holder, trustedEntry);
+    }
+
+    /** Map every certificate before the detector claims the bundle's location. */
+    @Nonnull
+    public static List<ObservedCertificate> bundle(
+            @Nonnull List<X509CertificateHolder> holders,
+            @Nonnull String format,
+            @Nonnull DetectionLocation location)
+            throws IOException {
+        var certificates = new ArrayList<ObservedCertificate>(holders.size());
+        for (var holder : holders) {
+            certificates.add(from(holder, format, location));
+        }
+        return certificates;
+    }
+
     /** Copies with different OpenSSL trust settings have distinct component identities. */
     @Nonnull
     public String identity() {

@@ -17,15 +17,12 @@
  */
 package org.pqca.scan.file.detect;
 
-import com.ibm.mapper.model.Certificate;
 import jakarta.annotation.Nonnull;
-import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 
-/** Reports certificates and retains the signed objects for scan-wide issuer verification. */
+/** Reports each certificate discovery at its location in the input. */
 @FunctionalInterface
 public interface CertificateContext {
     void addCertificate(
-            @Nonnull Certificate node,
-            @Nonnull X509CertificateHolder holder,
-            @Nonnull FindingLocation location);
+            @Nonnull ObservedCertificate certificate, @Nonnull FindingLocation location);
 }

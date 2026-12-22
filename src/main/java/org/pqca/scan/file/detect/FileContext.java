@@ -17,7 +17,6 @@
  */
 package org.pqca.scan.file.detect;
 
-import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.Configuration.Setting;
 import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
@@ -30,7 +29,6 @@ import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.bouncycastle.cert.X509CertificateHolder;
 import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.config.ConfigurationMapper;
 
@@ -85,10 +83,8 @@ public final class FileContext implements Detector.Findings {
 
     @Override
     public void addCertificate(
-            @Nonnull Certificate node,
-            @Nonnull X509CertificateHolder holder,
-            @Nonnull FindingLocation location) {
-        certificates.add(new ObservedCertificate(node, holder, false));
+            @Nonnull ObservedCertificate certificate, @Nonnull FindingLocation location) {
+        certificates.add(certificate);
         coverMaterial(location);
     }
 

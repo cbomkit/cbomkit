@@ -56,7 +56,6 @@ import org.bouncycastle.crypto.params.RSAKeyParameters;
 import org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.MaterialContext;
-import org.pqca.scan.file.detect.certificate.CertificateMapper;
 import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.mapping.KeyMapper;
 import org.pqca.scan.file.detect.parsing.Pkcs7;
@@ -86,7 +85,7 @@ final class DerParser {
                     && CMSObjectIdentifiers.signedData.equals(first)
                     && second instanceof ASN1TaggedObject) {
                 var holders = Pkcs7.certificates(ContentInfo.getInstance(sequence));
-                certificates = CertificateMapper.bundle(holders, "DER", source);
+                certificates = ObservedCertificate.bundle(holders, "DER", source);
             } else if (sequence.size() == 3
                     && first instanceof ASN1Sequence signed
                     && second instanceof ASN1Sequence
@@ -97,7 +96,7 @@ final class DerParser {
                                     .orElse(null);
                 } else {
                     var holder = new X509CertificateHolder(Certificate.getInstance(sequence));
-                    certificates = List.of(CertificateMapper.observed(holder, "DER", source, null));
+                    certificates = List.of(ObservedCertificate.from(holder, "DER", source));
                 }
             } else {
                 key = parseKey(sequence, bytes, source);
@@ -112,7 +111,7 @@ final class DerParser {
             context.addKey(key, location);
         }
         for (var certificate : certificates) {
-            context.addCertificate(certificate.node(), certificate.holder(), location);
+            context.addCertificate(certificate, location);
         }
     }
 

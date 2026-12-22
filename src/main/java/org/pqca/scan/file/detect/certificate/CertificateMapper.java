@@ -24,8 +24,6 @@ import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import javax.security.auth.x500.X500Principal;
 import org.bouncycastle.asn1.ASN1Encoding;
@@ -47,30 +45,6 @@ public final class CertificateMapper {
 
     private CertificateMapper() {}
 
-    /** Map every certificate before the detector claims the bundle's location. */
-    @Nonnull
-    public static List<ObservedCertificate> bundle(
-            @Nonnull List<X509CertificateHolder> holders,
-            @Nonnull String format,
-            @Nonnull DetectionLocation location)
-            throws IOException {
-        var certificates = new ArrayList<ObservedCertificate>(holders.size());
-        for (var holder : holders) {
-            certificates.add(observed(holder, format, location, null));
-        }
-        return certificates;
-    }
-
-    @Nonnull
-    public static ObservedCertificate observed(
-            @Nonnull X509CertificateHolder holder,
-            @Nonnull String format,
-            @Nonnull DetectionLocation location,
-            @Nullable OpenSslTrust trust)
-            throws IOException {
-        return new ObservedCertificate(certificate(holder, format, location, trust), holder, false);
-    }
-
     @Nonnull
     public static Certificate certificate(
             @Nonnull X509CertificateHolder holder,
@@ -82,7 +56,7 @@ public final class CertificateMapper {
 
     /** Local trust settings contribute to the certificate's component identity. */
     @Nonnull
-    private static Certificate certificate(
+    static Certificate certificate(
             @Nonnull X509CertificateHolder holder,
             @Nonnull String format,
             @Nonnull DetectionLocation location,

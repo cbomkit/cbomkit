@@ -32,6 +32,8 @@ import java.util.List;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.pqca.fixture.OpenSshKeys;
+import org.pqca.fixture.Pkcs7Bundles;
+import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.config.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.credentials.Confidence;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
@@ -90,6 +92,23 @@ class DetectorChainTest {
         for (int line = 1; line <= 5; line++) {
             assertEquals(line >= 2 && line <= 4, context.covered(line), "line " + line);
         }
+    }
+
+    @Test
+    void aCertificateFindingKeepsTheOriginalObservationForPostProcessing() throws Exception {
+        // Report a DER certificate through the detector's interface.
+        var holder = Pkcs7Bundles.certificate("root");
+        var file = FileContent.ofBytes("root.der", holder.getEncoded());
+        var location = FindingLocation.wholeFile();
+        var certificate = ObservedCertificate.from(holder, "DER", file.location(location));
+        var context = new FileContext(file);
+        CertificateContext certificates = context;
+        certificates.addCertificate(certificate, location);
+
+        // Coverage takes effect immediately, while publication waits for issuer resolution.
+        assertTrue(context.wholeFileCovered());
+        assertTrue(context.evaluate().isEmpty());
+        assertSame(certificate, context.certificates().getFirst());
     }
 
     @Test

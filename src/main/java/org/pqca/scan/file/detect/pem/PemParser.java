@@ -46,7 +46,6 @@ import org.bouncycastle.pkcs.PKCS10CertificationRequest;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.pqca.scan.file.detect.MaterialContext;
-import org.pqca.scan.file.detect.certificate.CertificateMapper;
 import org.pqca.scan.file.detect.certificate.ObservedCertificate;
 import org.pqca.scan.file.detect.certificate.OpenSslTrust;
 import org.pqca.scan.file.detect.mapping.KeyMapper;
@@ -80,7 +79,7 @@ final class PemParser {
                     var certificate = trustedCertificate(pem.getContent());
                     certificates =
                             List.of(
-                                    CertificateMapper.observed(
+                                    ObservedCertificate.from(
                                             certificate.holder(),
                                             "PEM",
                                             source,
@@ -88,14 +87,13 @@ final class PemParser {
                 }
                 case PemObject pem ->
                         certificates =
-                                CertificateMapper.bundle(
+                                ObservedCertificate.bundle(
                                         certificateOrBundle(pem.getContent()), "PEM", source);
                 case X509CertificateHolder holder ->
-                        certificates =
-                                List.of(CertificateMapper.observed(holder, "PEM", source, null));
+                        certificates = List.of(ObservedCertificate.from(holder, "PEM", source));
                 case ContentInfo info ->
                         certificates =
-                                CertificateMapper.bundle(Pkcs7.certificates(info), "PEM", source);
+                                ObservedCertificate.bundle(Pkcs7.certificates(info), "PEM", source);
                 case PEMKeyPair pair ->
                         key = KeyMapper.privateKey(pair.getPrivateKeyInfo(), "PEM", source);
                 case PrivateKeyInfo info -> key = KeyMapper.privateKey(info, "PEM", source);
@@ -124,7 +122,7 @@ final class PemParser {
             context.addKey(key, block.location());
         }
         for (var certificate : certificates) {
-            context.addCertificate(certificate.node(), certificate.holder(), block.location());
+            context.addCertificate(certificate, block.location());
         }
     }
 
