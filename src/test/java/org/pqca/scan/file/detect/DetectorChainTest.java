@@ -198,6 +198,44 @@ class DetectorChainTest {
     }
 
     @Test
+    void materialWithinALineHidesOnlyCredentialsInsideItsBytes() {
+        // A key occupies bytes 10 to 20 of a line that also holds an unrelated credential.
+        var file = FileContent.ofText("input", "x".repeat(30) + "\nCipherString = DEFAULT\n");
+        var context = new FileContext(file);
+        var line = FindingLocation.line(1);
+        context.addCredential("inside", line.withPrimaryBytes(12, 18));
+        context.addCredential("beside", line.withPrimaryBytes(22, 28));
+        context.addCredential("overlapping", line.withPrimaryBytes(18, 24));
+        context.addCredential("unknown-bytes", line);
+        var key = line.withPrimaryBytes(10, 20);
+        context.addKey(new PrivateKey(file.location(key), "JWK"), key);
+
+        // Only a captured value entirely within the key is part of it.
+        assertEquals(
+                List.of("beside", "overlapping", "unknown-bytes"),
+                context.evaluate().stream()
+                        .filter(Credential.class::isInstance)
+                        .map(INode::asString)
+                        .toList());
+
+        // The key's line can still hold part of a secret, so it is not a safe setting.
+        assertTrue(context.covered(1));
+        assertFalse(context.covered(2));
+    }
+
+    @Test
+    void anEmptySpanReportsMaterialWithoutCoveringItsText() {
+        // A public key is not a credential, so credentials and settings around it stay visible.
+        var file = FileContent.ofText("input", "x".repeat(30) + "\n" + "y".repeat(30));
+        var context = new FileContext(file);
+        context.addCredential("inside", FindingLocation.line(1).withPrimaryBytes(12, 18));
+        var key = FindingLocation.line(2).withPrimaryBytes(40, 40);
+        context.addKey(new PrivateKey(file.location(key), "JWK"), key);
+        assertEquals(2, context.evaluate().size());
+        assertFalse(context.covered(2));
+    }
+
+    @Test
     void privateKeySuppressesOnlyContainedValuesOnTheSameLine() {
         // Nested values can arrive on either side of the private-key finding.
         var context = new FileContext(FileContent.ofText("input", "0123456789"));

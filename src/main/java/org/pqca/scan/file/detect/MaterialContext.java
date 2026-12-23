@@ -17,5 +17,18 @@
  */
 package org.pqca.scan.file.detect;
 
-/** Formats such as PEM and DER can contain either keys or certificates. */
-public interface MaterialContext extends KeyContext, CertificateContext {}
+import com.ibm.mapper.model.Key;
+import jakarta.annotation.Nonnull;
+import org.pqca.scan.file.material.ObservedCertificate;
+
+/** Formats such as PEM, DER and JWK can contain either keys or certificates. */
+public interface MaterialContext extends KeyContext, CertificateContext {
+    /**
+     * Reports a key that depends on a certificate already added to this context, such as a JSON Web
+     * Key and the first certificate of its {@code x5c} chain.
+     */
+    void addCertifiedKey(
+            @Nonnull Key key,
+            @Nonnull ObservedCertificate certificate,
+            @Nonnull FindingLocation location);
+}

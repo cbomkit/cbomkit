@@ -22,7 +22,6 @@ import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.PrivateKey;
-import com.ibm.mapper.model.PublicKey;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
@@ -31,7 +30,6 @@ import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import org.pqca.scan.file.detect.ArmoredBlockLocator.Block;
 import org.pqca.scan.file.material.ConfigurationMapper;
 import org.pqca.scan.file.material.ObservedCertificate;
@@ -76,10 +74,10 @@ public final class FileContext implements Detector.Findings {
     @Nonnull private final BitSet credentialLines = new BitSet();
     private boolean wholeFileCovered;
 
-    // Inline material withholds only its own UTF-8 bytes, since text beside it can be a credential.
-    // Settings on its lines are still excluded, since they could copy part of a secret.
-    @Nonnull private final List<FindingLocation.ByteRange> inlineCharacters = new ArrayList<>();
-    @Nonnull private final BitSet inlineLines = new BitSet();
+    // Material within a line suppresses only credentials captured inside its bytes, since text
+    // beside it can be a credential. Its lines still exclude settings, as other material does.
+    @Nonnull private final BitSet materialBytes = new BitSet();
+    @Nonnull private final BitSet partialMaterialLines = new BitSet();
 
     /** Collect findings for this input without scanning further embedded values. */
     public FileContext(@Nonnull FileContent file) {
@@ -113,6 +111,16 @@ public final class FileContext implements Detector.Findings {
     }
 
     @Override
+    public void addCertifiedKey(
+            @Nonnull Key key,
+            @Nonnull ObservedCertificate certificate,
+            @Nonnull FindingLocation location) {
+        // The scan publishes the key after the certificate so the link reaches its component.
+        certifiedKeys.add(new CertifiedKey(key, certificate));
+        coverMaterial(location);
+    }
+
+    @Override
     public void addCertificate(
             @Nonnull ObservedCertificate certificate, @Nonnull FindingLocation location) {
         certificates.add(certificate);
@@ -135,49 +143,6 @@ public final class FileContext implements Detector.Findings {
     @Override
     public void addTrustAnchor(@Nonnull String path, @Nonnull FindingLocation location) {
         trustAnchors.add(new TrustAnchor(path, location));
-    }
-
-    @Override
-    public void addInlineKey(
-            @Nonnull Key key,
-            @Nonnull FindingLocation location,
-            int start,
-            int end,
-            @Nullable ObservedCertificate certificate) {
-        // A certified key waits for the certificate so its dependency resolves after merging.
-        if (certificate == null) {
-            keys.add(key);
-        } else {
-            certifiedKeys.add(new CertifiedKey(key, certificate));
-        }
-
-        // A public key is not a credential, so text around it and inside it stays available.
-        if (!(key instanceof PublicKey)) {
-            coverInline(location, start, end);
-        }
-    }
-
-    @Override
-    public void addInlineCertificate(
-            @Nonnull ObservedCertificate certificate,
-            @Nonnull FindingLocation location,
-            int start,
-            int end) {
-        certificates.add(certificate);
-        coverInline(location, start, end);
-    }
-
-    private void coverInline(@Nonnull FindingLocation location, int start, int end) {
-        // A decoded field is covered as a whole by its parent, as for any embedded material.
-        if (file.isEmbedded()) {
-            return;
-        }
-
-        // Translate later, once, since credential rules count UTF-8 bytes rather than characters.
-        inlineCharacters.add(new FindingLocation.ByteRange(start, end));
-        if (location instanceof FindingLocation.LineRanges lines) {
-            lines.markLines(inlineLines);
-        }
     }
 
     @Override
@@ -229,8 +194,20 @@ public final class FileContext implements Detector.Findings {
         // Embedded inputs only need the dispatch stop signal. Their parent tracks line coverage.
         if (location instanceof FindingLocation.WholeFile) {
             wholeFileCovered = true;
-        } else if (!file.isEmbedded() && location instanceof FindingLocation.LineRanges lines) {
+            return;
+        }
+        if (file.isEmbedded() || !(location instanceof FindingLocation.LineRanges lines)) {
+            return;
+        }
+
+        // Material that shares its lines with other text claims only its own bytes. An empty
+        // span, e.g. a public key, which is not a credential, claims nothing.
+        @Nullable var bytes = lines.primaryBytes();
+        if (bytes == null) {
             lines.markLines(materialLines);
+        } else if (bytes.start() < bytes.end()) {
+            lines.markPrimaryBytes(materialBytes);
+            lines.markLines(partialMaterialLines);
         }
     }
 
@@ -242,8 +219,8 @@ public final class FileContext implements Detector.Findings {
     public boolean covered(int line) {
         return wholeFileCovered
                 || materialLines.get(line)
-                || credentialLines.get(line)
-                || inlineLines.get(line);
+                || partialMaterialLines.get(line)
+                || credentialLines.get(line);
     }
 
     @Nonnull
@@ -286,12 +263,12 @@ public final class FileContext implements Detector.Findings {
                         .map(PendingCredential::location)
                         .toList();
 
-        // A match starting in a broken block can extend into a later, valid key.
-        BitSet inlineBytes = inlineMaterialBytes();
+        // A match starting in a broken block can extend into a later, valid key. Material within a
+        // line hides only values captured inside it.
         for (var pending : pendingCredentials) {
             var location = pending.location();
             int line = location.primary().first();
-            if (materialLines.get(line) || within(location, inlineBytes)) {
+            if (materialLines.get(line) || location.primaryBytesWithin(materialBytes)) {
                 continue;
             }
 
@@ -304,64 +281,6 @@ public final class FileContext implements Detector.Findings {
         }
     }
 
-    /** The UTF-8 bytes of inline material, as credential rules count positions. */
-    @Nonnull
-    private BitSet inlineMaterialBytes() {
-        var bytes = new BitSet();
-        if (inlineCharacters.isEmpty()) {
-            return bytes;
-        }
-
-        // Walk the text once, converting each span's character bounds to byte offsets.
-        String text = file.text().orElse("");
-        var bounds = new TreeMap<Integer, Integer>();
-        for (var span : inlineCharacters) {
-            bounds.put(span.start(), 0);
-            bounds.put(span.end(), 0);
-        }
-        int offset = 0;
-        int position = 0;
-        for (var bound : bounds.entrySet()) {
-            offset += utf8Length(text, position, bound.getKey());
-            position = bound.getKey();
-            bound.setValue(offset);
-        }
-
-        // Mark every byte between the converted bounds.
-        for (var span : inlineCharacters) {
-            bytes.set(bounds.get(span.start()), bounds.get(span.end()));
-        }
-        return bytes;
-    }
-
-    private static int utf8Length(@Nonnull String text, int start, int end) {
-        // Count a surrogate pair as one four-byte code point.
-        int bytes = 0;
-        for (int i = start; i < end; i++) {
-            char c = text.charAt(i);
-            if (c < 0x80) {
-                bytes++;
-            } else if (c < 0x800) {
-                bytes += 2;
-            } else if (Character.isHighSurrogate(c) && i + 1 < end) {
-                bytes += 4;
-                i++;
-            } else {
-                bytes += 3;
-            }
-        }
-        return bytes;
-    }
-
-    /** A captured value entirely inside reported material is part of that material. */
-    private static boolean within(
-            @Nonnull FindingLocation.LineRanges location, @Nonnull BitSet bytes) {
-        var value = location.primaryBytes();
-        return value != null
-                && value.start() < value.end()
-                && bytes.nextClearBit(value.start()) >= value.end();
-    }
-
     private void appendSafeConfigurations(@Nonnull List<INode> nodes) {
         if (pendingSettings.isEmpty()) {
             return;
@@ -372,8 +291,8 @@ public final class FileContext implements Detector.Findings {
         for (var pending : pendingSettings) {
             var location = pending.location();
             if (location.overlaps(materialLines)
-                    || location.overlaps(credentialLines)
-                    || location.overlaps(inlineLines)) {
+                    || location.overlaps(partialMaterialLines)
+                    || location.overlaps(credentialLines)) {
                 continue;
             }
 

@@ -18,6 +18,7 @@
 package org.pqca.scan.file.detect.jwk;
 
 import com.ibm.mapper.model.Key;
+import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -26,9 +27,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
-import org.pqca.scan.file.detect.InlineMaterialContext;
+import org.pqca.scan.file.detect.MaterialContext;
 import org.pqca.scan.file.detect.jwk.JsonObjectLocator.JsonObject;
-import org.pqca.scan.file.detect.jwk.JsonObjectLocator.JsonString;
 import org.pqca.scan.file.detect.jwk.JsonWebKeyDecoder.ChainCertificate;
 import org.pqca.scan.file.detect.jwk.JsonWebKeyDecoder.JsonWebKey;
 import org.pqca.scan.file.material.Evidence;
@@ -41,11 +41,13 @@ final class JsonWebKeyParser {
 
     private JsonWebKeyParser() {}
 
-    /** A mapped {@code x5c} entry and the base64 string that supplies its location. */
+    /** A mapped {@code x5c} entry and the base64 string it occupies. */
     private record ChainEntry(
-            @Nonnull ObservedCertificate certificate, @Nonnull JsonString source, int index) {}
+            @Nonnull ObservedCertificate certificate,
+            @Nonnull FindingLocation location,
+            int index) {}
 
-    static void parse(@Nonnull FileContent file, @Nonnull InlineMaterialContext context) {
+    static void parse(@Nonnull FileContent file, @Nonnull MaterialContext context) {
         // Each candidate can fail without hiding its siblings.
         for (JsonObject object : JsonObjectLocator.objects(file.text().orElseThrow())) {
             parse(object, file, context);
@@ -55,10 +57,10 @@ final class JsonWebKeyParser {
     private static void parse(
             @Nonnull JsonObject object,
             @Nonnull FileContent file,
-            @Nonnull InlineMaterialContext context) {
+            @Nonnull MaterialContext context) {
         // Map the key and its chain before reporting any of them.
         @Nullable JsonWebKey key = JsonWebKeyDecoder.key(object).orElse(null);
-        FindingLocation keyLocation = file.locationAt(object.start());
+        var keyLocation = file.span(object.start(), object.end());
         @Nullable Key node = key == null ? null : readKey(key, file.location(keyLocation));
         List<ChainEntry> chain = readChain(object, file);
 
@@ -71,12 +73,19 @@ final class JsonWebKeyParser {
 
         // Report the certificates first so the key's link can follow them.
         for (var entry : chain) {
-            int start = entry.source().start();
-            context.addInlineCertificate(
-                    entry.certificate(), file.locationAt(start), start, entry.source().end());
+            context.addCertificate(entry.certificate(), entry.location());
         }
-        if (node != null) {
-            context.addInlineKey(node, keyLocation, object.start(), object.end(), leaf);
+        if (node == null) {
+            return;
+        }
+
+        // A public key is not a credential, so it leaves the text of its object available.
+        var location =
+                node instanceof PublicKey ? file.span(object.start(), object.start()) : keyLocation;
+        if (leaf == null) {
+            context.addKey(node, location);
+        } else {
+            context.addCertifiedKey(node, leaf, location);
         }
     }
 
@@ -95,12 +104,11 @@ final class JsonWebKeyParser {
             @Nonnull JsonObject object, @Nonnull FileContent file) {
         List<ChainEntry> chain = new ArrayList<>();
         for (ChainCertificate entry : JsonWebKeyDecoder.chain(object)) {
-            var source = file.location(file.locationAt(entry.source().start()));
+            var location = file.span(entry.source().start(), entry.source().end());
+            var source = Evidence.withContext(file.location(location), CHAIN);
             try {
-                var certificate =
-                        ObservedCertificate.from(
-                                entry.holder(), "DER", Evidence.withContext(source, CHAIN));
-                chain.add(new ChainEntry(certificate, entry.source(), entry.index()));
+                var certificate = ObservedCertificate.from(entry.holder(), "DER", source);
+                chain.add(new ChainEntry(certificate, location, entry.index()));
             } catch (IOException | RuntimeException unmappable) {
                 // Report the rest of the chain.
             }

@@ -34,8 +34,7 @@ public interface Detector<C> {
                     CredentialContext,
                     ConfigurationContext,
                     TrustAnchorContext,
-                    EmbeddedContext,
-                    InlineMaterialContext {}
+                    EmbeddedContext {}
 
     /** Return without reporting findings when the input does not match this detector. */
     void detect(@Nonnull FileContent file, @Nonnull C context) throws IOException;

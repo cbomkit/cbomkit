@@ -91,6 +91,29 @@ class FileContentTest {
     }
 
     @Test
+    void spansKeepTheirLinesAndColumnAndCountUtf8Bytes() {
+        // A two-byte character before the value and a four-byte one inside it shift its bytes.
+        String text = "é {\"a\":\n\"😀\"}\nnext";
+        FileContent file = FileContent.ofText("a.json", text);
+        int start = text.indexOf('{');
+        int end = text.indexOf('}') + 1;
+        var span = file.span(start, end);
+        assertEquals(LineRange.of(1, 2), span.primary());
+        assertEquals(2, span.column());
+        byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);
+        String prefix = text.substring(0, start);
+        int first = prefix.getBytes(StandardCharsets.UTF_8).length;
+        assertEquals(new FindingLocation.ByteRange(first, first + 13), span.primaryBytes());
+        assertEquals('{', utf8[span.primaryBytes().start()]);
+        assertEquals('}', utf8[span.primaryBytes().end() - 1]);
+
+        // An empty span marks a position without covering any bytes.
+        var empty = file.span(start, start);
+        assertEquals(LineRange.of(1, 1), empty.primary());
+        assertEquals(new FindingLocation.ByteRange(first, first), empty.primaryBytes());
+    }
+
+    @Test
     void lowerCaseNameIsTheLastPathSegment() {
         assertEquals("openssl.cnf", FileContent.ofText("etc/SSL/OpenSSL.cnf", "").lowerCaseName());
     }

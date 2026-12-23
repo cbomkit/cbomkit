@@ -50,6 +50,7 @@ public final class FileContent {
     @Nullable private final String text;
     @Nullable private final FindingLocation origin;
     @Nullable private int[] lineStarts;
+    @Nullable private int[] byteOffsets;
 
     private FileContent(
             @Nonnull String path,
@@ -188,11 +189,48 @@ public final class FileContent {
         return index >= 0 ? index + 1 : -index - 1;
     }
 
-    /** The line and column of a character offset, for a value that starts inside a line. */
+    /**
+     * A value that occupies only characters {@code start} up to {@code end} of its lines, such as a
+     * member of minified JSON. The location starts at the first character and records the value's
+     * UTF-8 bytes, which is how credential rules count positions.
+     */
     @Nonnull
-    public FindingLocation.LineRanges locationAt(int offset) {
-        int line = lineAt(offset);
-        return FindingLocation.line(line).atColumn(offset - lineStarts()[line - 1]);
+    public FindingLocation.LineRanges span(int start, int end) {
+        // The value can continue over several lines, e.g. in pretty-printed JSON.
+        int line = lineAt(start);
+        int[] bytes = byteOffsets();
+        return FindingLocation.lines(line, lineAt(Math.max(start, end - 1)))
+                .atColumn(start - lineStarts()[line - 1])
+                .withPrimaryBytes(bytes[start], bytes[end]);
+    }
+
+    @Nonnull
+    private int[] byteOffsets() {
+        // Build the byte index only when a detector reports part of a line.
+        if (byteOffsets == null) {
+            String content = text == null ? "" : text;
+            int[] offsets = new int[content.length() + 1];
+            int bytes = 0;
+            for (int i = 0; i < content.length(); i++) {
+                offsets[i] = bytes;
+                char c = content.charAt(i);
+                if (c < 0x80) {
+                    bytes++;
+                } else if (c < 0x800) {
+                    bytes += 2;
+                } else if (Character.isHighSurrogate(c) && i + 1 < content.length()) {
+                    // A surrogate pair encodes one four-byte code point.
+                    bytes += 4;
+                    offsets[++i] = bytes;
+                } else {
+                    bytes += 3;
+                }
+            }
+            offsets[content.length()] = bytes;
+            byteOffsets = offsets;
+        }
+
+        return byteOffsets;
     }
 
     @Nonnull
