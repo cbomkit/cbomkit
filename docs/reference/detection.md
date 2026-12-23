@@ -16,6 +16,7 @@ Each X.509 certificate links to its subject key, signature algorithm and [verifi
 | PEM, binary DER and OpenSSH keys | Key and known algorithm. Encrypted keys retain their format and location. |
 | RFC 4716 and OpenSSH public keys | Public keys without comments, commands or options. For OpenSSH certificates, `additionalContext` distinguishes the certified key from the signing CA key. |
 | OpenPGP armored blocks and binary key rings | A separate component for each primary key and subkey |
+| [JSON Web Keys](#json-web-keys) and JWK Sets | Public, private and secret keys, plus certificates in `x5c` |
 
 Escaped quotes in `authorized_keys` options or empty SSH2 header values can prevent detection.
 
@@ -30,6 +31,23 @@ In a `List`, each Secret or ConfigMap needs `apiVersion: v1` and `kind`. In `Sec
 **Fingerprints.** The certificate component name hashes the full DER certificate with SHA-256, together with any [OpenSSL trust settings](#openssl-trust-settings). The CycloneDX 1.7 `fingerprint` covers only `TBSCertificate`, excluding the signature. Public key fingerprints cover DER `SubjectPublicKeyInfo`. Version 1.7 also records the serial number and available constraints, usages, alternative names and key identifiers.
 
 **Key sizes.** RSA and RSA-PSS use the modulus. DSA uses `p` when present. Explicit EC parameters yield a named curve when the curve, generator and order match. Otherwise the report lists `EC`. RSA signature lengths reveal the issuer's modulus length in octets. An ECDSA signature alone cannot identify the curve.
+
+### JSON Web Keys
+
+The scanner reads [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517) keys written as JSON objects at any depth: alone, in a `keys` set, in a nested setting, on each line of JSON Lines, or as JSON inside YAML, source code or a Kubernetes `Secret`. Keys in YAML block style or inside an escaped JSON string are not detected. An object is a key only if its `kty` is a string, its member names are unique and its key members validate:
+
+| `kty` | Supported | Checks |
+| --- | --- | --- |
+| `RSA` | Public keys up to 8,192 bits and private keys with `d`, optionally with `p`, `q`, `dp`, `dq` and `qi` | Odd modulus without small factors, and an odd exponent of at most 64 bits. `d` must invert `e`. With two primes, the CRT members must match. With `oth`, only `d` is checked. |
+| `EC` | `P-256`, `P-384`, `P-521` and `secp256k1` | Full-length coordinates on the curve, and `d` must produce them |
+| `OKP` | `Ed25519`, `Ed448`, `X25519` and `X448` | Lengths and points. `d` must produce `x`. |
+| `oct` | Secret keys | A nonempty `k` |
+
+Each valid key has one occurrence at its opening brace. A public key reports its DER `SubjectPublicKeyInfo`. Private and secret keys report format `JWK`, no value and, for `oct`, the size of `k`. Unreadable members, unsupported types and invalid keys are skipped without hiding their siblings. Credential rules skip the characters of private keys, secret keys and `x5c` entries, but still match the rest of the line, such as a `client_secret` beside a `jwks` member.
+
+A matching `alg` refines the algorithm, for example `ES256` to `ECDSA-secp256r1-SHA-256` and `A128KW` on a 128-bit key to `AES-128-WRAP`. `RSA-OAEP` and `RSA-OAEP-256` both become `RSA-OAEP`, which depends on each digest used. Without `alg`, `use` or `key_ops` distinguish an `ECDSA` key from an `ECDH` key. If these members are missing or conflict, the report lists `EC-<curve>`. An RSA key without `alg` stays `RSA`. Secret keys without a matching `alg`, including `A128GCMKW` and `dir`, have no algorithm.
+
+Each `x5c` entry is decoded as base64 DER. It is reported like any other certificate, including [issuer links](#certificate-issuers-and-trust), with `JWK x5c` in `additionalContext` and without trust. The key depends on the first certificate only if that certificate holds the same public key. The scanner never fetches `x5u` and does not report `kid`, `x5t` or `x5t#S256`, which identify the certificate rather than the key.
 
 ## Encrypted keys
 

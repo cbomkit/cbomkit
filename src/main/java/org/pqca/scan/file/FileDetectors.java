@@ -31,6 +31,7 @@ import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
 import org.pqca.scan.file.detect.debian.DebianTrustDetector;
 import org.pqca.scan.file.detect.der.DerDetector;
+import org.pqca.scan.file.detect.jwk.JsonWebKeyDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.kubernetes.KubernetesDetector;
 import org.pqca.scan.file.detect.openpgp.OpenPgpDetector;
@@ -60,7 +61,8 @@ public final class FileDetectors {
                         new DerDetector(),
                         new OpenPgpDetector(),
                         new OpenSshDetector(),
-                        new PemDetector());
+                        new PemDetector(),
+                        new JsonWebKeyDetector());
 
         // Decoded fields use only the material formats shared with the outer file.
         var embeddedDetectors = new DetectorChain(formats);

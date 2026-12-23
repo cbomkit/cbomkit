@@ -45,6 +45,9 @@ public final class FileContext implements Detector.Findings {
 
     record TrustAnchor(@Nonnull String path, @Nonnull FindingLocation location) {}
 
+    /** A key the scan publishes after its certificate, so the link reaches the merged component. */
+    record CertifiedKey(@Nonnull Key key, @Nonnull ObservedCertificate certificate) {}
+
     private record PendingCredential(
             @Nonnull String ruleId, @Nonnull FindingLocation.LineRanges location) {
         boolean isPrivateKey() {
@@ -56,6 +59,7 @@ public final class FileContext implements Detector.Findings {
             @Nonnull String format, @Nonnull Setting setting, @Nonnull FindingLocation location) {}
 
     @Nonnull private final List<Key> keys = new ArrayList<>();
+    @Nonnull private final List<CertifiedKey> certifiedKeys = new ArrayList<>();
 
     // Certificate issuers and trust can depend on other files in the scan.
     @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
@@ -69,6 +73,11 @@ public final class FileContext implements Detector.Findings {
     @Nonnull private final BitSet materialLines = new BitSet();
     @Nonnull private final BitSet credentialLines = new BitSet();
     private boolean wholeFileCovered;
+
+    // Material within a line suppresses only credentials captured inside its bytes, since text
+    // beside it can be a credential. Its lines still exclude settings, as other material does.
+    @Nonnull private final BitSet materialBytes = new BitSet();
+    @Nonnull private final BitSet partialMaterialLines = new BitSet();
 
     /** Collect findings for this input without scanning further embedded values. */
     public FileContext(@Nonnull FileContent file) {
@@ -98,6 +107,16 @@ public final class FileContext implements Detector.Findings {
     @Override
     public void addKey(@Nonnull Key key, @Nonnull FindingLocation location) {
         keys.add(key);
+        coverMaterial(location);
+    }
+
+    @Override
+    public void addCertifiedKey(
+            @Nonnull Key key,
+            @Nonnull ObservedCertificate certificate,
+            @Nonnull FindingLocation location) {
+        // The scan publishes the key after the certificate so the link reaches its component.
+        certifiedKeys.add(new CertifiedKey(key, certificate));
         coverMaterial(location);
     }
 
@@ -159,12 +178,14 @@ public final class FileContext implements Detector.Findings {
         // An empty store still identifies the whole value. A failed decode leaves it available.
         if (!embedded.wholeFileCovered
                 && embedded.keys.isEmpty()
+                && embedded.certifiedKeys.isEmpty()
                 && embedded.certificates.isEmpty()) {
             return;
         }
 
         // Every finding in the decoded value belongs to the same field in the parent file.
         keys.addAll(embedded.keys);
+        certifiedKeys.addAll(embedded.certifiedKeys);
         certificates.addAll(embedded.certificates);
         coverMaterial(location);
     }
@@ -173,8 +194,20 @@ public final class FileContext implements Detector.Findings {
         // Embedded inputs only need the dispatch stop signal. Their parent tracks line coverage.
         if (location instanceof FindingLocation.WholeFile) {
             wholeFileCovered = true;
-        } else if (!file.isEmbedded() && location instanceof FindingLocation.LineRanges lines) {
+            return;
+        }
+        if (file.isEmbedded() || !(location instanceof FindingLocation.LineRanges lines)) {
+            return;
+        }
+
+        // Material that shares its lines with other text claims only its own bytes. An empty
+        // span, e.g. a public key, which is not a credential, claims nothing.
+        @Nullable var bytes = lines.primaryBytes();
+        if (bytes == null) {
             lines.markLines(materialLines);
+        } else if (bytes.start() < bytes.end()) {
+            lines.markPrimaryBytes(materialBytes);
+            lines.markLines(partialMaterialLines);
         }
     }
 
@@ -184,12 +217,20 @@ public final class FileContext implements Detector.Findings {
 
     /** Whether the line must be excluded from configuration settings. */
     public boolean covered(int line) {
-        return wholeFileCovered || materialLines.get(line) || credentialLines.get(line);
+        return wholeFileCovered
+                || materialLines.get(line)
+                || partialMaterialLines.get(line)
+                || credentialLines.get(line);
     }
 
     @Nonnull
     List<ObservedCertificate> certificates() {
         return certificates;
+    }
+
+    @Nonnull
+    List<CertifiedKey> certifiedKeys() {
+        return certifiedKeys;
     }
 
     @Nonnull
@@ -222,11 +263,12 @@ public final class FileContext implements Detector.Findings {
                         .map(PendingCredential::location)
                         .toList();
 
-        // A match starting in a broken block can extend into a later, valid key.
+        // A match starting in a broken block can extend into a later, valid key. Material within a
+        // line hides only values captured inside it.
         for (var pending : pendingCredentials) {
             var location = pending.location();
             int line = location.primary().first();
-            if (materialLines.get(line)) {
+            if (materialLines.get(line) || location.primaryBytesWithin(materialBytes)) {
                 continue;
             }
 
@@ -248,7 +290,9 @@ public final class FileContext implements Detector.Findings {
         Map<String, List<Setting>> byFormat = new LinkedHashMap<>();
         for (var pending : pendingSettings) {
             var location = pending.location();
-            if (location.overlaps(materialLines) || location.overlaps(credentialLines)) {
+            if (location.overlaps(materialLines)
+                    || location.overlaps(partialMaterialLines)
+                    || location.overlaps(credentialLines)) {
                 continue;
             }
 

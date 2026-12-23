@@ -43,6 +43,9 @@ public final class ScanContext {
     @Nonnull private final Set<String> certificatesWithSigningKey = new HashSet<>();
     @Nonnull private final Set<String> trustAnchors = new HashSet<>();
 
+    // Keys that name a certificate follow it, so their links resolve to the merged component.
+    @Nonnull private final List<INode> certifiedKeys = new ArrayList<>();
+
     @Nonnull private final Map<String, String> properties = new LinkedHashMap<>();
     @Nonnull private final List<CBOMOptions.Tool> tools = new ArrayList<>();
 
@@ -54,6 +57,12 @@ public final class ScanContext {
         // Keep certificate evidence and trust declarations for post-processing.
         file.trustAnchors().forEach(anchor -> trustAnchors.add(anchor.path()));
         file.certificates().forEach(this::addCertificate);
+
+        // Link each certified key to the occurrence that publishing will merge.
+        for (var certified : file.certifiedKeys()) {
+            certified.key().put(certified.certificate().node());
+            certifiedKeys.add(certified.key());
+        }
 
         // Stream independent findings before the next file is read.
         List<INode> nodes = file.evaluate();
@@ -123,6 +132,11 @@ public final class ScanContext {
                 copies.forEach(copy -> nodes.add(copy.node()));
             }
             output.accept(nodes);
+        }
+
+        // Certified keys follow every certificate they can depend on.
+        if (!certifiedKeys.isEmpty()) {
+            output.accept(List.copyOf(certifiedKeys));
         }
 
         // Capture the metadata even when an empty scan produced no findings.

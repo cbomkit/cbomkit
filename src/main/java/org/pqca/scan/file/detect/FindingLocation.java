@@ -83,7 +83,9 @@ public sealed interface FindingLocation {
 
     /**
      * Supporting ranges may precede the primary one in the file. The column is zero-based. When
-     * known, primaryBytes locates the captured value within the full match.
+     * known, primaryBytes are the exact bytes of the primary value, such as a credential's captured
+     * value. A key or certificate with primaryBytes occupies only that part of its lines, as in
+     * minified JSON.
      */
     record LineRanges(@Nonnull List<LineRange> ranges, int column, @Nullable ByteRange primaryBytes)
             implements FindingLocation {
@@ -119,6 +121,19 @@ public sealed interface FindingLocation {
             return primaryBytes != null
                     && other.primaryBytes != null
                     && primaryBytes.contains(other.primaryBytes);
+        }
+
+        /** Whether the primary value has known bytes, all of them marked. */
+        boolean primaryBytesWithin(@Nonnull BitSet bytes) {
+            return primaryBytes != null
+                    && primaryBytes.start < primaryBytes.end
+                    && bytes.nextClearBit(primaryBytes.start) >= primaryBytes.end;
+        }
+
+        void markPrimaryBytes(@Nonnull BitSet bytes) {
+            if (primaryBytes != null) {
+                bytes.set(primaryBytes.start, primaryBytes.end);
+            }
         }
 
         @Override
