@@ -39,6 +39,7 @@ import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.pqca.fixture.JsonWebKeys;
 import org.pqca.fixture.Pkcs7Bundles;
@@ -299,18 +300,16 @@ class JsonWebKeyScanTest {
     }
 
     @ParameterizedTest
-    @EnumSource(
-            value = Version.class,
-            names = {"VERSION_16", "VERSION_17"})
-    void aLeafAlsoFoundAsPemLinksEveryJwkToTheMergedCertificate(Version version) throws Exception {
+    @CsvSource({"VERSION_16, a-leaf.pem", "VERSION_17, a-leaf.pem", "VERSION_17, z-leaf.pem"})
+    void aLeafAlsoFoundAsPemLinksEveryJwkToTheMergedCertificate(Version version, String pem)
+            throws Exception {
         KeyPair leaf = JsonWebKeys.pair("secp256r1");
         X509CertificateHolder certificate = JsonWebKeys.certificate(leaf, "leaf", leaf, "leaf");
         var jwk = JsonWebKeys.jwk(leaf, false);
         jwk.put("x5c", List.of(JsonWebKeys.x5c(certificate)));
         Path root = Files.createDirectory(temp.resolve("merged"));
         Files.writeString(
-                root.resolve("a-leaf.pem"),
-                Pkcs7Bundles.pem("CERTIFICATE", certificate.getEncoded()));
+                root.resolve(pem), Pkcs7Bundles.pem("CERTIFICATE", certificate.getEncoded()));
         Files.writeString(
                 root.resolve("b-jwks.json"), JSON.writeValueAsString(Map.of("keys", List.of(jwk))));
         Files.writeString(root.resolve("c-key.json"), JSON.writeValueAsString(jwk));
@@ -319,11 +318,26 @@ class JsonWebKeyScanTest {
         var components = byReference(report);
         JsonNode node = certificate(components, certificate);
         assertEquals(3, node.at("/evidence/occurrences").size());
-        var keys = keys(components).get("public-key");
-        assertEquals(2, keys.size());
-        for (JsonNode key : keys) {
-            assertTrue(
-                    dependsOn(report, key).contains(node.get("bom-ref").asText()), key::toString);
+
+        // The walk order decides which occurrence comes first, so find each JWK by its file.
+        // The certificate's own subject key also has occurrences in these files, at x5c.
+        String certificateRef = node.get("bom-ref").asText();
+        String subjectKey =
+                node.at("/cryptoProperties/certificateProperties/subjectPublicKeyRef").asText();
+        var jwkKeys = new ArrayList<JsonNode>();
+        for (JsonNode component : components.values()) {
+            String type =
+                    component.at("/cryptoProperties/relatedCryptoMaterialProperties/type").asText();
+            if (type.equals("public-key")
+                    && !component.get("bom-ref").asText().equals(subjectKey)) {
+                jwkKeys.add(component);
+            }
+        }
+        assertEquals(
+                Set.of("b-jwks.json", "c-key.json"),
+                Set.copyOf(jwkKeys.stream().map(ScanReports::location).toList()));
+        for (JsonNode key : jwkKeys) {
+            assertTrue(dependsOn(report, key).contains(certificateRef), key::toString);
         }
     }
 
