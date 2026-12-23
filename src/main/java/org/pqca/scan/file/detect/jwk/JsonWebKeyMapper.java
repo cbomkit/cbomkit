@@ -22,7 +22,6 @@ import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
-import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -32,6 +31,7 @@ import org.bouncycastle.asn1.pkcs.RSAPublicKey;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.pqca.scan.file.detect.jwk.JsonWebKeyDecoder.JsonWebKey;
 import org.pqca.scan.file.material.Asn1AlgorithmMapper;
+import org.pqca.scan.file.material.KeyMapper;
 
 /** Maps a validated JSON Web Key to a public, private or secret key node. */
 final class JsonWebKeyMapper {
@@ -49,7 +49,11 @@ final class JsonWebKeyMapper {
         // A symmetric key has a size, and an algorithm only if alg names one that fits.
         @Nullable SubjectPublicKeyInfo info = jwk.publicKey();
         if (info == null) {
-            return secretKey(jwk, location);
+            return KeyMapper.secretKey(
+                    FORMAT,
+                    jwk.secretBits(),
+                    JsonWebKeyAlgorithms.secret(jwk, location).orElse(null),
+                    location);
         }
 
         // Start from the key type and curve, then apply alg, use and key_ops.
@@ -69,17 +73,5 @@ final class JsonWebKeyMapper {
             key.put(new KeyLength(modulus.bitLength(), location));
         }
         return key;
-    }
-
-    @Nonnull
-    private static SecretKey secretKey(
-            @Nonnull JsonWebKey jwk, @Nonnull DetectionLocation location) {
-        @Nullable IAlgorithm algorithm = JsonWebKeyAlgorithms.secret(jwk, location).orElse(null);
-
-        // TODO(sonar-cryptography) Report a secret key's format once SecretKey accepts one and
-        // an unknown algorithm. Until then, copy a Key built with the protected constructor.
-        var secret = new SecretKey(new Key(location, FORMAT, algorithm, Key.class) {});
-        secret.put(new KeyLength(jwk.secretBits(), location));
-        return secret;
     }
 }

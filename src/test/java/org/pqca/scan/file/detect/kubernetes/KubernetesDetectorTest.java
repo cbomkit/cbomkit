@@ -43,10 +43,13 @@ import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 
 class KubernetesDetectorTest {
-    @Test
-    void forwardsDecodedBytesAndSourceRangesWithoutAssumingAFormat() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"\n", "\r\n", "\r"})
+    void forwardsDecodedBytesAndSourceRangesWithoutAssumingAFormat(String newline)
+            throws Exception {
         // A manifest can carry arbitrary binary data, including an unknown format.
-        var file = FileContent.ofText("secret.yaml", "kind: Secret\ndata:\n  blob: AAECAw==\n");
+        String text = String.join(newline, "kind: Secret", "data:", "  blob: AAECAw==");
+        var file = FileContent.ofText("secret.yaml", text);
         var detector = new KubernetesDetector();
         var locations = new ArrayList<FindingLocation>();
 
@@ -57,7 +60,49 @@ class KubernetesDetectorTest {
                     assertArrayEquals(new byte[] {0, 1, 2, 3}, bytes);
                     locations.add(location);
                 });
-        assertEquals(List.of(FindingLocation.line(3).atColumn(8)), locations);
+        int start = text.indexOf("AAECAw==");
+        assertEquals(
+                List.of(FindingLocation.line(3).atColumn(8).withPrimaryBytes(start, start + 8)),
+                locations);
+    }
+
+    @Test
+    void scalarPositionsAccountForSupplementaryCharacters() throws Exception {
+        // SnakeYAML counts code points, Java indexes UTF-16, and credential matches use UTF-8.
+        String text =
+                "kind: Secret\r\nmetadata: {name: 'clé 🔑'}\r\ndata: {one: AQID, two: BAUG}\r\n";
+        var file = FileContent.ofText("secret.yaml", text);
+        var locations = new ArrayList<FindingLocation>();
+        new KubernetesDetector().detect(file, (bytes, location) -> locations.add(location));
+
+        // Each value should occupy just its four encoded characters.
+        int first = text.indexOf("AQID");
+        int second = text.indexOf("BAUG");
+        assertEquals(
+                List.of(file.span(first, first + 4), file.span(second, second + 4)), locations);
+    }
+
+    @Test
+    void aWireGuardFieldLeavesASiblingCredentialVisible() {
+        // Both findings share a physical line in the original Secret.
+        String config = "[Peer]\nPublicKey = " + Base64.getEncoder().encodeToString(new byte[32]);
+        String encoded =
+                Base64.getEncoder().encodeToString(config.getBytes(StandardCharsets.UTF_8));
+        String token = "AK" + "IA" + "BCDEFGHIJK7253QZ";
+        String json =
+                """
+                {"kind":"Secret","data":{"wg0.conf":"%s"},"stringData":{"token":"%s"}}
+                """
+                        .formatted(encoded, token);
+
+        // Embedded evidence points at the opening quote of the encoded scalar.
+        var findings = scan(FileContent.ofText("secret.json", json));
+        assertEquals(2, findings.nodes().size());
+        var peer = assertInstanceOf(PublicKey.class, findings.nodes().getFirst());
+        assertEquals(1, peer.getDetectionContext().lineNumber());
+        assertEquals(json.indexOf(encoded) - 1, peer.getDetectionContext().offSet());
+        var credential = assertInstanceOf(Credential.class, findings.nodes().getLast());
+        assertEquals(1, credential.getDetectionContext().lineNumber());
     }
 
     @Test

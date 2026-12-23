@@ -17,14 +17,19 @@ Each X.509 certificate links to its subject key, signature algorithm and [verifi
 | RFC 4716 and OpenSSH public keys | Public keys without comments, commands or options. For OpenSSH certificates, `additionalContext` distinguishes the certified key from the signing CA key. |
 | OpenPGP armored blocks and binary key rings | A separate component for each primary key and subkey |
 | [JSON Web Keys](#json-web-keys) and JWK Sets | Public, private and secret keys, plus certificates in `x5c` |
+| WireGuard configuration | X25519 interface private keys and peer public keys, plus each preshared key as a separate 256-bit symmetric key |
 
 Escaped quotes in `authorized_keys` options or empty SSH2 header values can prevent detection.
 
 **Binary DER keys.** In addition to PKCS#8 private keys and `SubjectPublicKeyInfo` public keys, the scanner recognizes PKCS#1 RSA public and private keys and SEC1 EC private keys. Each file must contain one complete key. Standalone SEC1 keys must include named or explicit curve parameters. To distinguish unlabeled PKCS#1 keys from other integer sequences, the scanner requires a modulus of at least 512 bits and limits the exponent of a standalone public key to 256 bits.
 
+**WireGuard.** After blank lines and comments, the file must start with `[Interface]` or `[Peer]` and contain only those sections. The scanner checks files of any name. It reads `PrivateKey` in `[Interface]` and `PublicKey` and `PresharedKey` in each `[Peer]`. It follows the [WireGuard configuration syntax](https://git.zx2c4.com/wireguard-tools/tree/src/config.c) for case, whitespace and `#` comments. Each key must use canonical, padded base64 and decode to exactly 32 bytes. Malformed keys are skipped individually.
+
+Each key points to its assignment. The report omits private and preshared values. If a peer's public key repeats either value in the same configuration, the report also omits that peer's value and fingerprint. Other peer public keys include their DER `SubjectPublicKeyInfo`.
+
 **Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker.
 
-**Kubernetes.** The scanner decodes one layer of base64 in `Secret.data` and `ConfigMap.binaryData`, both in standalone resources and in YAML or JSON lists. It also decodes the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates and stores point to the start of the encoded value.
+**Kubernetes.** The scanner decodes one layer of base64 in `Secret.data` and `ConfigMap.binaryData`, both in standalone resources and in YAML or JSON lists. It also decodes the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates and stores point to the start of the encoded value. Credential rules still check other fields on the same line.
 
 In a `List`, each Secret or ConfigMap needs `apiVersion: v1` and `kind`. In `SecretList` and `ConfigMapList`, items can omit both fields. If Fabric8 cannot parse a list, the scanner skips that list and continues with the next document.
 
