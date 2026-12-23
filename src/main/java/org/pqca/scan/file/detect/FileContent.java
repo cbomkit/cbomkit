@@ -188,6 +188,13 @@ public final class FileContent {
         return index >= 0 ? index + 1 : -index - 1;
     }
 
+    /** The line and column of a character offset, for a value that starts inside a line. */
+    @Nonnull
+    public FindingLocation.LineRanges locationAt(int offset) {
+        int line = lineAt(offset);
+        return FindingLocation.line(line).atColumn(offset - lineStarts()[line - 1]);
+    }
+
     @Nonnull
     private int[] lineStarts() {
         // Build the line index only when a detector needs a source location.

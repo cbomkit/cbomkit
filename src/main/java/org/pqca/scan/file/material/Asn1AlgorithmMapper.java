@@ -77,7 +77,7 @@ public final class Asn1AlgorithmMapper {
      * registered name, so a certificate still references it.
      */
     @Nonnull
-    static Optional<Algorithm> signatureAlgorithm(
+    public static Optional<Algorithm> signatureAlgorithm(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
         String name = NAMES.getAlgorithmName(id);
         return SIGNATURES
