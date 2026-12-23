@@ -26,6 +26,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.IntUnaryOperator;
 import org.pqca.scan.file.detect.EmbeddedContext;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
@@ -46,13 +47,14 @@ final class KubernetesParser {
             throws IOException {
         // Match parsed field values back to their original YAML locations.
         String text = file.text().orElseThrow();
+        var offsets = byteOffsets(file);
         var sources = new SourceLocations(loaderOptions(file));
         List<Value> values = new ArrayList<>();
         try {
             for (Object document : new Yaml(sources).loadAll(text)) {
                 var fields = KubernetesBinaryFields.valuesIn(document);
                 for (ScalarNode field : sources.forDocument(fields)) {
-                    decode(field).ifPresent(values::add);
+                    decode(field, offsets).ifPresent(values::add);
                 }
             }
         } catch (YAMLException | IllegalArgumentException malformed) {
@@ -66,7 +68,8 @@ final class KubernetesParser {
     }
 
     @Nonnull
-    private static Optional<Value> decode(@Nonnull ScalarNode field) {
+    private static Optional<Value> decode(
+            @Nonnull ScalarNode field, @Nonnull IntUnaryOperator offsets) {
         // Folded YAML scalars may contain whitespace between base64 characters.
         byte[] decoded;
         try {
@@ -78,19 +81,41 @@ final class KubernetesParser {
             return Optional.empty();
         }
 
-        // SnakeYAML marks are zero-based and the end is exclusive. A block can end at the
-        // start of the next field, whose line must remain available to other detectors.
+        // Keep YAML's own line and column, including CR-only line breaks. A block can end
+        // at the start of the next field, whose line must remain available to other detectors.
         var start = field.getStartMark();
         var end = field.getEndMark();
-        int firstLine = start.getLine() + 1;
-        int lastLine = end.getLine() + 1;
-        if (end.getColumn() == 0) {
-            lastLine--;
+        int lastLine = end.getLine() + (end.getColumn() == 0 ? 0 : 1);
+
+        // A sibling credential can share a line with this scalar, especially in compact JSON.
+        var location =
+                FindingLocation.lines(start.getLine() + 1, lastLine)
+                        .atColumn(start.getColumn())
+                        .withPrimaryBytes(
+                                offsets.applyAsInt(start.getIndex()),
+                                offsets.applyAsInt(end.getIndex()));
+        return Optional.of(new Value(decoded, location));
+    }
+
+    @Nonnull
+    private static IntUnaryOperator byteOffsets(@Nonnull FileContent file) {
+        // SnakeYAML marks count code points. ASCII marks are already UTF-8 byte offsets.
+        byte[] bytes = file.bytes();
+        int length = file.text().orElseThrow().length();
+        if (bytes.length == length) {
+            return IntUnaryOperator.identity();
         }
 
-        // The field's start supplies evidence; its full span determines parent coverage.
-        var location = FindingLocation.lines(firstLine, lastLine).atColumn(start.getColumn());
-        return Optional.of(new Value(decoded, location));
+        // FileContent already validated UTF-8. Each non-continuation byte begins a code point.
+        int[] offsets = new int[length + 1];
+        int point = 0;
+        for (int i = 0; i < bytes.length; i++) {
+            if ((bytes[i] & 0xC0) != 0x80) {
+                offsets[point++] = i;
+            }
+        }
+        offsets[point] = bytes.length;
+        return index -> offsets[index];
     }
 
     @Nonnull

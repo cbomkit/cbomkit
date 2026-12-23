@@ -18,10 +18,12 @@
 package org.pqca.scan.file.material;
 
 import com.ibm.mapper.model.Algorithm;
+import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.SecuredBy;
 import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.utils.DetectionLocation;
@@ -79,26 +81,39 @@ public final class KeyMapper {
                 : Optional.empty();
     }
 
+    /** A symmetric key can have a known size even when its algorithm is unspecified. */
+    @Nonnull
+    public static SecretKey secretKey(
+            @Nonnull String format,
+            int bits,
+            @Nullable IAlgorithm algorithm,
+            @Nonnull DetectionLocation location) {
+        // TODO(sonar-cryptography) Use a direct constructor once SecretKey accepts a format
+        // and an unknown algorithm. Until then, copy a Key built with the protected constructor.
+        var secret = new SecretKey(new Key(location, format, algorithm, Key.class) {});
+        secret.put(new KeyLength(bits, location));
+        return secret;
+    }
+
     /** The mapper writes the first keyword as the occurrence's additionalContext. */
+    @Nonnull
+    public static DetectionLocation withRole(
+            @Nonnull DetectionLocation location, @Nonnull String role) {
+        return new DetectionLocation(
+                location.filePath(),
+                location.lineNumber(),
+                location.offSet(),
+                List.of(role),
+                location.library());
+    }
+
     @Nonnull
     public static PublicKey publicKey(
             @Nonnull SubjectPublicKeyInfo info,
             @Nonnull DetectionLocation location,
             @Nullable String role)
             throws IOException {
-        if (role == null) {
-            return publicKey(info, location);
-        }
-
-        // Retain the source coordinates of the enclosing file or embedded field.
-        var evidence =
-                new DetectionLocation(
-                        location.filePath(),
-                        location.lineNumber(),
-                        location.offSet(),
-                        List.of(role),
-                        location.library());
-        return publicKey(info, evidence);
+        return publicKey(info, role == null ? location : withRole(location, role));
     }
 
     @Nonnull

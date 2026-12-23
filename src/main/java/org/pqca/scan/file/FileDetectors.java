@@ -41,6 +41,7 @@ import org.pqca.scan.file.detect.pem.PemDetector;
 import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
 import org.pqca.scan.file.detect.postprocess.PublicCertificateAuthorityResolver;
 import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
+import org.pqca.scan.file.detect.wireguard.WireGuardDetector;
 
 /** Configures the detectors and post-processors for one directory or image scan. */
 public final class FileDetectors {
@@ -62,7 +63,8 @@ public final class FileDetectors {
                         new OpenPgpDetector(),
                         new OpenSshDetector(),
                         new PemDetector(),
-                        new JsonWebKeyDetector());
+                        new JsonWebKeyDetector(),
+                        new WireGuardDetector());
 
         // Decoded fields use only the material formats shared with the outer file.
         var embeddedDetectors = new DetectorChain(formats);
