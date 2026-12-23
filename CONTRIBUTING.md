@@ -143,29 +143,7 @@ mvn test -DbetterleaksRuleTests="$work/rule-tests.json"
 
 ## Code layout
 
-The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/). Directory and image scans use [`FileDetectors.create`](src/main/java/org/pqca/scan/file/FileDetectors.java) to configure fresh detectors and post-processors for each scan. Code scans pass the file tree to the language analyzers.
-
-[`FileAnalyzer`](src/main/java/org/pqca/scan/file/detect/FileAnalyzer.java) creates a [`FileContext`](src/main/java/org/pqca/scan/file/detect/FileContext.java) for each file. Each decoded field gets its own context. [`DetectorChain`](src/main/java/org/pqca/scan/file/detect/DetectorChain.java) calls `detect(file, context)` in order. Each [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) checks the file and returns early if it doesn't match. Choose the narrowest context interface for `C`.
-
-Give each detector its own package and keep its parsers and format-specific helpers package-private. Register it in `FileDetectors.create`. Detector packages must stay independent of each other. Put shared key, certificate, and configuration mapping logic in [`scan.file.material`](src/main/java/org/pqca/scan/file/material/).
-
-OpenSSH and OpenPGP use `ArmoredKeyContext` to read `context.armoredBlocks()` and report keys. PEM uses `ArmoredMaterialContext` so it can also report certificates. `FileContext` calls [`ArmoredBlockLocator`](src/main/java/org/pqca/scan/file/detect/ArmoredBlockLocator.java) on first use and shares the blocks and source locations among these detectors. Each detector decodes only the labels it recognizes. DER uses `MaterialContext` for keys and certificates without access to the shared blocks.
-
-JSON Web Keys use `MaterialContext` like PEM and DER. `JsonWebKeyDetector` reports private keys, secret keys and `x5c` certificates with their primary bytes, and public keys with an empty span, since they are not credentials. A key that depends on its `x5c` certificate uses `addCertifiedKey`. `ScanContext` publishes it after the certificates, so its dependency resolves to the merged certificate component.
-
-`WireGuardDetector` uses `KeyContext` and checks the entire configuration before reporting any keys. Each assignment covers only the key value, so a separate credential in a comment remains visible. The detector checks peer values against all private and preshared keys in the configuration before publishing public bytes.
-
-Every file reporting interface takes a [`FindingLocation`](src/main/java/org/pqca/scan/file/detect/FindingLocation.java). Use `wholeFile()`, `line(5)`, `lines(5, 12)` or `ranges(LineRange.of(10, 10), LineRange.of(13, 13))`. Lines are one-based and inclusive. The first range gives the reported position, even if a supporting part occurs earlier. Use `atColumn()` for a zero-based column and [`FileContent.location(location)`](src/main/java/org/pqca/scan/file/detect/FileContent.java) to build mapper evidence. When the primary value's exact position is known, `withPrimaryBytes(start, end)` records its zero-based byte offsets in the original input, with an exclusive end. For material that shares its lines with other text, such as a JSON Web Key in minified JSON, `FileContent.span(start, end)` converts character offsets to the value's lines, column and bytes.
-
-`FileContext` decides how each location affects other detectors. A whole-file key, certificate or store stops detection on that input. Material on whole lines hides credentials that start on them. Material with primary bytes hides only credentials whose captured value lies within those bytes, and both kinds hide their lines from configuration output. Credentials hide all their matched lines from configuration output and leave gaps between ranges available. Trust declarations retain their location without reserving any lines.
-
-Configuration detectors call `addSetting(format, setting, location)` for each directive. Put the directive and its continuation lines in the first range and any section header in a separate range. `FileContext.evaluate()` drops a setting if any contributing line is sensitive. It groups the remaining settings by format before [`ConfigurationMapper`](src/main/java/org/pqca/scan/file/material/ConfigurationMapper.java) resolves their assets.
-
-Decoded Kubernetes values reuse the material detectors registered in `FileDetectors.create`, including WireGuard. All findings point to the enclosing field. The parent context covers only the bytes of that field after a successful match. The decoded input tracks whether to stop detection and needs no separate line coverage.
-
-Once the detectors finish, `FileContext.evaluate()` excludes credentials whose primary match starts inside decoded material. It also suppresses other credentials whose captured bytes fall entirely inside a `private-key` credential. All matched lines still count as sensitive, including supporting parts outside the key. [`ScanContext`](src/main/java/org/pqca/scan/file/detect/ScanContext.java) streams these results and keeps the certificate occurrences and trust declarations needed across files.
-
-After a successful walk, `FileAnalyzer.finish()` calls `process(context)` on each [`ScanPostProcessor`](src/main/java/org/pqca/scan/file/detect/ScanPostProcessor.java) in registration order. The post-processors verify local issuers, mark trust anchors and consult CCADB for membership and missing issuers. The scan context then publishes the enriched certificates and returns the combined metadata.
+The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/).
 
 | Package | Responsibility |
 | --- | --- |
@@ -177,20 +155,11 @@ After a successful walk, `FileAnalyzer.finish()` calls `process(context)` on eac
 | `scan.file` | Options and detector registration shared by the directory and image scanners |
 | `scan.file.directory` | Directory scanner |
 | `scan.file.image` | Image references, manifest selection, layer application, and the final filesystem |
-| `scan.file.detect` | File analysis, text or binary classification, detectors, post-processors, and file and scan contexts |
-| `scan.file.detect.pem` | PEM keys, certificates, requests, bundles, and OpenSSL trust trailers |
-| `scan.file.detect.der` | Binary keys, certificates, requests, and DER/BER bundles |
-| `scan.file.detect.openssh` | OpenSSH private keys, authorized keys, SSH certificates, and RFC 4716 public keys |
-| `scan.file.detect.openpgp` | Binary and armored OpenPGP key rings |
-| `scan.file.detect.wireguard` | WireGuard interface and peer keys |
-| `scan.file.detect.keystore` | JKS, JCEKS, and PKCS#12 stores |
-| `scan.file.detect.kubernetes` | Embedded values in Kubernetes manifests and kubeconfigs |
-| `scan.file.detect.debian` | Trust declarations in Debian's CA configuration |
-| `scan.file.detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
-| `scan.file.detect.openssl` | OpenSSL configuration detection and parsing |
-| `scan.file.detect.postprocess` | Scan-wide issuer verification, trust anchors, and CCADB lookups |
-| `scan.file.material` | Key, algorithm, and configuration mapping, PKCS#8 protection, PKCS#7 bundles, and X.509 certificate mapping, identity, signatures, and trust settings |
+| [`scan.file.detect`](src/main/java/org/pqca/scan/file/detect/) | File analysis, format-specific detectors, and scan-wide post-processing |
+| [`scan.file.material`](src/main/java/org/pqca/scan/file/material/) | Shared mapping for keys, certificates, algorithms, and configuration |
 | `output` | CBOM generation and JSON publication in the selected CycloneDX version |
+
+To add a file detector, implement [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) in its own package under `scan.file.detect` and register it in [`FileDetectors.create`](src/main/java/org/pqca/scan/file/FileDetectors.java). Choose the narrowest context interface for `C`. Keep format-specific helpers package-private and detector packages independent of each other.
 
 ### Scan messages
 
