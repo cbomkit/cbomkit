@@ -31,7 +31,6 @@ import org.pqca.scan.file.detect.MaterialContext;
 import org.pqca.scan.file.detect.jwk.JsonObjectLocator.JsonObject;
 import org.pqca.scan.file.detect.jwk.JsonWebKeyDecoder.ChainCertificate;
 import org.pqca.scan.file.detect.jwk.JsonWebKeyDecoder.JsonWebKey;
-import org.pqca.scan.file.material.Evidence;
 import org.pqca.scan.file.material.ObservedCertificate;
 
 /** Reads each JSON Web Key in a text and reports it with its {@code x5c} certificates. */
@@ -105,7 +104,7 @@ final class JsonWebKeyParser {
         List<ChainEntry> chain = new ArrayList<>();
         for (ChainCertificate entry : JsonWebKeyDecoder.chain(object)) {
             var location = file.span(entry.source().start(), entry.source().end());
-            var source = Evidence.withContext(file.location(location), CHAIN);
+            var source = chainLocation(file.location(location));
             try {
                 var certificate = ObservedCertificate.from(entry.holder(), "DER", source);
                 chain.add(new ChainEntry(certificate, location, entry.index()));
@@ -114,5 +113,16 @@ final class JsonWebKeyParser {
             }
         }
         return chain;
+    }
+
+    /** The mapper writes the first keyword as the occurrence's additionalContext. */
+    @Nonnull
+    private static DetectionLocation chainLocation(@Nonnull DetectionLocation source) {
+        return new DetectionLocation(
+                source.filePath(),
+                source.lineNumber(),
+                source.offSet(),
+                List.of(CHAIN),
+                source.library());
     }
 }
