@@ -53,8 +53,8 @@ import org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory;
 import org.bouncycastle.math.ec.ECPoint;
 import org.bouncycastle.math.ec.FixedPointCombMultiplier;
 import org.bouncycastle.util.BigIntegers;
-import org.pqca.scan.file.detect.jwk.JsonWebKeyParser.JsonObject;
-import org.pqca.scan.file.detect.jwk.JsonWebKeyParser.JsonString;
+import org.pqca.scan.file.detect.jwk.JsonObjectLocator.JsonObject;
+import org.pqca.scan.file.detect.jwk.JsonObjectLocator.JsonString;
 
 /**
  * Validates JSON Web Keys (RFC 7517, RFC 7518 and RFC 8037) before any metadata is reported. A

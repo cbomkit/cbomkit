@@ -29,7 +29,6 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.math.BigInteger;
-import java.util.List;
 import java.util.Optional;
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
@@ -86,19 +85,8 @@ public final class KeyMapper {
             @Nonnull DetectionLocation location,
             @Nullable String role)
             throws IOException {
-        if (role == null) {
-            return publicKey(info, location);
-        }
-
         // Retain the source coordinates of the enclosing file or embedded field.
-        var evidence =
-                new DetectionLocation(
-                        location.filePath(),
-                        location.lineNumber(),
-                        location.offSet(),
-                        List.of(role),
-                        location.library());
-        return publicKey(info, evidence);
+        return publicKey(info, role == null ? location : Evidence.withContext(location, role));
     }
 
     @Nonnull

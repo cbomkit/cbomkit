@@ -36,6 +36,7 @@ import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyStoreContext;
 import org.pqca.scan.file.detect.keystore.Pkcs12Contents.CertificateBag;
+import org.pqca.scan.file.material.Evidence;
 import org.pqca.scan.file.material.KeyMapper;
 import org.pqca.scan.file.material.ObservedCertificate;
 
@@ -96,11 +97,11 @@ final class KeyStoreParser {
         String format = store.getType();
         for (String alias : Collections.list(store.aliases())) {
             if (store.isCertificateEntry(alias)) {
-                var location = entryLocation(source, format + " trustedCertEntry: " + alias);
+                var location = Evidence.withContext(source, format + " trustedCertEntry: " + alias);
                 var holder = new X509CertificateHolder(store.getCertificate(alias).getEncoded());
                 entries.certificates.add(ObservedCertificate.fromKeyStore(holder, location, true));
             } else if (store.entryInstanceOf(alias, KeyStore.PrivateKeyEntry.class)) {
-                var location = entryLocation(source, format + " PrivateKeyEntry: " + alias);
+                var location = Evidence.withContext(source, format + " PrivateKeyEntry: " + alias);
                 readPrivateKeyEntry(format, store.getCertificateChain(alias), location, entries);
             }
         }
@@ -173,15 +174,8 @@ final class KeyStoreParser {
         }
 
         // A standalone bag has no explicit trust designation.
-        var location = entryLocation(source, description);
+        var location = Evidence.withContext(source, description);
         entries.certificates.add(
                 ObservedCertificate.fromKeyStore(bag.certificate(), location, false));
-    }
-
-    @Nonnull
-    private static DetectionLocation entryLocation(
-            @Nonnull DetectionLocation source, @Nonnull String context) {
-        return new DetectionLocation(
-                source.filePath(), source.lineNumber(), source.offSet(), List.of(context), null);
     }
 }

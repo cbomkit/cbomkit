@@ -17,151 +17,94 @@
  */
 package org.pqca.scan.file.detect.jwk;
 
-import com.fasterxml.jackson.core.JsonFactory;
-import com.fasterxml.jackson.core.JsonLocation;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
+import com.ibm.mapper.model.Key;
+import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.FindingLocation;
+import org.pqca.scan.file.detect.InlineMaterialContext;
+import org.pqca.scan.file.detect.jwk.JsonObjectLocator.JsonObject;
+import org.pqca.scan.file.detect.jwk.JsonObjectLocator.JsonString;
+import org.pqca.scan.file.detect.jwk.JsonWebKeyDecoder.ChainCertificate;
+import org.pqca.scan.file.detect.jwk.JsonWebKeyDecoder.JsonWebKey;
+import org.pqca.scan.file.material.Evidence;
+import org.pqca.scan.file.material.ObservedCertificate;
 
-/**
- * Locates JSON Web Key candidates in text: objects with a string {@code kty} and unique member
- * names, at any depth of a JSON value. This covers JWK Sets, JSON Lines and JSON inside other text,
- * such as YAML or source code. {@link JsonWebKeyDecoder} checks the key members.
- */
+/** Reads each JSON Web Key in a text and reports it with its {@code x5c} certificates. */
 final class JsonWebKeyParser {
-    @Nonnull private static final JsonFactory JSON = new JsonFactory();
-
-    /** Numbers, booleans and null, which no key member uses. */
-    @Nonnull private static final Object SCALAR = new Object();
+    /** The additionalContext of a certificate from {@code x5c}, which implies no trust. */
+    @Nonnull static final String CHAIN = "JWK x5c";
 
     private JsonWebKeyParser() {}
 
-    /** A string value and the character offsets of its quotes, with an exclusive end. */
-    record JsonString(@Nonnull String value, int start, int end) {
-        /** Member values can be private. */
-        @Override
-        @Nonnull
-        public String toString() {
-            return "JsonString[start=%d]".formatted(start);
+    /** A mapped {@code x5c} entry and the base64 string that supplies its location. */
+    private record ChainEntry(
+            @Nonnull ObservedCertificate certificate, @Nonnull JsonString source, int index) {}
+
+    static void parse(@Nonnull FileContent file, @Nonnull InlineMaterialContext context) {
+        // Each candidate can fail without hiding its siblings.
+        for (JsonObject object : JsonObjectLocator.objects(file.text().orElseThrow())) {
+            parse(object, file, context);
         }
     }
 
-    /**
-     * An object's members by name and the character offsets of its braces, with an exclusive end.
-     * Each value is a {@link JsonString}, a {@link JsonObject}, a {@code List} of values or a
-     * placeholder for a scalar.
-     */
-    record JsonObject(@Nonnull Map<String, Object> members, int start, int end) {
-        /** Member values can be private. */
-        @Override
-        @Nonnull
-        public String toString() {
-            return "JsonObject[start=%d, end=%d]".formatted(start, end);
+    private static void parse(
+            @Nonnull JsonObject object,
+            @Nonnull FileContent file,
+            @Nonnull InlineMaterialContext context) {
+        // Map the key and its chain before reporting any of them.
+        @Nullable JsonWebKey key = JsonWebKeyDecoder.key(object).orElse(null);
+        FindingLocation keyLocation = file.locationAt(object.start());
+        @Nullable Key node = key == null ? null : readKey(key, file.location(keyLocation));
+        List<ChainEntry> chain = readChain(object, file);
+
+        // RFC 7517 Section 4.7: the key links to the first certificate only if it holds the key.
+        @Nullable ObservedCertificate leaf = null;
+        if (key != null && !chain.isEmpty() && chain.getFirst().index() == 0) {
+            var first = chain.getFirst().certificate();
+            leaf = JsonWebKeyDecoder.certifies(first.holder(), key) ? first : null;
+        }
+
+        // Report the certificates first so the key's link can follow them.
+        for (var entry : chain) {
+            int start = entry.source().start();
+            context.addInlineCertificate(
+                    entry.certificate(), file.locationAt(start), start, entry.source().end());
+        }
+        if (node != null) {
+            context.addInlineKey(node, keyLocation, object.start(), object.end(), leaf);
         }
     }
 
-    /** The candidates in file order. */
-    @Nonnull
-    static List<JsonObject> objects(@Nonnull String text) {
-        // A key needs a kty member, so later braces cannot start one.
-        int last = text.lastIndexOf("\"kty\"");
-        if (last < 0) {
-            return List.of();
-        }
-
-        // Parse one value from each brace that no earlier value consumed.
-        List<JsonObject> candidates = new ArrayList<>();
-        char[] chars = text.toCharArray();
-        int start = text.indexOf('{');
-        while (start >= 0 && start < last) {
-            int next;
-            @Nullable JsonParser parser = null;
-            try {
-                parser = JSON.createParser(chars, start, chars.length - start);
-                parser.nextToken();
-                object(parser, start, candidates);
-                next = offset(parser.currentLocation(), start);
-            } catch (IOException | RuntimeException malformed) {
-                // The parser's message can quote the file. A brace inside the token that failed,
-                // e.g. an unterminated string, can still start a key, so resume after its start.
-                next =
-                        parser == null
-                                ? start + 1
-                                : offset(parser.currentTokenLocation(), start) + 1;
-            } finally {
-                close(parser);
-            }
-            start = text.indexOf('{', Math.max(next, start + 1));
-        }
-
-        // Nested objects complete before the objects that contain them.
-        candidates.sort(Comparator.comparingInt(JsonObject::start));
-        return candidates;
-    }
-
-    @Nonnull
-    private static Object value(
-            @Nonnull JsonParser parser, int base, @Nonnull List<JsonObject> candidates)
-            throws IOException {
-        return switch (parser.currentToken()) {
-            case START_OBJECT -> object(parser, base, candidates);
-            case START_ARRAY -> {
-                List<Object> items = new ArrayList<>();
-                while (parser.nextToken() != JsonToken.END_ARRAY) {
-                    items.add(value(parser, base, candidates));
-                }
-                yield items;
-            }
-            case VALUE_STRING ->
-                    new JsonString(
-                            parser.getText(),
-                            offset(parser.currentTokenLocation(), base),
-                            offset(parser.currentLocation(), base));
-            default -> SCALAR;
-        };
-    }
-
-    @Nonnull
-    private static JsonObject object(
-            @Nonnull JsonParser parser, int base, @Nonnull List<JsonObject> candidates)
-            throws IOException {
-        // RFC 7517 requires unique names. A repeated member makes the key ambiguous.
-        int start = offset(parser.currentTokenLocation(), base);
-        Map<String, Object> members = new LinkedHashMap<>();
-        boolean unique = true;
-        while (parser.nextToken() == JsonToken.FIELD_NAME) {
-            String name = parser.currentName();
-            parser.nextToken();
-            unique &= members.putIfAbsent(name, value(parser, base, candidates)) == null;
-        }
-
-        // Only an object with a string kty can be a key.
-        var object = new JsonObject(members, start, offset(parser.currentLocation(), base));
-        if (unique && members.get("kty") instanceof JsonString) {
-            candidates.add(object);
-        }
-        return object;
-    }
-
-    /** The parser counts from the brace where the attempt started. */
-    private static int offset(@Nonnull JsonLocation location, int base) {
-        return base + (int) location.getCharOffset();
-    }
-
-    private static void close(@Nullable JsonParser parser) {
+    @Nullable private static Key readKey(@Nonnull JsonWebKey key, @Nonnull DetectionLocation location) {
         try {
-            if (parser != null) {
-                parser.close();
-            }
-        } catch (IOException ignored) {
-            // A parser over a char array holds no resources.
+            return JsonWebKeyMapper.map(key, location);
+        } catch (IOException | RuntimeException unmappable) {
+            // A validated key that cannot be mapped is skipped like an invalid one.
+            return null;
         }
+    }
+
+    /** Every readable {@code x5c} entry is a certificate, whether or not the key is valid. */
+    @Nonnull
+    private static List<ChainEntry> readChain(
+            @Nonnull JsonObject object, @Nonnull FileContent file) {
+        List<ChainEntry> chain = new ArrayList<>();
+        for (ChainCertificate entry : JsonWebKeyDecoder.chain(object)) {
+            var source = file.location(file.locationAt(entry.source().start()));
+            try {
+                var certificate =
+                        ObservedCertificate.from(
+                                entry.holder(), "DER", Evidence.withContext(source, CHAIN));
+                chain.add(new ChainEntry(certificate, entry.source(), entry.index()));
+            } catch (IOException | RuntimeException unmappable) {
+                // Report the rest of the chain.
+            }
+        }
+        return chain;
     }
 }

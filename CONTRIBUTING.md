@@ -186,7 +186,7 @@ After a successful walk, `FileAnalyzer.finish()` calls `process(context)` on eac
 | `scan.file.detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
 | `scan.file.detect.openssl` | OpenSSL configuration detection and parsing |
 | `scan.file.detect.postprocess` | Scan-wide issuer verification, trust anchors, and CCADB lookups |
-| `scan.file.material` | Key, algorithm, and configuration mapping, PKCS#8 protection, PKCS#7 bundles, and X.509 certificate mapping, identity, signatures, and trust settings |
+| `scan.file.material` | Key, algorithm, and configuration mapping, PKCS#8 protection, PKCS#7 bundles, X.509 certificate mapping, identity, signatures, and trust settings, and evidence context labels |
 | `output` | CBOM generation and JSON publication in the selected CycloneDX version |
 
 ### Scan messages
