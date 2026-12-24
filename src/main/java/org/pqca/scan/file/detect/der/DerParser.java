@@ -21,13 +21,10 @@ import com.ibm.mapper.model.Key;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
-import java.util.List;
 import org.bouncycastle.asn1.ASN1BitString;
 import org.bouncycastle.asn1.ASN1Object;
 import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.ASN1Sequence;
-import org.bouncycastle.asn1.ASN1TaggedObject;
-import org.bouncycastle.asn1.cms.CMSObjectIdentifiers;
 import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.asn1.pkcs.CertificationRequest;
 import org.bouncycastle.asn1.pkcs.EncryptedPrivateKeyInfo;
@@ -42,7 +39,7 @@ import org.pqca.scan.file.detect.pkcs7.Pkcs7Parser;
 import org.pqca.scan.file.material.KeyMapper;
 import org.pqca.scan.file.material.ObservedCertificate;
 
-/** Reads one complete ASN.1 object and reports its key or certificates. */
+/** Reads one complete ASN.1 object and reports its key, certificates or CMS signatures. */
 final class DerParser {
     private DerParser() {}
 
@@ -53,17 +50,15 @@ final class DerParser {
 
         // Map the complete object before claiming any part of the input.
         @Nullable Key key = null;
-        List<ObservedCertificate> certificates = List.of();
+        @Nullable ObservedCertificate certificate = null;
+        @Nullable ContentInfo cms = null;
         try {
             switch (readObject(file.bytes())) {
-                case ContentInfo bundle ->
-                        certificates =
-                                ObservedCertificate.bundle(
-                                        Pkcs7Parser.certificates(bundle), "DER", source);
-                case Certificate certificate -> {
-                    var holder = new X509CertificateHolder(certificate);
-                    certificates = List.of(ObservedCertificate.from(holder, "DER", source));
-                }
+                case ContentInfo info -> cms = info;
+                case Certificate cert ->
+                        certificate =
+                                ObservedCertificate.from(
+                                        new X509CertificateHolder(cert), "DER", source);
                 case CertificationRequest request ->
                         key = KeyMapper.requestKey(request, source).orElse(null);
                 case SubjectPublicKeyInfo info -> key = KeyMapper.publicKey(info, source);
@@ -83,9 +78,10 @@ final class DerParser {
         // Let reporting failures propagate outside the ASN.1 error handler.
         if (key != null) {
             context.addKey(key, location);
-        }
-        for (var certificate : certificates) {
+        } else if (certificate != null) {
             context.addCertificate(certificate, location);
+        } else if (cms != null) {
+            Pkcs7Parser.parse(cms, "DER", source, location, context);
         }
     }
 
@@ -95,10 +91,8 @@ final class DerParser {
             return null;
         }
 
-        // A PKCS#7 bundle identifies its content as SignedData.
-        if (sequence.size() == 2
-                && CMSObjectIdentifiers.signedData.equals(sequence.getObjectAt(0))
-                && sequence.getObjectAt(1) instanceof ASN1TaggedObject) {
+        // Check for a CMS envelope before trying standalone certificates and keys.
+        if (Pkcs7Parser.isSignedData(sequence)) {
             return ContentInfo.getInstance(sequence);
         }
 

@@ -11,7 +11,7 @@ Each X.509 certificate links to its subject key, signature algorithm and [verifi
 
 | Input | What appears in the report |
 | --- | --- |
-| PKCS#7 (DER, BER or PEM labeled `PKCS7`, `CMS` or `CERTIFICATE`) | Each distinct certificate in the bundle |
+| PKCS#7 (DER, BER or PEM labeled `PKCS7`, `CMS` or `CERTIFICATE`) | Each distinct certificate in the bundle and any [CMS signatures](#cms-signatures) |
 | PKCS#10 (DER or PEM labeled `CERTIFICATE REQUEST` or `NEW CERTIFICATE REQUEST`) | Requester's public key with `PKCS#10 request` in `additionalContext` |
 | PEM, binary DER and OpenSSH keys | Key and known algorithm. Encrypted keys retain their format and location. |
 | RFC 4716 and OpenSSH public keys | Public keys without comments, commands or options. For OpenSSH certificates, `additionalContext` distinguishes the certified key from the signing CA key. |
@@ -29,7 +29,7 @@ Each key points to its assignment. The report omits private and preshared values
 
 **Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker.
 
-**Kubernetes.** The scanner decodes one layer of base64 in `Secret.data` and `ConfigMap.binaryData`, both in standalone resources and in YAML or JSON lists. It also decodes the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates and stores point to the start of the encoded value. Credential rules still check other fields on the same line.
+**Kubernetes.** The scanner decodes one layer of base64 in `Secret.data` and `ConfigMap.binaryData`, both in standalone resources and in YAML or JSON lists. It also decodes the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates, CMS signatures and stores point to the start of the encoded value. Credential rules still check other fields on the same line.
 
 In a `List`, each Secret or ConfigMap needs `apiVersion: v1` and `kind`. In `SecretList` and `ConfigMapList`, items can omit both fields. If Fabric8 cannot parse a list, the scanner skips that list and continues with the next document.
 
@@ -53,6 +53,14 @@ Each valid key has one occurrence at its opening brace. A public key reports its
 A matching `alg` refines the algorithm, for example `ES256` to `ECDSA-secp256r1-SHA-256` and `A128KW` on a 128-bit key to `AES-128-WRAP`. `RSA-OAEP` and `RSA-OAEP-256` both become `RSA-OAEP`, which depends on each digest used. Without `alg`, `use` or `key_ops` distinguish an `ECDSA` key from an `ECDH` key. If these members are missing or conflict, the report lists `EC-<curve>`. An RSA key without `alg` stays `RSA`. Secret keys without a matching `alg`, including `A128GCMKW` and `dir`, have no algorithm.
 
 Each `x5c` entry is decoded as base64 DER. It is reported like any other certificate, including [issuer links](#certificate-issuers-and-trust), with `JWK x5c` in `additionalContext` and without trust. The key depends on the first certificate only if that certificate holds the same public key. The scanner never fetches `x5u` and does not report `kid`, `x5t` or `x5t#S256`, which identify the certificate rather than the key.
+
+## CMS signatures
+
+For each readable top-level `SignerInfo` in [CMS `SignedData`](https://www.rfc-editor.org/rfc/rfc5652#section-5.3), the scanner reports a `signature` and a `digest`. Each points to its declared algorithm and source location. Copies of the same DER-encoded `SignerInfo` share components. A certificate-only bundle produces no signature or digest material.
+
+The signature records `cbomkit:signerIssuer` and `cbomkit:signerSerialNumber`, or `cbomkit:signerSubjectKeyIdentifier`. Serial numbers and key identifiers use hexadecimal. If the identifier matches exactly one certificate component anywhere in the scan, the signature links to it and can use its subject key's curve or size. The signature depends on its algorithm, digest and any matched certificate. CycloneDX 1.7 also labels these links `algorithm`, `digest` and `signer`.
+
+The scanner needs neither detached content nor an embedded certificate. It does not verify the CMS signature or retain the signed content, digest bytes or signature bytes. It skips unreadable entries individually and warns if a bundle exceeds the limit of 256 signer entries. It does not follow nested signatures or time-stamp attributes.
 
 ## Encrypted keys
 

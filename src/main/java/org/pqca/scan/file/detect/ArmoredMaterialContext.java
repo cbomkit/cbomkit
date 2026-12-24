@@ -17,5 +17,5 @@
  */
 package org.pqca.scan.file.detect;
 
-/** PEM reads armored blocks and can report both keys and certificates. */
+/** PEM blocks can hold keys, certificates and CMS signatures. */
 public interface ArmoredMaterialContext extends MaterialContext, ArmoredKeyContext {}

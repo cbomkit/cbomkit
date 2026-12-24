@@ -39,6 +39,7 @@ import org.pqca.scan.file.detect.openssh.OpenSshDetector;
 import org.pqca.scan.file.detect.openssl.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.pem.PemDetector;
 import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
+import org.pqca.scan.file.detect.postprocess.CmsSignerResolver;
 import org.pqca.scan.file.detect.postprocess.PublicCertificateAuthorityResolver;
 import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 import org.pqca.scan.file.detect.wireguard.WireGuardDetector;
@@ -82,6 +83,7 @@ public final class FileDetectors {
                 embeddedDetectors,
                 List.of(
                         new CertificateIssuerResolver(),
+                        new CmsSignerResolver(),
                         new TrustAnchorResolver(options.trustStores(), directoryRoot),
                         new PublicCertificateAuthorityResolver(options.ccadb())),
                 output);

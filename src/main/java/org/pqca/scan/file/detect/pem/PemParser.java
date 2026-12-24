@@ -33,7 +33,6 @@ import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.ASN1TaggedObject;
 import org.bouncycastle.asn1.ASN1UTF8String;
-import org.bouncycastle.asn1.cms.CMSObjectIdentifiers;
 import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.x509.Certificate;
@@ -66,11 +65,27 @@ final class PemParser {
             @Nonnull MaterialContext context) {
         // Map the complete block before reserving any of its lines.
         @Nullable Key key = null;
-        List<ObservedCertificate> certificates = List.of();
+        @Nullable ObservedCertificate certificate = null;
+        @Nullable ContentInfo cms = null;
         try {
             switch (block.label()) {
-                case "CERTIFICATE", "TRUSTED CERTIFICATE", "X509 CERTIFICATE", "PKCS7", "CMS" ->
-                        certificates = readCertificates(block, source);
+                case "PKCS7", "CMS" -> cms = ContentInfo.getInstance(content(block));
+                case "CERTIFICATE", "X509 CERTIFICATE" -> {
+                    // Accept mislabeled PKCS#7 only under the plain CERTIFICATE label.
+                    var sequence = ASN1Sequence.getInstance(content(block));
+                    if (block.label().equals("CERTIFICATE") && Pkcs7Parser.isSignedData(sequence)) {
+                        cms = ContentInfo.getInstance(sequence);
+                    } else {
+                        var holder = new X509CertificateHolder(Certificate.getInstance(sequence));
+                        certificate = ObservedCertificate.from(holder, "PEM", source);
+                    }
+                }
+                case "TRUSTED CERTIFICATE" -> {
+                    var trusted = trustedCertificate(content(block));
+                    certificate =
+                            ObservedCertificate.from(
+                                    trusted.holder(), "PEM", source, trusted.trust());
+                }
                 default -> key = readKey(block, source);
             }
         } catch (IOException | RuntimeException unreadable) {
@@ -81,46 +96,22 @@ final class PemParser {
         // Preserve the enclosing block's range for every finding.
         if (key != null) {
             context.addKey(key, block.location());
-        }
-        for (var certificate : certificates) {
+        } else if (certificate != null) {
             context.addCertificate(certificate, block.location());
+        } else if (cms != null) {
+            Pkcs7Parser.parse(cms, "PEM", source, block.location(), context);
         }
     }
 
     @Nonnull
-    private static List<ObservedCertificate> readCertificates(
-            @Nonnull Block block, @Nonnull DetectionLocation source) throws IOException {
-        // Keep the raw payload for mislabeled bundles and OpenSSL trust trailers.
-        @Nullable PemObject pem;
+    private static byte[] content(@Nonnull Block block) throws IOException {
         try (var reader = new PemReader(new StringReader(block.text()))) {
-            pem = reader.readPemObject();
-        }
-        if (pem == null) {
-            return List.of();
-        }
-
-        // Only the plain CERTIFICATE label can hold either a certificate or a bundle.
-        byte[] content = pem.getContent();
-        return switch (pem.getType()) {
-            case "CERTIFICATE" ->
-                    ObservedCertificate.bundle(certificateOrBundle(content), "PEM", source);
-            case "TRUSTED CERTIFICATE" -> {
-                var certificate = trustedCertificate(content);
-                yield List.of(
-                        ObservedCertificate.from(
-                                certificate.holder(), "PEM", source, certificate.trust()));
+            @Nullable PemObject pem = reader.readPemObject();
+            if (pem == null) {
+                throw new IOException("Missing PEM object");
             }
-            case "X509 CERTIFICATE" ->
-                    List.of(
-                            ObservedCertificate.from(
-                                    new X509CertificateHolder(content), "PEM", source));
-            case "PKCS7", "CMS" ->
-                    ObservedCertificate.bundle(
-                            Pkcs7Parser.certificates(ContentInfo.getInstance(content)),
-                            "PEM",
-                            source);
-            default -> List.of();
-        };
+            return pem.getContent();
+        }
     }
 
     @Nullable private static Key readKey(@Nonnull Block block, @Nonnull DetectionLocation source)
@@ -141,19 +132,6 @@ final class PemParser {
                 case null, default -> null;
             };
         }
-    }
-
-    /** A certificate, or the certificate set of a PKCS#7 bundle, as a CERTIFICATE block holds. */
-    @Nonnull
-    private static List<X509CertificateHolder> certificateOrBundle(@Nonnull byte[] der)
-            throws IOException {
-        if (ASN1Primitive.fromByteArray(der) instanceof ASN1Sequence sequence
-                && sequence.size() == 2
-                && CMSObjectIdentifiers.signedData.equals(sequence.getObjectAt(0))) {
-            return Pkcs7Parser.certificates(ContentInfo.getInstance(sequence));
-        }
-
-        return List.of(new X509CertificateHolder(der));
     }
 
     /** Like a malformed extension, unreadable trust settings must not hide the certificate. */

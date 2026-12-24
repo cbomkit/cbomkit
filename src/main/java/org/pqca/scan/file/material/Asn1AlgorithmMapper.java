@@ -19,11 +19,15 @@ package org.pqca.scan.file.material;
 
 import com.ibm.mapper.mapper.jca.JcaAlgorithmMapper;
 import com.ibm.mapper.mapper.jca.JcaCurveMapper;
+import com.ibm.mapper.mapper.jca.JcaMessageDigestMapper;
 import com.ibm.mapper.mapper.jca.JcaSignatureMapper;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.IAlgorithm;
+import com.ibm.mapper.model.MessageDigest;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.Signature;
+import com.ibm.mapper.model.algorithms.DSA;
+import com.ibm.mapper.model.algorithms.RSA;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -31,6 +35,7 @@ import java.util.Optional;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1Sequence;
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x9.ECNamedCurveTable;
 import org.bouncycastle.asn1.x9.X9ECParameters;
@@ -45,6 +50,7 @@ public final class Asn1AlgorithmMapper {
 
     @Nonnull private static final JcaAlgorithmMapper ALGORITHMS = new JcaAlgorithmMapper();
     @Nonnull private static final JcaCurveMapper CURVES = new JcaCurveMapper();
+    @Nonnull private static final JcaMessageDigestMapper DIGESTS = new JcaMessageDigestMapper();
     @Nonnull private static final JcaSignatureMapper SIGNATURES = new JcaSignatureMapper();
 
     private Asn1AlgorithmMapper() {}
@@ -72,10 +78,47 @@ public final class Asn1AlgorithmMapper {
         return algorithm.map(key -> withOid(key, id, location));
     }
 
-    /**
-     * The signature algorithm an issuer used. A scheme the shared mappers do not know keeps its
-     * registered name, so a certificate still references it.
-     */
+    /** A digest explicitly identified by its ASN.1 field, even for an unregistered OID. */
+    @Nonnull
+    public static Algorithm digestAlgorithm(
+            @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
+        String name = NAMES.getAlgorithmName(id);
+        Algorithm digest =
+                DIGESTS.parse(name, location)
+                        .filter(Algorithm.class::isInstance)
+                        .map(Algorithm.class::cast)
+                        .orElseGet(() -> new Algorithm(name, MessageDigest.class, location));
+        return withOid(digest, id, location);
+    }
+
+    /** A CMS SignerInfo declares its signature scheme and content digest independently. */
+    @Nonnull
+    static Algorithm cmsSignatureAlgorithm(
+            @Nonnull AlgorithmIdentifier scheme,
+            @Nonnull AlgorithmIdentifier digest,
+            @Nonnull DetectionLocation location) {
+        // PKCS#7 can identify just the key algorithm alongside the digest.
+        var oid = scheme.getAlgorithm();
+        if (X9ObjectIdentifiers.id_dsa.equals(oid)
+                || PKCSObjectIdentifiers.rsaEncryption.equals(oid)) {
+            Algorithm algorithm =
+                    X9ObjectIdentifiers.id_dsa.equals(oid)
+                            ? new DSA(location)
+                            : new RSA(Signature.class, location);
+            algorithm.put(digestAlgorithm(digest, location));
+            return withOid(algorithm, scheme, location);
+        }
+
+        // The field establishes the role even for an unregistered signature OID.
+        return signatureAlgorithm(scheme, location)
+                .orElseGet(() ->
+                        withOid(
+                                new Algorithm(oid.getId(), Signature.class, location),
+                                scheme,
+                                location));
+    }
+
+    /** A signature scheme the shared mappers do not know keeps its registered name. */
     @Nonnull
     public static Optional<Algorithm> signatureAlgorithm(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
