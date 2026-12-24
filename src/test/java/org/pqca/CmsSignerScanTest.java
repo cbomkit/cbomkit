@@ -26,6 +26,7 @@ import jakarta.annotation.Nonnull;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -37,14 +38,18 @@ import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.cms.IssuerAndSerialNumber;
+import org.bouncycastle.asn1.cms.SignedData;
 import org.bouncycastle.asn1.cms.SignerInfo;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.cyclonedx.Version;
+import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.pqca.fixture.JsonWebKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.scan.file.image.ImageScanner;
@@ -213,6 +218,162 @@ class CmsSignerScanTest {
                         .contains(
                                 Base64.getEncoder()
                                         .encodeToString(CONTENT.getBytes(StandardCharsets.UTF_8))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aDamagedTimestampDoesNotHideTheSignerOrOtherTokens(boolean externalCertificate)
+            throws Exception {
+        // Two signatures share a container. Only the first has a time stamp.
+        var first = signer("one", "secp256r1", "SHA256withECDSA", false);
+        var second = signer("two", "secp256r1", "SHA256withECDSA", false);
+        var signed = sign(false, List.of(), first, second);
+        var original = SignerInfo.getInstance(signed.getSignerInfos().getObjectAt(0));
+        var authority = timestampAuthority();
+        var token = timestampToken(original, authority, false);
+
+        // Include both a malformed attribute and a malformed value alongside the real token.
+        var stamped =
+                withUnsignedAttributes(
+                        original, new DERSequence(), timestamps(new DERSequence(), token));
+        var bytes = replaceSigners(signed, stamped, signed.getSignerInfos().getObjectAt(1));
+        var files = new HashMap<String, byte[]>();
+        files.put("doc.p7s", bytes);
+        if (externalCertificate) {
+            files.put("tsa.cer", authority.certificate().getEncoded());
+        }
+        var report = both(Version.VERSION_17, files);
+        var components = byReference(report);
+        assertEquals(3, materials(report, "signature").size());
+        assertEquals(4, materials(report, "digest").size());
+
+        // The authority's identifier is available even when its certificate is missing.
+        var timestamp = only(materials(report, "token"));
+        var tsa = components.get(links(timestamp).get("signature"));
+        assertEquals("CN=TSA", property(tsa, "cbomkit:signerIssuer"));
+        var scheme = algorithm(components, tsa).path("name").asText();
+        if (externalCertificate) {
+            assertEquals("tsa.cer", location(components.get(links(tsa).get("signer"))));
+            assertEquals("ECDSA-secp384r1-SHA-384", scheme);
+        } else {
+            assertFalse(links(tsa).containsKey("signer"));
+            assertEquals("ECDSA-SHA-384", scheme);
+        }
+
+        // The imprint and document digest remain separate even with the same hash algorithm.
+        var document =
+                only(
+                        materials(report, "signature").stream()
+                                .filter(s -> links(s).containsKey("timestamp"))
+                                .toList());
+        assertEquals(ref(timestamp), links(document).get("timestamp"));
+        var issuer = IssuerAndSerialNumber.getInstance(original.getSID().getId()).getName();
+        assertEquals(issuer.toString(), property(document, "cbomkit:signerIssuer"));
+        assertNotEquals(links(document).get("digest"), links(timestamp).get("digest"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Version.class,
+            names = {"VERSION_16", "VERSION_17"})
+    void separatesDocumentImprintAndTimestampAlgorithms(Version version) throws Exception {
+        // SHA-512 covers the document, SHA-256 its signature, and SHA-384 the token content.
+        var signer = signer("document", "secp256r1", "SHA512withECDSA", true);
+        var signed = sign(true, List.of(signer.certificate()), signer);
+        var original = SignerInfo.getInstance(signed.getSignerInfos().getObjectAt(0));
+        var token = timestampToken(original, timestampAuthority(), true);
+        var encoded = replaceSigners(signed, withUnsignedAttributes(original, timestamps(token)));
+        var pem = "before\n" + Pkcs7Bundles.pem("CMS", encoded);
+        var report =
+                both(
+                        version,
+                        Map.of(
+                                "doc.p7s",
+                                encoded,
+                                "copy.pem",
+                                pem.getBytes(StandardCharsets.US_ASCII)));
+        var errors = new JsonParser().validate(report, version);
+        assertTrue(errors.isEmpty(), errors::toString);
+
+        // Resolve the links through dependencies, which are present in both schema versions.
+        var components = byReference(report);
+        assertEquals(2, materials(report, "signature").size());
+        assertEquals(3, materials(report, "digest").size());
+        var timestamp = only(materials(report, "token"));
+        assertEquals("RFC 3161", timestamp.at(MATERIAL + "/format").asText());
+        assertFalse(timestamp.at(MATERIAL).has("algorithmRef"));
+        var document =
+                only(
+                        materials(report, "signature").stream()
+                                .filter(s -> dependsOn(report, s).contains(ref(timestamp)))
+                                .toList());
+        var content = linkedMaterial(report, document, "digest");
+        var imprint = linkedMaterial(report, timestamp, "digest");
+        var tsa = linkedMaterial(report, timestamp, "signature");
+        var tokenDigest = linkedMaterial(report, tsa, "digest");
+        assertEquals(
+                "ECDSA-secp256r1-SHA-512", algorithm(components, document).path("name").asText());
+        assertEquals("SHA-512", algorithm(components, content).path("name").asText());
+        assertEquals("SHA-256", algorithm(components, imprint).path("name").asText());
+        assertEquals("ECDSA-secp384r1-SHA-384", algorithm(components, tsa).path("name").asText());
+        assertEquals("SHA-384", algorithm(components, tokenDigest).path("name").asText());
+
+        // Each signature refers to its own certificate. The token links the imprint and TSA.
+        var docCert = only(dependencies(report, document, CERTIFICATE));
+        var tsaCert = only(dependencies(report, tsa, CERTIFICATE));
+        assertEquals("CN=document", docCert.at(CERTIFICATE + "/subjectName").asText());
+        assertEquals("CN=TSA", tsaCert.at(CERTIFICATE + "/subjectName").asText());
+        assertEquals(Set.of(ref(imprint), ref(tsa)), Set.copyOf(dependsOn(report, timestamp)));
+        if (version == Version.VERSION_17) {
+            assertEquals(ref(timestamp), links(document).get("timestamp"));
+            assertEquals(Map.of("digest", ref(imprint), "signature", ref(tsa)), links(timestamp));
+            assertEquals(ref(tsaCert), links(tsa).get("signer"));
+            assertEquals(ref(tokenDigest), links(tsa).get("digest"));
+        } else {
+            assertTrue(report.findValues("relatedCryptographicAssets").isEmpty());
+        }
+
+        // Copies merge without losing their source locations or confusing the three digests.
+        for (var material : List.of(document, content, timestamp, imprint, tsa, tokenDigest)) {
+            var hits = material.at("/evidence/occurrences");
+            assertEquals(2, hits.size());
+            assertEquals(
+                    Set.of("doc.p7s", "copy.pem"), Set.copyOf(hits.findValuesAsText("location")));
+            assertEquals(List.of("2"), hits.findValuesAsText("line"));
+            assertFalse(material.at(MATERIAL).has("value"));
+        }
+
+        // The two signer roles have distinct evidence labels for signatures and digests.
+        assertEquals(
+                "CMS signature", document.at("/evidence/occurrences/0/additionalContext").asText());
+        assertEquals(
+                "CMS content digest",
+                content.at("/evidence/occurrences/0/additionalContext").asText());
+        assertEquals(
+                "RFC 3161 message imprint",
+                imprint.at("/evidence/occurrences/0/additionalContext").asText());
+        assertEquals(
+                "RFC 3161 token signature",
+                tsa.at("/evidence/occurrences/0/additionalContext").asText());
+        assertEquals(
+                "RFC 3161 token content digest",
+                tokenDigest.at("/evidence/occurrences/0/additionalContext").asText());
+
+        // Keep the entire token, imprint value and authority signature bytes out of the CBOM.
+        String json = report.toString();
+        var inner = SignedData.getInstance(token.getContent());
+        var authoritySignature = SignerInfo.getInstance(inner.getSignerInfos().getObjectAt(0));
+        var hash =
+                MessageDigest.getInstance("SHA-256")
+                        .digest(original.getEncryptedDigest().getOctets());
+        for (byte[] bytes :
+                List.of(
+                        token.getEncoded(),
+                        hash,
+                        authoritySignature.getEncryptedDigest().getOctets())) {
+            assertFalse(json.contains(Base64.getEncoder().encodeToString(bytes)));
+            assertFalse(json.contains(HexFormat.of().withUpperCase().formatHex(bytes)));
+        }
     }
 
     @Test
@@ -385,6 +546,13 @@ class CmsSignerScanTest {
                 .map(components::get)
                 .filter(c -> c.at(path).isObject())
                 .toList();
+    }
+
+    private static JsonNode linkedMaterial(JsonNode report, JsonNode owner, String type) {
+        return only(
+                dependencies(report, owner, MATERIAL).stream()
+                        .filter(c -> type.equals(c.at(MATERIAL + "/type").asText()))
+                        .toList());
     }
 
     private static JsonNode algorithm(Map<String, JsonNode> components, JsonNode material) {

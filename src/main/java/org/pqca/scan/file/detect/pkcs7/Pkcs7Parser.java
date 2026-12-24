@@ -39,8 +39,9 @@ import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.MaterialContext;
 import org.pqca.scan.file.material.ObservedCertificate;
 import org.pqca.scan.file.material.ObservedCmsSignature;
+import org.pqca.scan.file.material.ObservedCmsSignature.SignerRole;
 
-/** Reads certificates and top-level CMS signatures without processing the signed content. */
+/** Reads certificates, CMS signatures and their RFC 3161 time stamps without verifying them. */
 public final class Pkcs7Parser {
     // Bound the number of material components a compact signer set can produce.
     private static final int MAX_SIGNERS = 256;
@@ -77,10 +78,15 @@ public final class Pkcs7Parser {
             return;
         }
 
+        // A time stamp can contribute its own signing certificate and signature.
+        var certificates = new ArrayList<X509CertificateHolder>();
+        var signatures = new ArrayList<ObservedCmsSignature>();
+        readCertificates(signed.getCertificates(), certificates);
+        readSignatures(signed.getSignerInfos(), source, signatures, certificates);
+
         // Keep certificate-only bundles atomic, but never let a bad certificate hide a signer.
-        var signatures = readSignatures(signed.getSignerInfos(), source);
         var observed = new ArrayList<ObservedCertificate>();
-        for (var holder : certificates(signed.getCertificates())) {
+        for (var holder : certificates) {
             try {
                 observed.add(ObservedCertificate.from(holder, format, source));
             } catch (IOException | RuntimeException unreadable) {
@@ -95,9 +101,11 @@ public final class Pkcs7Parser {
         signatures.forEach(signature -> context.addCmsSignature(signature, location));
     }
 
-    @Nonnull
-    private static List<ObservedCmsSignature> readSignatures(
-            @Nonnull ASN1Set entries, @Nonnull DetectionLocation source) {
+    private static void readSignatures(
+            @Nonnull ASN1Set entries,
+            @Nonnull DetectionLocation source,
+            @Nonnull List<ObservedCmsSignature> signatures,
+            @Nonnull List<X509CertificateHolder> certificates) {
         // Limit work even when most entries are malformed.
         if (entries.size() > MAX_SIGNERS) {
             LOG.warn(
@@ -107,27 +115,43 @@ public final class Pkcs7Parser {
         }
 
         // Decode entries independently. A malformed SignerInfo must not discard other signers.
-        var signatures = new ArrayList<ObservedCmsSignature>();
+        var limits = new Rfc3161Decoder.Limits();
         for (int i = 0; i < Math.min(entries.size(), MAX_SIGNERS); i++) {
+            SignerInfo info;
+            ObservedCmsSignature signature;
             try {
-                var info = SignerInfo.getInstance(entries.getObjectAt(i));
-                signatures.add(ObservedCmsSignature.from(info, source));
+                info = SignerInfo.getInstance(entries.getObjectAt(i));
+                signature = ObservedCmsSignature.from(info, source, SignerRole.DOCUMENT);
             } catch (IOException | RuntimeException unreadable) {
-                // Continue at the next ASN.1 set member.
+                continue;
+            }
+            signatures.add(signature);
+
+            // Only a time stamp with a readable authority signature contributes certificates.
+            for (var timestamp : Rfc3161Decoder.timestamps(info, limits)) {
+                try {
+                    var authority =
+                            signature.addTimestamp(
+                                    timestamp.token(),
+                                    timestamp.imprintAlgorithm(),
+                                    timestamp.signer());
+                    signatures.add(authority);
+                } catch (IOException | RuntimeException unreadable) {
+                    continue;
+                }
+                readCertificates(timestamp.certificates(), certificates);
             }
         }
-
-        return signatures;
+        limits.warnIfExceeded(source.filePath());
     }
 
-    @Nonnull
-    private static List<X509CertificateHolder> certificates(@Nullable ASN1Set set) {
+    private static void readCertificates(
+            @Nullable ASN1Set set, @Nonnull List<X509CertificateHolder> certificates) {
         if (set == null) {
-            return List.of();
+            return;
         }
 
         // Decode each certificate independently so one malformed entry cannot hide its siblings.
-        List<X509CertificateHolder> certificates = new ArrayList<>();
         for (ASN1Encodable entry : set) {
             try {
                 certificates.add(new X509CertificateHolder(Certificate.getInstance(entry)));
@@ -135,7 +159,5 @@ public final class Pkcs7Parser {
                 // Report the rest of the set.
             }
         }
-
-        return certificates;
     }
 }
