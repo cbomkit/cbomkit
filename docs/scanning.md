@@ -33,9 +33,9 @@ The report includes [Git metadata](reference/reports.md#git-metadata) when avail
 
 Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB.
 
-Both scans read [CMS/PKCS#7 signatures](reference/detection.md#cms-signatures) in DER, BER and PEM, including detached `.p7s` files and the `.RSA`, `.DSA` and `.EC` blocks of an unpacked JAR. The report lists each signer's declared signature and digest algorithms separately from the certificate's own signature. For attached RFC 3161 time stamps, it also reports the message imprint algorithm and the time-stamp authority's signature and digest algorithms.
+Both scans read [CMS/PKCS#7 signatures](reference/detection.md#cms-signatures) in DER, BER and PEM, including detached `.p7s` files. The report lists each signer's declared signature and digest algorithms separately from the certificate's own signature. For attached RFC 3161 time stamps, it also reports the message imprint algorithm and the time-stamp authority's signature and digest algorithms.
 
-The scanner does not verify CMS signatures or time stamps, open JAR archives or read manifest digests from `.SF` files.
+For [unpacked JARs](reference/detection.md#jar-signatures), both scans pair `META-INF/*.SF` files with matching `.RSA`, `.DSA` or `.EC` signature blocks and report the whole-manifest digest algorithms. The scanner does not open JAR archives or verify signatures, time stamps or manifest digests.
 
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
 

@@ -69,6 +69,16 @@ The scanner needs neither detached content nor an embedded certificate. It does 
 
 For each CMS container, the scanner examines up to 256 top-level signers and, across those signers, up to 256 unsigned attributes and 256 signature time-stamp values. It warns if a limit is exceeded. Unreadable entries count toward the limits and are skipped individually. The scanner stops at the authority's signature without following its unsigned attributes.
 
+## JAR signatures
+
+In an unpacked JAR, a [signature file](https://docs.oracle.com/en/java/javase/21/docs/specs/jar/jar.html#signature-file) and its CMS signature block share a base name. For example, `META-INF/SIGNER.EC` contains the signature over `META-INF/SIGNER.SF`. A `SHA-256-Digest-Manifest` header in `SIGNER.SF` declares a SHA-256 digest of `MANIFEST.MF`.
+
+Each top-level signature in the block links to a separate `digest` for each recognized whole-manifest hash algorithm. The evidence points to the header line in the `.SF` file. The CMS content digest and the manifest digest stay separate even if both use SHA-256.
+
+The scanner pairs files directly in the same `META-INF` directory, ignoring case in the base name and extensions. An unmatched `.SF` file or multiple matching `.SF` files contribute no digests. A readable `.RSA`, `.DSA` or `.EC` block still reports its CMS signatures.
+
+The scanner reads up to 256 lines of the main section starting with `Signature-Version: 1.0`, counting continuation lines. It warns if the section exceeds that limit. It skips malformed or unsupported digests, `*-Digest-Manifest-Main-Attributes` and individual entry digests. It does not retain digest values or verify the manifest or signature.
+
 ## Encrypted keys
 
 The scanner does not decrypt keys. If encryption hides the algorithm, the report omits it. `securedBy` describes the protection:

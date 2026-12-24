@@ -19,6 +19,7 @@ package org.pqca.scan.file.detect;
 
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.model.material.DigestMaterial;
 import com.ibm.output.cyclondx.CBOMOptions;
 import jakarta.annotation.Nonnull;
 import java.util.ArrayList;
@@ -48,6 +49,9 @@ public final class ScanContext {
     @Nonnull private final List<INode> certifiedKeys = new ArrayList<>();
     @Nonnull private final List<ObservedCmsSignature> cmsSignatures = new ArrayList<>();
 
+    @Nonnull
+    private final Map<String, List<DigestMaterial>> jarManifestDigests = new LinkedHashMap<>();
+
     @Nonnull private final Map<String, String> properties = new LinkedHashMap<>();
     @Nonnull private final List<CBOMOptions.Tool> tools = new ArrayList<>();
 
@@ -58,6 +62,9 @@ public final class ScanContext {
     void accept(@Nonnull FileContext file) {
         // Keep signer claims, certificate evidence and trust declarations for post-processing.
         cmsSignatures.addAll(file.cmsSignatures());
+        if (!file.jarManifestDigests().isEmpty()) {
+            jarManifestDigests.put(file.file().path(), List.copyOf(file.jarManifestDigests()));
+        }
         file.trustAnchors().forEach(anchor -> trustAnchors.add(anchor.path()));
         file.certificates().forEach(this::addCertificate);
 
@@ -92,6 +99,12 @@ public final class ScanContext {
     @Nonnull
     public List<ObservedCmsSignature> cmsSignatures() {
         return Collections.unmodifiableList(cmsSignatures);
+    }
+
+    /** Only digests linked to a CMS signer are published, through that signature. */
+    @Nonnull
+    public Map<String, List<DigestMaterial>> jarManifestDigests() {
+        return Collections.unmodifiableMap(jarManifestDigests);
     }
 
     /** Resolve each component once, using its first occurrence. */

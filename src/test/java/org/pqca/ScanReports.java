@@ -35,10 +35,12 @@ import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.file.directory.DirectoryScanner;
+import org.pqca.scan.file.image.ImageScanner;
 
 /** Inspect the scanner's version-specific JSON without starting the CLI. */
 final class ScanReports {
     static final ObjectMapper JSON = new ObjectMapper();
+    static final String MATERIAL = "/cryptoProperties/relatedCryptoMaterialProperties";
 
     private ScanReports() {}
 
@@ -48,6 +50,25 @@ final class ScanReports {
 
     static JsonNode directory(Path root, Version version) throws Exception {
         return scan(new DirectoryScanner(), root, version);
+    }
+
+    static JsonNode directoryAndImage(Path temp, Version version, Map<String, byte[]> files)
+            throws Exception {
+        // Use the same relative paths in the directory and image.
+        Path root = Files.createDirectory(temp.resolve("root"));
+        for (var entry : files.entrySet()) {
+            Path file = root.resolve(entry.getKey());
+            Files.createDirectories(file.getParent());
+            Files.write(file, entry.getValue());
+        }
+        Path layout = temp.resolve("layout");
+        OciImages.write(layout, files);
+
+        // Compare all components, evidence and links after normalizing generated references.
+        var report = directory(root, version);
+        var image = scan(new ImageScanner(), layout, version);
+        assertEquals(graph(report), graph(image));
+        return report;
     }
 
     static JsonNode scan(ScannerPlugin scanner, Path root, Version version) throws Exception {
@@ -101,6 +122,34 @@ final class ScanReports {
 
     static String location(JsonNode component) {
         return component.at("/evidence/occurrences/0/location").asText();
+    }
+
+    static List<JsonNode> materials(JsonNode report, String type) {
+        return report.path("components")
+                .valueStream()
+                .filter(c -> type.equals(c.at(MATERIAL + "/type").asText()))
+                .toList();
+    }
+
+    static List<JsonNode> dependencies(JsonNode report, JsonNode component, String path) {
+        var components = byReference(report);
+        return dependsOn(report, component).stream()
+                .map(components::get)
+                .filter(c -> c.at(path).isObject())
+                .toList();
+    }
+
+    static JsonNode algorithm(Map<String, JsonNode> components, JsonNode material) {
+        return components.get(material.at(MATERIAL + "/algorithmRef").asText());
+    }
+
+    static String ref(JsonNode component) {
+        return component.required("bom-ref").asText();
+    }
+
+    static <T> T only(List<T> items) {
+        assertEquals(1, items.size(), items::toString);
+        return items.getFirst();
     }
 
     static List<String> locations(JsonNode report) {

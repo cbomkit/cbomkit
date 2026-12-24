@@ -42,7 +42,9 @@ import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
  * signature bytes are retained.
  */
 public record ObservedCmsSignature(
-        @Nonnull SignatureMaterial signature, @Nonnull SignerIdentifier signerIdentifier) {
+        @Nonnull SignatureMaterial signature,
+        @Nonnull SignerIdentifier signerIdentifier,
+        @Nonnull SignerRole role) {
     private static final HexFormat HEX = HexFormat.of().withUpperCase();
 
     public sealed interface SignerIdentifier {}
@@ -114,7 +116,7 @@ public record ObservedCmsSignature(
             case SubjectKeyId id ->
                     signature.addProperty("cbomkit:signerSubjectKeyIdentifier", id.hex());
         }
-        return new ObservedCmsSignature(signature, identifier);
+        return new ObservedCmsSignature(signature, identifier, role);
     }
 
     /** Attach a token and return its signer for the same scan-wide certificate lookup. */
