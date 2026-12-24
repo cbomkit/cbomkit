@@ -97,7 +97,8 @@ public final class IgnorePatterns {
         }
         if (attrs.isSymbolicLink())
             throw new InvalidPatternException(FILE_NAME + " must not be a symbolic link");
-        if (!attrs.isRegularFile()) throw new IOException(FILE_NAME + ": cannot read");
+        // A directory or special file with this name holds no patterns.
+        if (!attrs.isRegularFile()) return NONE;
         try (var reader =
                 new BufferedReader(
                         new InputStreamReader(

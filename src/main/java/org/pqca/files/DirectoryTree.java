@@ -21,6 +21,7 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
+import java.nio.file.FileVisitor;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -76,62 +77,62 @@ public final class DirectoryTree implements FileTree {
             excludeAlias(root.resolve(IgnorePatterns.FILE_NAME), excluded);
             if (report != null) excludeAlias(report, excluded);
         }
-        Files.walkFileTree(
-                root,
-                new SimpleFileVisitor<>() {
-                    @Override
-                    public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-                        if (filter.directories().test(relative(dir)))
-                            return FileVisitResult.CONTINUE;
-                        if (coverage != null) coverage.pruned();
-                        return FileVisitResult.SKIP_SUBTREE;
-                    }
+        Files.walkFileTree(root, walker(visitor, coverage, excluded));
+    }
 
-                    @Override
-                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs)
-                            throws IOException {
-                        String path = relative(file);
-                        if (!filter.files().test(path) || excluded.contains(attrs.fileKey())) {
-                            if (coverage != null) coverage.ignored(patterns.ignoresFile(path));
-                        } else if (attrs.isRegularFile()) {
-                            visitor.visit(new ScanFile(path, file, attrs.size()));
-                        } else if (coverage != null) {
-                            coverage.skip(
-                                    path, attrs.isSymbolicLink() ? Reason.SYMLINK : Reason.SPECIAL);
-                        }
-                        return FileVisitResult.CONTINUE;
-                    }
+    /** Separate from the walk so tests can report failures that a file system rarely produces. */
+    @Nonnull
+    FileVisitor<Path> walker(
+            Visitor visitor, @Nullable ScanCoverage coverage, Set<Object> excluded) {
+        return new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                if (filter.directories().test(relative(dir))) return FileVisitResult.CONTINUE;
+                if (coverage != null) coverage.pruned();
+                return FileVisitResult.SKIP_SUBTREE;
+            }
 
-                    @Override
-                    public FileVisitResult visitFileFailed(Path file, IOException error)
-                            throws IOException {
-                        if (coverage == null) throw error;
-                        if (file.equals(root))
-                            throw new IOException(".: " + ScanCoverage.cause(error));
-                        String path = relative(file);
-                        // walkFileTree may fail to open a directory before preVisitDirectory runs.
-                        if (!filter.directories().test(path)) coverage.pruned();
-                        else if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS))
-                            coverage.unreadable(path, true, error);
-                        else if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
-                                && !filter.files().test(path))
-                            coverage.ignored(patterns.ignoresFile(path));
-                        else coverage.unreadable(path, false, error);
-                        return FileVisitResult.CONTINUE;
-                    }
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs)
+                    throws IOException {
+                String path = relative(file);
+                if (!filter.files().test(path) || excluded.contains(attrs.fileKey())) {
+                    if (coverage != null) coverage.ignored(patterns.ignoresFile(path));
+                } else if (attrs.isRegularFile()) {
+                    visitor.visit(new ScanFile(path, file, attrs.size(), root));
+                } else if (coverage != null) {
+                    coverage.skip(path, attrs.isSymbolicLink() ? Reason.SYMLINK : Reason.SPECIAL);
+                }
+                return FileVisitResult.CONTINUE;
+            }
 
-                    @Override
-                    public FileVisitResult postVisitDirectory(Path dir, IOException error)
-                            throws IOException {
-                        if (error != null) {
-                            if (coverage == null) throw error;
-                            if (dir.equals(root))
-                                throw new IOException(".: " + ScanCoverage.cause(error));
-                            coverage.unreadable(relative(dir), true, error);
-                        }
-                        return FileVisitResult.CONTINUE;
-                    }
-                });
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException error)
+                    throws IOException {
+                if (coverage == null) throw error;
+                if (file.equals(root)) throw new IOException(".: " + ScanCoverage.cause(error));
+                String path = relative(file);
+                // walkFileTree may fail to open a directory before preVisitDirectory runs.
+                if (!filter.directories().test(path)) coverage.pruned();
+                else if (Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS))
+                    coverage.unreadable(path, true, error);
+                else if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                        && !filter.files().test(path)) coverage.ignored(patterns.ignoresFile(path));
+                else coverage.unreadable(path, false, error);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException error)
+                    throws IOException {
+                if (error != null) {
+                    if (coverage == null) throw error;
+                    if (dir.equals(root)) throw new IOException(".: " + ScanCoverage.cause(error));
+                    coverage.unreadable(relative(dir), true, error);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        };
     }
 
     @Nonnull

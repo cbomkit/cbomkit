@@ -19,6 +19,7 @@ package org.pqca;
 
 import jakarta.annotation.Nonnull;
 import java.io.PrintWriter;
+import java.nio.file.AccessDeniedException;
 import java.util.concurrent.Callable;
 import org.slf4j.event.Level;
 import org.slf4j.helpers.MessageFormatter;
@@ -55,6 +56,13 @@ public final class CliLogger {
             i += Character.charCount(cp);
         }
         return result.toString();
+    }
+
+    /** A safe reason for a failed write or download, or an empty string if none is known. */
+    public static String storageCause(Throwable error) {
+        if (error instanceof AccessDeniedException) return "permission denied";
+        String message = error.getMessage();
+        return message != null && message.endsWith("No space left on device") ? "disk full" : "";
     }
 
     public void info(@Nonnull String message, Object... args) {

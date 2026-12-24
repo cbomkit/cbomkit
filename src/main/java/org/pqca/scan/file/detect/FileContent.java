@@ -87,8 +87,7 @@ public final class FileContent {
                                         LinkOption.NOFOLLOW_LINKS)
                                 .size();
         if (isScannableSize(size)) {
-            try (InputStream input =
-                    Files.newInputStream(file.contents(), LinkOption.NOFOLLOW_LINKS)) {
+            try (InputStream input = file.open()) {
                 byte[] bytes = input.readNBytes((int) MAX_SIZE + 1);
                 if (isScannableSize(bytes.length))
                     return Optional.of(new FileContent(file.path(), bytes, decode(bytes), null));

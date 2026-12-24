@@ -34,6 +34,13 @@ import org.pqca.scan.ScanMetadata;
  * once after the walk succeeds.
  */
 public final class FileAnalyzer implements FileTree.Visitor {
+    /** A file named on the command line is invalid. The message is safe to print. */
+    public static final class InputException extends IOException {
+        public InputException(@Nonnull String message, @Nonnull Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     @Nonnull private final DetectorChain detectors;
     @Nonnull private final DetectorChain embeddedDetectors;
     @Nonnull private final List<ScanPostProcessor> postProcessors;
@@ -81,7 +88,8 @@ public final class FileAnalyzer implements FileTree.Visitor {
             if (content.isEmpty()) return;
             try {
                 analyze(content.get());
-            } catch (IOException | RuntimeException failure) {
+            } catch (IOException | RuntimeException | Error failure) {
+                // Crafted input can also exhaust the stack.
                 throw new IOException(CliLogger.escape(file.path()) + ": detection failed");
             }
             coverage.examined();
@@ -103,11 +111,17 @@ public final class FileAnalyzer implements FileTree.Visitor {
     /** Run all post-processors before publishing deferred findings. */
     @Nonnull
     public ScanMetadata finish() throws IOException {
-        // Later processors can use findings added by earlier ones.
-        for (ScanPostProcessor processor : postProcessors) {
-            processor.process(scan);
+        try {
+            // Later processors can use findings added by earlier ones.
+            for (ScanPostProcessor processor : postProcessors) {
+                processor.process(scan);
+            }
+            return scan.publish();
+        } catch (InputException invalid) {
+            throw invalid;
+        } catch (IOException | RuntimeException | Error failure) {
+            // Parser messages can quote scanned content.
+            throw new IOException("Cannot resolve findings: detection failed");
         }
-
-        return scan.publish();
     }
 }

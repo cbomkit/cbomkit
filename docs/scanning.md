@@ -51,6 +51,7 @@ The summary on stderr counts examined files, ignored entries and skips by reason
 
 - Empty files, files over 4 MiB, symbolic links and special files are routine skips. Exactly 4 MiB is eligible.
 - An unreadable included file or subdirectory makes a directory scan partial. The scanner keeps findings from paths it could visit. If any files were examined, it warns and writes the report by default. Add `--fail-on-partial` to exit 1 and preserve the previous report instead. Routine skips never trigger this option.
+- Files replaced by a link or special file during a directory scan count as unreadable. Java cannot open files relative to a directory on every platform. Elsewhere the scanner checks the path before and after opening it, which narrows but does not close the race.
 - Failure to read the root or its ignore file, unrecoverable traversal errors, detector failures and image read errors are fatal. Image scans accept the same flag but never produce partial results.
 - Add `--show-skipped` to print skipped paths and causes on stderr. This exposes file and directory names in logs. Neither flag is available for `scan code`.
 

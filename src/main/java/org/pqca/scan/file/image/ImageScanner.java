@@ -21,6 +21,7 @@ import static org.pqca.CliLogger.LOG;
 
 import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +31,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.zip.ZipException;
 import land.oras.ContainerRef;
 import land.oras.Descriptor;
 import land.oras.Index;
@@ -43,6 +45,7 @@ import land.oras.Ref;
 import land.oras.Registry;
 import land.oras.exception.OrasException;
 import org.cyclonedx.model.LifecycleChoice.Phase;
+import org.pqca.CliLogger;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
@@ -196,6 +199,24 @@ public final class ImageScanner implements ScannerPlugin {
         return Files.newInputStream(archive, StandardOpenOption.DELETE_ON_CLOSE);
     }
 
+    /** Describe a layer failure without repeating library messages, which can contain paths. */
+    @Nonnull
+    static String layerCause(@Nonnull Exception error) {
+        if (error instanceof OrasException remote && remote.getStatusCode() >= 400) {
+            return " (HTTP " + remote.getStatusCode() + ")";
+        }
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ZipException || cause instanceof EOFException) {
+                return " (corrupt or truncated data)";
+            }
+            String storage = CliLogger.storageCause(cause);
+            if (!storage.isEmpty()) {
+                return " (" + storage + ")";
+            }
+        }
+        return error instanceof OrasException ? " (download or digest check failed)" : "";
+    }
+
     @Nonnull
     private <T extends Ref<T>> ScanMetadata scanLayers(
             @Nonnull OCI<T> store,
@@ -221,7 +242,8 @@ public final class ImageScanner implements ScannerPlugin {
                             && error instanceof OrasException remote
                             && RETRY_WITH_CREDENTIALS.contains(remote.getStatusCode()))
                         throw remote;
-                    throw new IOException(layer.getDigest() + ": cannot read image layer");
+                    throw new IOException(
+                            layer.getDigest() + ": cannot read image layer" + layerCause(error));
                 }
             }
 

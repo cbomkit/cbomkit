@@ -88,6 +88,46 @@ class FileAnalyzerTest {
     }
 
     @Test
+    void postProcessingErrorsDoNotPrintTheirMessages() {
+        var analyzer =
+                new FileAnalyzer(
+                        DetectorChain.EMPTY,
+                        DetectorChain.EMPTY,
+                        List.of(scan -> {
+                            throw new IllegalStateException("private data");
+                        }),
+                        nodes -> {});
+        assertEquals(
+                "Cannot resolve findings: detection failed",
+                assertThrows(IOException.class, analyzer::finish).getMessage());
+    }
+
+    @Test
+    void detectorCrashesNameTheFileInsteadOfPrintingAStackTrace(@TempDir Path root)
+            throws Exception {
+        Detector<Detector.Findings> overflow =
+                (file, context) -> {
+                    throw new StackOverflowError("private data");
+                };
+        var analyzer =
+                new FileAnalyzer(
+                        new DetectorChain(List.of(overflow)),
+                        DetectorChain.EMPTY,
+                        List.of(scan -> {
+                            throw new StackOverflowError("private data");
+                        }),
+                        nodes -> {});
+        var file = new ScanFile("crafted.der", Files.writeString(root.resolve("input"), "hello"));
+        var visitor = analyzer.visitor(new ScanCoverage(false), false);
+        assertEquals(
+                "crafted.der: detection failed",
+                assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
+        assertEquals(
+                "Cannot resolve findings: detection failed",
+                assertThrows(IOException.class, analyzer::finish).getMessage());
+    }
+
+    @Test
     void replacedFileIsNeverFollowed(@TempDir Path root) throws Exception {
         var coverage = new ScanCoverage(true);
         var visitor = newAnalyzer(root, nodes -> {}).visitor(coverage, false);

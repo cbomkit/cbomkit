@@ -35,6 +35,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ScanCoverageIT {
+    private static final Path CERTIFICATE =
+            Path.of("src/test/resources/fixtures/ec-certificate.pem");
+
     @TempDir Path temp;
 
     @ParameterizedTest
@@ -89,6 +92,61 @@ class ScanCoverageIT {
         } finally {
             Files.setPosixFilePermissions(hidden, permissions);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dir", "image"})
+    void vulnerableTargetsHaveFindingsAndCleanTargetsDoNot(String kind) throws Exception {
+        byte[] certificate = Files.readAllBytes(CERTIFICATE);
+        Path vulnerable =
+                target(kind, Map.of("server.crt", certificate, "notes.txt", "hello".getBytes()));
+        assertTrue(scan(kind, vulnerable, 0).contains("Examined 2 files."));
+        assertFalse(components().isEmpty());
+        evaluate(3);
+
+        // The same target without the certificate must pass the same policy.
+        Path clean = Files.move(vulnerable, temp.resolve("vulnerable")).resolveSibling("root");
+        target(kind, Map.of("notes.txt", "hello".getBytes()));
+        assertTrue(scan(kind, clean, 0).contains("Examined 1 file."));
+        assertTrue(components().isEmpty());
+        evaluate(0);
+    }
+
+    @Test
+    void unreadableVulnerableDirectoryOnlyPassesAsPartial() throws Exception {
+        Path root = target("dir", Map.of("notes.txt", "hello".getBytes()));
+        Path hidden = Files.createDirectory(root.resolve("certs"));
+        Files.copy(CERTIFICATE, hidden.resolve("server.crt"));
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.getFileStore(root).supportsFileAttributeView("posix"));
+        var permissions = Files.getPosixFilePermissions(hidden);
+        try {
+            Files.setPosixFilePermissions(hidden, java.util.Set.of());
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(hidden));
+
+            // The report has no findings, so the warning is the only sign of the missed files.
+            assertTrue(scan("dir", root, 0).contains("[WARN] Partial scan: examined 1 file;"));
+            assertTrue(components().isEmpty());
+
+            Files.writeString(temp.resolve("report.json"), "previous");
+            assertTrue(scan("dir", root, 1, "--fail-on-partial").contains("[ERROR] Partial scan:"));
+            assertEquals("previous", Files.readString(temp.resolve("report.json")));
+        } finally {
+            Files.setPosixFilePermissions(hidden, permissions);
+        }
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode components() throws Exception {
+        return ScanReports.JSON.readTree(temp.resolve("report.json").toFile()).path("components");
+    }
+
+    private void evaluate(int expected) {
+        CommandResult.run(
+                expected,
+                "eval",
+                temp.resolve("report.json").toString(),
+                "--policy",
+                Path.of("policies/quantum_safe.yaml").toString());
     }
 
     private String scan(String kind, Path root, int expected, String... options) throws Exception {

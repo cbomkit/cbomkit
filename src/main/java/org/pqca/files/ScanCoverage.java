@@ -21,8 +21,6 @@ import static org.pqca.CliLogger.LOG;
 
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.util.EnumMap;
 import java.util.StringJoiner;
@@ -90,6 +88,7 @@ public final class ScanCoverage {
     }
 
     public static String cause(IOException error) {
+        if (error instanceof ScanFile.ReplacedException) return "replaced";
         if (error instanceof AccessDeniedException) return "permission denied";
         if (error instanceof NoSuchFileException) return "disappeared";
         return "cannot read";
@@ -101,9 +100,7 @@ public final class ScanCoverage {
 
     public void readFailure(ScanFile file, IOException error) {
         String why = cause(error);
-        if (why.equals("cannot read")
-                && !Files.isRegularFile(file.contents(), LinkOption.NOFOLLOW_LINKS))
-            why = "replaced";
+        if (why.equals("cannot read") && file.isReplaced()) why = "replaced";
         skip(file.path(), Reason.UNREADABLE, why);
     }
 

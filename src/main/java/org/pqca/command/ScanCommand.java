@@ -108,8 +108,11 @@ public final class ScanCommand implements Callable<Integer> {
             try {
                 builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
             } catch (IOException failure) {
+                String cause = CliLogger.storageCause(failure);
                 throw new IOException(
-                        CliLogger.escape(output.toString()) + ": cannot write report");
+                        CliLogger.escape(output.toString())
+                                + ": cannot write report"
+                                + (cause.isEmpty() ? "" : " (" + cause + ")"));
             }
             LOG.info(
                     "Wrote CBOM to {}",

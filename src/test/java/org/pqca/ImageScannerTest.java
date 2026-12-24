@@ -399,6 +399,9 @@ class ImageScannerTest {
                 CommandResult.run(1, "scan", "image", path.toString(), "-o", report.toString());
         assertTrue(failed.err().contains(digest), failed::err);
         assertFalse(failed.err().contains(blob.toString()), failed::err);
+        assertTrue(
+                failed.err().contains("cannot read image layer (download or digest check failed)"),
+                failed::err);
         assertEquals("previous report", Files.readString(report));
     }
 
