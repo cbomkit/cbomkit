@@ -147,11 +147,15 @@ public final class ScanContext {
             output.accept(List.copyOf(certifiedKeys));
         }
 
-        // Signatures reference their digests, so publish both material components explicitly.
+        // Publish each reference target explicitly. TSA signatures are in cmsSignatures too.
         if (!cmsSignatures.isEmpty()) {
             var nodes = new ArrayList<INode>();
             for (var observed : cmsSignatures) {
                 nodes.addAll(observed.signature().getDigests());
+                for (var timestamp : observed.signature().getTimestamps()) {
+                    nodes.addAll(timestamp.getMessageImprints());
+                    nodes.add(timestamp);
+                }
                 nodes.add(observed.signature());
             }
             output.accept(nodes);

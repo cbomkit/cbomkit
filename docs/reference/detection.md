@@ -60,7 +60,14 @@ For each readable top-level `SignerInfo` in [CMS `SignedData`](https://www.rfc-e
 
 The signature records `cbomkit:signerIssuer` and `cbomkit:signerSerialNumber`, or `cbomkit:signerSubjectKeyIdentifier`. Serial numbers and key identifiers use hexadecimal. If the identifier matches exactly one certificate component anywhere in the scan, the signature links to it and can use its subject key's curve or size. The signature depends on its algorithm, digest and any matched certificate. CycloneDX 1.7 also labels these links `algorithm`, `digest` and `signer`.
 
-The scanner needs neither detached content nor an embedded certificate. It does not verify the CMS signature or retain the signed content, digest bytes or signature bytes. It skips unreadable entries individually and warns if a bundle exceeds the limit of 256 signer entries. It does not follow nested signatures or time-stamp attributes.
+When a signer's unsigned attributes include an [RFC 3161 signature time stamp](https://www.rfc-editor.org/rfc/rfc3161#appendix-A), the signature links to a `token`. CycloneDX 1.7 labels this link `timestamp`. The token links to two components:
+
+- The **message imprint** is a `digest` of the document signature bytes. It has its own hash algorithm.
+- The **time-stamp authority's signature** covers the token's `TSTInfo`. It links to its own content digest and to the authority's certificate when the signer identifier matches uniquely.
+
+The scanner needs neither detached content nor an embedded certificate. It does not verify signatures, time stamps or message imprints. It omits signed content, token bytes, digest values and signature bytes from the report.
+
+For each CMS container, the scanner examines up to 256 top-level signers and, across those signers, up to 256 unsigned attributes and 256 signature time-stamp values. It warns if a limit is exceeded. Unreadable entries count toward the limits and are skipped individually. The scanner stops at the authority's signature without following its unsigned attributes.
 
 ## Encrypted keys
 

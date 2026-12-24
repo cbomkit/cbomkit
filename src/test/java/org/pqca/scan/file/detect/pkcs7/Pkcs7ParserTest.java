@@ -24,6 +24,9 @@ import static org.pqca.scan.file.detect.DetectorTestSupport.detect;
 import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.material.DigestMaterial;
 import com.ibm.mapper.model.material.SignatureMaterial;
+import com.ibm.mapper.model.material.TokenMaterial;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.Arrays;
 import java.util.List;
 import org.bouncycastle.asn1.ASN1Encodable;
@@ -35,11 +38,15 @@ import org.bouncycastle.asn1.DERSequence;
 import org.bouncycastle.asn1.DERTaggedObject;
 import org.bouncycastle.asn1.cms.CMSObjectIdentifiers;
 import org.bouncycastle.asn1.cms.ContentInfo;
+import org.bouncycastle.asn1.cms.SignedData;
+import org.bouncycastle.asn1.cms.SignerInfo;
 import org.junit.jupiter.api.Test;
+import org.pqca.CliLogger;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.scan.file.detect.DetectorTestSupport.Findings;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
+import org.pqca.scan.file.detect.pem.PemDetector;
 
 class Pkcs7ParserTest {
     private static Findings parse(byte[] der) {
@@ -141,6 +148,105 @@ class Pkcs7ParserTest {
         assertEquals(
                 List.of(DigestMaterial.class, SignatureMaterial.class),
                 findings.nodes().stream().map(Object::getClass).toList());
+    }
+
+    @Test
+    void anUnmappableAuthoritySignerContributesNeitherTokenNorCertificates() throws Exception {
+        // A structurally readable SignerInfo can still have an empty signature.
+        var signed = sign(false, List.of(), signer("doc", "secp256r1", "SHA512withECDSA", false));
+        var original = SignerInfo.getInstance(signed.getSignerInfos().getObjectAt(0));
+        var token = timestampToken(original, timestampAuthority(), true);
+        var inner = SignedData.getInstance(token.getContent());
+        var tsa = ASN1Sequence.getInstance(inner.getSignerInfos().getObjectAt(0)).toArray();
+        tsa[tsa.length - 1] = new DEROctetString(new byte[0]);
+        var invalid = ContentInfo.getInstance(replaceSigners(inner, new DERSequence(tsa)));
+
+        // Reject the whole token, including any embedded certificates, without losing the document.
+        var stamped = withUnsignedAttributes(original, timestamps(invalid));
+        var findings = parse(replaceSigners(signed, stamped));
+        assertEquals(
+                List.of(DigestMaterial.class, SignatureMaterial.class),
+                findings.nodes().stream().map(Object::getClass).toList());
+        assertTrue(((SignatureMaterial) findings.nodes().getLast()).getTimestamps().isEmpty());
+    }
+
+    @Test
+    void keepsMultipleTimestampsWithoutFollowingTheirOwnUnsignedAttributes() throws Exception {
+        // The only embedded certificate is in a second level of time stamps.
+        var signed = sign(false, List.of(), signer("doc", "secp256r1", "SHA512withECDSA", false));
+        var original = SignerInfo.getInstance(signed.getSignerInfos().getObjectAt(0));
+        var authority = timestampAuthority();
+        var token = timestampToken(original, authority, false);
+        var inner = SignedData.getInstance(token.getContent());
+        var tsa = SignerInfo.getInstance(inner.getSignerInfos().getObjectAt(0));
+        var nested = withUnsignedAttributes(tsa, timestamps(timestampToken(tsa, authority, true)));
+        var second = ContentInfo.getInstance(replaceSigners(inner, nested));
+
+        // Both outer tokens cover the same bytes but have distinct complete encodings.
+        var stamped = withUnsignedAttributes(original, timestamps(token, second));
+        var nodes = parse(replaceSigners(signed, stamped)).nodes();
+        var tokens =
+                nodes.stream()
+                        .filter(TokenMaterial.class::isInstance)
+                        .map(TokenMaterial.class::cast)
+                        .toList();
+        assertEquals(2, tokens.size());
+        assertNotEquals(tokens.getFirst().getIdentity(), tokens.getLast().getIdentity());
+        assertEquals(3, nodes.stream().filter(SignatureMaterial.class::isInstance).count());
+        assertTrue(nodes.stream().noneMatch(Certificate.class::isInstance));
+        for (var timestamp : tokens) {
+            var signature = timestamp.getSignatures().getFirst();
+            assertTrue(signature.getTimestamps().isEmpty());
+            assertTrue(signature.getSigners().isEmpty());
+        }
+    }
+
+    @Test
+    void boundsUnsignedAttributesAndTokenValuesAcrossSigners() throws Exception {
+        // Fill each limit with 255 malformed entries followed by one readable token.
+        var signed = sign(false, List.of(), signer("doc", "secp256r1", "SHA512withECDSA", false));
+        var original = SignerInfo.getInstance(signed.getSignerInfos().getObjectAt(0));
+        var token = timestampToken(original, timestampAuthority(), false);
+        var entries = new ASN1Encodable[256];
+        Arrays.fill(entries, new DERSequence());
+        entries[255] = timestamps(token);
+        var manyAttributes = withUnsignedAttributes(original, entries);
+        entries[255] = token;
+        var manyValues = withUnsignedAttributes(original, timestamps(entries));
+
+        // The second signer survives even though its token is beyond the container's limit.
+        var second = withUnsignedAttributes(original, timestamps(token));
+        for (var first : List.of(manyAttributes, manyValues)) {
+            var bytes = replaceSigners(signed, first, second);
+            var log = new StringWriter();
+            var nodes = CliLogger.LOG.withWriter(new PrintWriter(log), () -> parse(bytes)).nodes();
+            assertEquals(1, nodes.stream().filter(TokenMaterial.class::isInstance).count());
+            assertEquals(3, nodes.stream().filter(SignatureMaterial.class::isInstance).count());
+            assertEquals(1, log.toString().lines().count());
+            assertTrue(log.toString().contains("[WARN] bundle.p7b: reading only the first 256"));
+        }
+    }
+
+    @Test
+    void timestampLimitsResetForEachCmsBlockInOneFile() throws Exception {
+        // Use exactly 256 attributes and 256 malformed time-stamp values in the first block.
+        var signed = sign(false, List.of(), signer("doc", "secp256r1", "SHA512withECDSA", false));
+        var original = SignerInfo.getInstance(signed.getSignerInfos().getObjectAt(0));
+        var attributes = new ASN1Encodable[256];
+        Arrays.fill(attributes, timestamps(new DERSequence()));
+        var first = replaceSigners(signed, withUnsignedAttributes(original, attributes));
+
+        // The second block should still report its token without a limit warning.
+        var token = timestampToken(original, timestampAuthority(), false);
+        var second = replaceSigners(signed, withUnsignedAttributes(original, timestamps(token)));
+        var pem = Pkcs7Bundles.pem("CMS", first) + Pkcs7Bundles.pem("CMS", second);
+        var file = FileContent.ofText("bundle.pem", pem);
+        var log = new StringWriter();
+        var findings =
+                CliLogger.LOG.withWriter(
+                        new PrintWriter(log), () -> detect(new PemDetector(), file));
+        assertEquals(1, findings.nodes().stream().filter(TokenMaterial.class::isInstance).count());
+        assertEquals("", log.toString());
     }
 
     @Test

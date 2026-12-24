@@ -20,6 +20,7 @@ package org.pqca.scan.file.material;
 import com.ibm.mapper.model.Sha256Fingerprint;
 import com.ibm.mapper.model.material.DigestMaterial;
 import com.ibm.mapper.model.material.SignatureMaterial;
+import com.ibm.mapper.model.material.TokenMaterial;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
@@ -31,8 +32,10 @@ import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1OctetString;
 import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.ASN1TaggedObject;
+import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.asn1.cms.IssuerAndSerialNumber;
 import org.bouncycastle.asn1.cms.SignerInfo;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 
 /**
  * One CMS signature and the signer identifier declared by its SignerInfo. No content, attributes or
@@ -56,9 +59,22 @@ public record ObservedCmsSignature(
 
     public record SubjectKeyId(@Nonnull String hex) implements SignerIdentifier {}
 
+    /** Distinguishes document and time-stamp signers in signature and digest evidence. */
+    public enum SignerRole {
+        DOCUMENT("CMS"),
+        TIMESTAMP_AUTHORITY("RFC 3161 token");
+
+        @Nonnull private final String label;
+
+        SignerRole(@Nonnull String label) {
+            this.label = label;
+        }
+    }
+
     @Nonnull
     public static ObservedCmsSignature from(
-            @Nonnull SignerInfo info, @Nonnull DetectionLocation source) throws IOException {
+            @Nonnull SignerInfo info, @Nonnull DetectionLocation source, @Nonnull SignerRole role)
+            throws IOException {
         // A certificate can sign more than once. Group only copies of the complete SignerInfo.
         if (info.getEncryptedDigest().getOctets().length == 0) {
             throw new IllegalArgumentException("Empty CMS signature");
@@ -67,7 +83,7 @@ public record ObservedCmsSignature(
         String identity = Sha256Fingerprint.of(info.getEncoded(ASN1Encoding.DER)).hex();
 
         // The content digest is a separate field, even for schemes that also name a hash.
-        var digestLocation = KeyMapper.withRole(source, "CMS content digest");
+        var digestLocation = KeyMapper.withRole(source, role.label + " content digest");
         var hash = Asn1AlgorithmMapper.digestAlgorithm(info.getDigestAlgorithm(), digestLocation);
         var digest =
                 DigestMaterial.builder(digestLocation)
@@ -77,7 +93,7 @@ public record ObservedCmsSignature(
                         .build();
 
         // Attach the declared scheme and digest to the same signature occurrence.
-        var location = KeyMapper.withRole(source, "CMS signature");
+        var location = KeyMapper.withRole(source, role.label + " signature");
         var algorithm =
                 Asn1AlgorithmMapper.cmsSignatureAlgorithm(
                         info.getDigestEncryptionAlgorithm(), info.getDigestAlgorithm(), location);
@@ -99,6 +115,38 @@ public record ObservedCmsSignature(
                     signature.addProperty("cbomkit:signerSubjectKeyIdentifier", id.hex());
         }
         return new ObservedCmsSignature(signature, identifier);
+    }
+
+    /** Attach a token and return its signer for the same scan-wide certificate lookup. */
+    @Nonnull
+    public ObservedCmsSignature addTimestamp(
+            @Nonnull ContentInfo token,
+            @Nonnull AlgorithmIdentifier imprint,
+            @Nonnull SignerInfo signer)
+            throws IOException {
+        // Group copies by the complete token, even when several tokens use the same imprint.
+        var source = signature.getDetectionContext();
+        String identity = Sha256Fingerprint.of(token.getEncoded(ASN1Encoding.DER)).hex();
+        var timestamp =
+                TokenMaterial.builder(KeyMapper.withRole(source, "RFC 3161 time stamp"))
+                        .identity(identity)
+                        .format("RFC 3161")
+                        .build();
+
+        // Keep the imprint separate from both the document digest and the token signer's digest.
+        var location = KeyMapper.withRole(source, "RFC 3161 message imprint");
+        timestamp.addMessageImprint(
+                DigestMaterial.builder(location)
+                        .identity(identity)
+                        .format("RFC 3161")
+                        .algorithm(Asn1AlgorithmMapper.digestAlgorithm(imprint, location))
+                        .build());
+
+        // Link the token only after its signature and imprint have both been decoded.
+        var authority = from(signer, source, SignerRole.TIMESTAMP_AUTHORITY);
+        timestamp.addSignature(authority.signature());
+        signature.addTimestamp(timestamp);
+        return authority;
     }
 
     /** RFC 5652 section 5.3 ties the SignerInfo version to the choice of identifier. */
