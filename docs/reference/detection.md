@@ -29,7 +29,7 @@ Each key points to its assignment. The report omits private and preshared values
 
 **Embedded material.** The scanner reads indented PEM in YAML and strings with escaped line breaks or JSON escapes. Evidence points to the original `BEGIN` marker.
 
-**Kubernetes.** The scanner decodes one layer of base64 in `Secret.data` and `ConfigMap.binaryData`, both in standalone resources and in YAML or JSON lists. It also decodes the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates, CMS signatures and stores point to the start of the encoded value. Credential rules still check other fields on the same line.
+**Kubernetes.** The scanner decodes one layer of base64 in `Secret.data` and `ConfigMap.binaryData`, both in standalone resources and in YAML or JSON lists. It also decodes the kubeconfig fields `certificate-authority-data`, `client-certificate-data` and `client-key-data`. Keys, certificates, CMS and OpenPGP signatures and stores point to the start of the encoded value. Credential rules still check other fields on the same line.
 
 In a `List`, each Secret or ConfigMap needs `apiVersion: v1` and `kind`. In `SecretList` and `ConfigMapList`, items can omit both fields. If Fabric8 cannot parse a list, the scanner skips that list and continues with the next document.
 
@@ -78,6 +78,18 @@ Each top-level signature in the block links to a separate `digest` for each reco
 The scanner pairs files directly in the same `META-INF` directory, ignoring case in the base name and extensions. An unmatched `.SF` file or multiple matching `.SF` files contribute no digests. A readable `.RSA`, `.DSA` or `.EC` block still reports its CMS signatures.
 
 The scanner reads up to 256 lines of the main section starting with `Signature-Version: 1.0`, counting continuation lines. It warns if the section exceeds that limit. It skips malformed or unsupported digests, `*-Digest-Manifest-Main-Attributes` and individual entry digests. It does not retain digest values or verify the manifest or signature.
+
+## OpenPGP signatures
+
+The scanner reads binary and ASCII-armored detached signatures, clear-signed text and inline signed messages. Each [document signature packet](https://www.rfc-editor.org/rfc/rfc9580#section-5.2) contributes a `signature` and a `digest`. For example, an Ed25519 signature can declare SHA-256 as its document hash. One-pass headers, key certifications and subkey bindings contribute no document signatures.
+
+Copies of the same signature packet body share components, with evidence for each location. For clear-signed text, the evidence points to `-----BEGIN PGP SIGNATURE-----`. The scanner reads the hash algorithm from the signature packet. The detached document and signer key can both be absent.
+
+The signature records `cbomkit:signerKeyId` and `cbomkit:signerFingerprint` in hexadecimal when present. The scanner matches the OpenPGP fingerprint of a primary key or subkey anywhere in the scan. It uses the 64-bit key ID only when the signature has no fingerprint. Missing, conflicting or ambiguous identifiers leave the signature unlinked. CycloneDX 1.6 and 1.7 include dependencies on the signature algorithm, digest and any matched key. Version 1.7 also labels these links `algorithm`, `digest` and `signer`.
+
+The scanner examines up to 256 message and signature packets per input, including malformed packets. It reads one layer of compression with a total limit of 4 MiB of decompressed data and skips signature bodies over 256 KiB. If a packet is malformed, the scanner keeps earlier signatures and continues when it can locate the next packet or armor block.
+
+The scanner does not decrypt messages or verify signatures. The signature report omits signed content, user IDs, digest values and signature bytes.
 
 ## Encrypted keys
 

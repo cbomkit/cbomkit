@@ -35,6 +35,8 @@ import org.pqca.scan.file.detect.ArmoredBlockLocator.Block;
 import org.pqca.scan.file.material.ConfigurationMapper;
 import org.pqca.scan.file.material.ObservedCertificate;
 import org.pqca.scan.file.material.ObservedCmsSignature;
+import org.pqca.scan.file.material.ObservedOpenPgpKey;
+import org.pqca.scan.file.material.ObservedOpenPgpSignature;
 
 /**
  * Collects detector findings for one file or decoded value. After detection, {@link #evaluate()}
@@ -65,6 +67,8 @@ public final class FileContext implements Detector.Findings {
 
     // Signatures, certificate issuers and trust can depend on other files in the scan.
     @Nonnull private final List<ObservedCmsSignature> cmsSignatures = new ArrayList<>();
+    @Nonnull private final List<ObservedOpenPgpKey> openPgpKeys = new ArrayList<>();
+    @Nonnull private final List<ObservedOpenPgpSignature> openPgpSignatures = new ArrayList<>();
     @Nonnull private final List<DigestMaterial> jarManifestDigests = new ArrayList<>();
     @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
     @Nonnull private final List<TrustAnchor> trustAnchors = new ArrayList<>();
@@ -139,6 +143,19 @@ public final class FileContext implements Detector.Findings {
     }
 
     @Override
+    public void addOpenPgpKey(@Nonnull ObservedOpenPgpKey key, @Nonnull FindingLocation location) {
+        openPgpKeys.add(key);
+        addKey(key.key(), location);
+    }
+
+    @Override
+    public void addOpenPgpSignature(
+            @Nonnull ObservedOpenPgpSignature signature, @Nonnull FindingLocation location) {
+        openPgpSignatures.add(signature);
+        coverMaterial(location);
+    }
+
+    @Override
     public void addCertificate(
             @Nonnull ObservedCertificate certificate, @Nonnull FindingLocation location) {
         certificates.add(certificate);
@@ -198,6 +215,7 @@ public final class FileContext implements Detector.Findings {
                 && embedded.keys.isEmpty()
                 && embedded.certifiedKeys.isEmpty()
                 && embedded.cmsSignatures.isEmpty()
+                && embedded.openPgpSignatures.isEmpty()
                 && embedded.certificates.isEmpty()) {
             return;
         }
@@ -206,6 +224,8 @@ public final class FileContext implements Detector.Findings {
         keys.addAll(embedded.keys);
         certifiedKeys.addAll(embedded.certifiedKeys);
         cmsSignatures.addAll(embedded.cmsSignatures);
+        openPgpKeys.addAll(embedded.openPgpKeys);
+        openPgpSignatures.addAll(embedded.openPgpSignatures);
         certificates.addAll(embedded.certificates);
         coverMaterial(location);
     }
@@ -246,6 +266,16 @@ public final class FileContext implements Detector.Findings {
     @Nonnull
     List<ObservedCmsSignature> cmsSignatures() {
         return cmsSignatures;
+    }
+
+    @Nonnull
+    List<ObservedOpenPgpKey> openPgpKeys() {
+        return openPgpKeys;
+    }
+
+    @Nonnull
+    List<ObservedOpenPgpSignature> openPgpSignatures() {
+        return openPgpSignatures;
     }
 
     @Nonnull

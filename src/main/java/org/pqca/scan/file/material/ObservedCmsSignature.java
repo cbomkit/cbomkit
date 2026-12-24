@@ -177,6 +177,6 @@ public record ObservedCmsSignature(
     public void link(@Nonnull ObservedCertificate certificate) {
         signature.addSigner(certificate.node());
         var key = certificate.node().getSubjectPublicKey().orElseThrow();
-        CertificateSignatureMapper.useSigningKey(signature.getAlgorithm().orElseThrow(), key);
+        SignatureAlgorithmMapper.useSigningKey(signature.getAlgorithm().orElseThrow(), key);
     }
 }

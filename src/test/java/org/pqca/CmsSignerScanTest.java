@@ -515,31 +515,4 @@ class CmsSignerScanTest {
     private JsonNode both(Version version, Map<String, byte[]> files) throws Exception {
         return directoryAndImage(temp, version, files);
     }
-
-    private static JsonNode linkedMaterial(JsonNode report, JsonNode owner, String type) {
-        return only(
-                dependencies(report, owner, MATERIAL).stream()
-                        .filter(c -> type.equals(c.at(MATERIAL + "/type").asText()))
-                        .toList());
-    }
-
-    private static Map<String, String> links(JsonNode signature) {
-        return signature
-                .at(MATERIAL + "/relatedCryptographicAssets")
-                .valueStream()
-                .collect(
-                        Collectors.toMap(
-                                link -> link.required("type").asText(),
-                                link -> link.required("ref").asText()));
-    }
-
-    private static String property(JsonNode signature, String name) {
-        return only(signature
-                        .path("properties")
-                        .valueStream()
-                        .filter(p -> name.equals(p.path("name").asText()))
-                        .toList())
-                .required("value")
-                .asText();
-    }
 }

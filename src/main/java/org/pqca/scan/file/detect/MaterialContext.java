@@ -22,6 +22,8 @@ import com.ibm.mapper.model.material.DigestMaterial;
 import jakarta.annotation.Nonnull;
 import org.pqca.scan.file.material.ObservedCertificate;
 import org.pqca.scan.file.material.ObservedCmsSignature;
+import org.pqca.scan.file.material.ObservedOpenPgpKey;
+import org.pqca.scan.file.material.ObservedOpenPgpSignature;
 
 /** Reports keys, certificates, signatures and digests found in a file. */
 public interface MaterialContext extends KeyContext, CertificateContext {
@@ -31,6 +33,13 @@ public interface MaterialContext extends KeyContext, CertificateContext {
 
     /** A JAR signature file declares manifest digests for a separate CMS signature block. */
     void addJarManifestDigest(@Nonnull DigestMaterial digest, @Nonnull FindingLocation location);
+
+    /** Keep the OpenPGP packet identifiers alongside the reported primary key or subkey. */
+    void addOpenPgpKey(@Nonnull ObservedOpenPgpKey key, @Nonnull FindingLocation location);
+
+    /** A document signature may identify a key in a separate OpenPGP key ring. */
+    void addOpenPgpSignature(
+            @Nonnull ObservedOpenPgpSignature signature, @Nonnull FindingLocation location);
 
     /**
      * Reports a key that depends on a certificate already added to this context, such as a JSON Web

@@ -20,8 +20,8 @@ package org.pqca.scan.file.material;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
-import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.PublicKeyEncryption;
 import com.ibm.mapper.model.algorithms.DSA;
 import com.ibm.mapper.model.algorithms.ECDSA;
@@ -32,11 +32,11 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import org.bouncycastle.cert.X509CertificateHolder;
 
-/** Maps certificate signatures and supplies signing parameters from certificate subject keys. */
-final class CertificateSignatureMapper {
-    private CertificateSignatureMapper() {}
+/** Maps certificate signatures and fills in signature parameters from matched signing keys. */
+final class SignatureAlgorithmMapper {
+    private SignatureAlgorithmMapper() {}
 
-    @Nullable static Algorithm algorithm(
+    @Nullable static Algorithm certificateAlgorithm(
             @Nonnull X509CertificateHolder holder, @Nonnull DetectionLocation location) {
         // The certificate identifies the signature scheme before its issuer is known.
         @Nullable Algorithm signature =
@@ -54,21 +54,17 @@ final class CertificateSignatureMapper {
         return signature;
     }
 
-    static void useSigningKey(@Nonnull Algorithm signature, @Nonnull PublicKey key) {
-        // Only a named EC key can supply an ECDSA curve.
-        if (signature instanceof ECDSA) {
-            key.hasChildOfType(PublicKeyEncryption.class)
-                    .flatMap(algorithm -> algorithm.hasChildOfType(EllipticCurve.class))
-                    .ifPresent(signature::put);
-            return;
-        }
-
-        // A CMS identifier can name a certificate whose key contradicts the declared scheme.
-        var children = key.getChildren().values();
-        if ((isRsa(signature) && children.stream().anyMatch(CertificateSignatureMapper::isRsa))
-                || (signature instanceof DSA
-                        && children.stream().anyMatch(DSA.class::isInstance))) {
-            key.hasChildOfType(KeyLength.class).ifPresent(signature::put);
+    static void useSigningKey(@Nonnull Algorithm signature, @Nonnull Key key) {
+        // A matching identifier alone does not establish that the key fits the declared scheme.
+        for (var child : key.getChildren().values()) {
+            // Certificates carry generic EC keys. OpenPGP distinguishes ECDSA from ECDH.
+            if (signature instanceof ECDSA
+                    && (child.is(PublicKeyEncryption.class) || child instanceof ECDSA)) {
+                child.hasChildOfType(EllipticCurve.class).ifPresent(signature::put);
+            } else if ((isRsa(signature) && isRsa(child))
+                    || (signature instanceof DSA && child instanceof DSA)) {
+                key.hasChildOfType(KeyLength.class).ifPresent(signature::put);
+            }
         }
     }
 
