@@ -19,6 +19,7 @@ package org.pqca.scan.file.material;
 
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.EllipticCurve;
+import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.PublicKeyEncryption;
@@ -31,7 +32,7 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import org.bouncycastle.cert.X509CertificateHolder;
 
-/** Maps certificate signatures and adds parameters from the verified signing key. */
+/** Maps certificate signatures and supplies signing parameters from certificate subject keys. */
 final class CertificateSignatureMapper {
     private CertificateSignatureMapper() {}
 
@@ -43,7 +44,7 @@ final class CertificateSignatureMapper {
                         .orElse(null);
 
         // RFC 8017: the signature is the size of the issuer's modulus rounded up to whole octets.
-        if (signature instanceof RSA || signature instanceof RSAssaPSS) {
+        if (isRsa(signature)) {
             int bytes = holder.getSignature().length;
             if (bytes > 0) {
                 signature.put(new KeyLength(bytes * Byte.SIZE, location));
@@ -54,14 +55,24 @@ final class CertificateSignatureMapper {
     }
 
     static void useSigningKey(@Nonnull Algorithm signature, @Nonnull PublicKey key) {
+        // Only a named EC key can supply an ECDSA curve.
         if (signature instanceof ECDSA) {
             key.hasChildOfType(PublicKeyEncryption.class)
                     .flatMap(algorithm -> algorithm.hasChildOfType(EllipticCurve.class))
                     .ifPresent(signature::put);
-        } else if (signature instanceof RSA
-                || signature instanceof RSAssaPSS
-                || signature instanceof DSA) {
+            return;
+        }
+
+        // A CMS identifier can name a certificate whose key contradicts the declared scheme.
+        var children = key.getChildren().values();
+        if ((isRsa(signature) && children.stream().anyMatch(CertificateSignatureMapper::isRsa))
+                || (signature instanceof DSA
+                        && children.stream().anyMatch(DSA.class::isInstance))) {
             key.hasChildOfType(KeyLength.class).ifPresent(signature::put);
         }
+    }
+
+    private static boolean isRsa(@Nullable INode algorithm) {
+        return algorithm instanceof RSA || algorithm instanceof RSAssaPSS;
     }
 }

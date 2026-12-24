@@ -24,8 +24,6 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.security.Provider;
-import java.util.ArrayList;
-import java.util.List;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.CertException;
 import org.bouncycastle.cert.X509CertificateHolder;
@@ -69,20 +67,6 @@ public record ObservedCertificate(
             throws IOException {
         var node = CertificateMapper.certificate(holder, "DER", location);
         return new ObservedCertificate(node, holder, trustedEntry);
-    }
-
-    /** Map every certificate before the detector claims the bundle's location. */
-    @Nonnull
-    public static List<ObservedCertificate> bundle(
-            @Nonnull List<X509CertificateHolder> holders,
-            @Nonnull String format,
-            @Nonnull DetectionLocation location)
-            throws IOException {
-        var certificates = new ArrayList<ObservedCertificate>(holders.size());
-        for (var holder : holders) {
-            certificates.add(from(holder, format, location));
-        }
-        return certificates;
     }
 
     /** Copies with different OpenSSL trust settings have distinct component identities. */

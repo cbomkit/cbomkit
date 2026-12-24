@@ -42,9 +42,11 @@ public final class DetectorTestSupport {
         var context = new FileContext(file);
         assertDoesNotThrow(() -> new DetectorChain(List.of(detector)).detect(context));
 
-        // Include pending certificates without running other detectors or post-processors.
-        var nodes = new ArrayList<>(context.evaluate());
-        context.certificates().forEach(certificate -> nodes.add(certificate.node()));
+        // Include deferred findings such as CMS signatures without running post-processors.
+        var nodes = new ArrayList<INode>();
+        var scan = new ScanContext(nodes::addAll);
+        scan.accept(context);
+        scan.publish();
         return new Findings(nodes, context);
     }
 

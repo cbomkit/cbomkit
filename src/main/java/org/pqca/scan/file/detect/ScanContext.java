@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.material.ObservedCertificate;
+import org.pqca.scan.file.material.ObservedCmsSignature;
 
 /** State shared by post-processors for one scan. File contents stay in each file's context. */
 public final class ScanContext {
@@ -43,8 +44,9 @@ public final class ScanContext {
     @Nonnull private final Set<String> certificatesWithSigningKey = new HashSet<>();
     @Nonnull private final Set<String> trustAnchors = new HashSet<>();
 
-    // Keys that name a certificate follow it, so their links resolve to the merged component.
+    // Publish keys and signatures after their certificate occurrences have merged.
     @Nonnull private final List<INode> certifiedKeys = new ArrayList<>();
+    @Nonnull private final List<ObservedCmsSignature> cmsSignatures = new ArrayList<>();
 
     @Nonnull private final Map<String, String> properties = new LinkedHashMap<>();
     @Nonnull private final List<CBOMOptions.Tool> tools = new ArrayList<>();
@@ -54,7 +56,8 @@ public final class ScanContext {
     }
 
     void accept(@Nonnull FileContext file) {
-        // Keep certificate evidence and trust declarations for post-processing.
+        // Keep signer claims, certificate evidence and trust declarations for post-processing.
+        cmsSignatures.addAll(file.cmsSignatures());
         file.trustAnchors().forEach(anchor -> trustAnchors.add(anchor.path()));
         file.certificates().forEach(this::addCertificate);
 
@@ -84,6 +87,11 @@ public final class ScanContext {
         // Reuse the signed object while keeping each copy's location and keystore trust.
         var holder = copies.getFirst().holder();
         copies.add(new ObservedCertificate(certificate.node(), holder, certificate.trustedEntry()));
+    }
+
+    @Nonnull
+    public List<ObservedCmsSignature> cmsSignatures() {
+        return Collections.unmodifiableList(cmsSignatures);
     }
 
     /** Resolve each component once, using its first occurrence. */
@@ -137,6 +145,16 @@ public final class ScanContext {
         // Certified keys follow every certificate they can depend on.
         if (!certifiedKeys.isEmpty()) {
             output.accept(List.copyOf(certifiedKeys));
+        }
+
+        // Signatures reference their digests, so publish both material components explicitly.
+        if (!cmsSignatures.isEmpty()) {
+            var nodes = new ArrayList<INode>();
+            for (var observed : cmsSignatures) {
+                nodes.addAll(observed.signature().getDigests());
+                nodes.add(observed.signature());
+            }
+            output.accept(nodes);
         }
 
         // Capture the metadata even when an empty scan produced no findings.

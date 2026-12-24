@@ -26,6 +26,8 @@ import com.ibm.mapper.model.Certificate;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.PrivateKey;
+import com.ibm.mapper.model.material.DigestMaterial;
+import com.ibm.mapper.model.material.SignatureMaterial;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
@@ -33,24 +35,25 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import javax.security.auth.x500.X500Principal;
+import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.DERSequence;
 import org.bouncycastle.asn1.DERSet;
-import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x500.style.BCStyle;
 import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.bouncycastle.cms.CMSSignedData;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPKeyGenerator;
 import org.bouncycastle.openpgp.operator.PGPKeyPairGenerator;
 import org.junit.jupiter.api.Test;
+import org.pqca.fixture.CmsSignatures;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.scan.file.detect.der.DerDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.openpgp.OpenPgpDetector;
 import org.pqca.scan.file.detect.pem.PemDetector;
-import org.pqca.scan.file.detect.pkcs7.Pkcs7Parser;
 
 class MixedFormatsTest {
     @Test
@@ -187,7 +190,7 @@ class MixedFormatsTest {
         byte[] bundle = Pkcs7Bundles.der(List.of(first, new DERSequence(signed)));
 
         // Both entries must survive parsing so the failure occurs during mapping.
-        var holders = Pkcs7Parser.certificates(ContentInfo.getInstance(bundle));
+        var holders = List.copyOf(new CMSSignedData(bundle).getCertificates().getMatches(null));
         assertEquals(2, holders.size());
         assertEquals(first, holders.getFirst().toASN1Structure());
         byte[] subject = holders.getLast().getSubject().getEncoded();
@@ -206,6 +209,16 @@ class MixedFormatsTest {
         assertFalse(pem.claimed(1));
         assertEquals(
                 List.of((int) block.lines().count() + 1), pem.linesForPublicKey(EC_PUBLIC_KEY));
+
+        // A readable signer is independent of the damaged certificate.
+        var signer = CmsSignatures.signer("external", "secp256r1", "SHA256withECDSA", false);
+        var signedData = CmsSignatures.sign(false, holders, signer);
+        var bytes = CmsSignatures.encode(signedData, ASN1Encoding.DER);
+        var signedBundle = scan(FileContent.ofBytes("signed.p7s", bytes));
+        assertTrue(signedBundle.claimed(1));
+        assertEquals(
+                List.of(Certificate.class, DigestMaterial.class, SignatureMaterial.class),
+                signedBundle.nodes().stream().map(Object::getClass).toList());
     }
 
     @Test

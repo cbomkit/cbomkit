@@ -113,7 +113,12 @@ public final class CertificateMapper {
 
     @Nonnull
     private static String name(@Nonnull X500Name name) throws IOException {
-        return new X500Principal(name.getEncoded()).getName(X500Principal.RFC2253, DN_KEYWORDS);
+        return name(new X500Principal(name.getEncoded()));
+    }
+
+    @Nonnull
+    static String name(@Nonnull X500Principal principal) {
+        return principal.getName(X500Principal.RFC2253, DN_KEYWORDS);
     }
 
     /** Decode X.509 facts independently of the schema selected for output. */

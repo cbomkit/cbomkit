@@ -33,6 +33,8 @@ The report includes [Git metadata](reference/reports.md#git-metadata) when avail
 
 Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB.
 
+Both scans read [CMS/PKCS#7 signatures](reference/detection.md#cms-signatures) in DER, BER and PEM, including detached `.p7s` files and the `.RSA`, `.DSA` and `.EC` blocks of an unpacked JAR. The report lists each signer's declared signature and digest algorithms separately from the certificate's own signature. The scanner does not verify CMS signatures, open JAR archives or read manifest digests from `.SF` files.
+
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
 
 ### Container images

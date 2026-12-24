@@ -33,10 +33,11 @@ import java.util.Map;
 import org.pqca.scan.file.detect.ArmoredBlockLocator.Block;
 import org.pqca.scan.file.material.ConfigurationMapper;
 import org.pqca.scan.file.material.ObservedCertificate;
+import org.pqca.scan.file.material.ObservedCmsSignature;
 
 /**
  * Collects detector findings for one file or decoded value. After detection, {@link #evaluate()}
- * resolves overlaps and {@link ScanContext} keeps the certificates and trust declarations.
+ * resolves overlaps and {@link ScanContext} keeps findings that need other files.
  */
 public final class FileContext implements Detector.Findings {
     @Nonnull private final FileContent file;
@@ -61,7 +62,8 @@ public final class FileContext implements Detector.Findings {
     @Nonnull private final List<Key> keys = new ArrayList<>();
     @Nonnull private final List<CertifiedKey> certifiedKeys = new ArrayList<>();
 
-    // Certificate issuers and trust can depend on other files in the scan.
+    // Signing certificates, certificate issuers and trust can depend on other files in the scan.
+    @Nonnull private final List<ObservedCmsSignature> cmsSignatures = new ArrayList<>();
     @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
     @Nonnull private final List<TrustAnchor> trustAnchors = new ArrayList<>();
 
@@ -117,6 +119,13 @@ public final class FileContext implements Detector.Findings {
             @Nonnull FindingLocation location) {
         // The scan publishes the key after the certificate so the link reaches its component.
         certifiedKeys.add(new CertifiedKey(key, certificate));
+        coverMaterial(location);
+    }
+
+    @Override
+    public void addCmsSignature(
+            @Nonnull ObservedCmsSignature signature, @Nonnull FindingLocation location) {
+        cmsSignatures.add(signature);
         coverMaterial(location);
     }
 
@@ -179,6 +188,7 @@ public final class FileContext implements Detector.Findings {
         if (!embedded.wholeFileCovered
                 && embedded.keys.isEmpty()
                 && embedded.certifiedKeys.isEmpty()
+                && embedded.cmsSignatures.isEmpty()
                 && embedded.certificates.isEmpty()) {
             return;
         }
@@ -186,6 +196,7 @@ public final class FileContext implements Detector.Findings {
         // Every finding in the decoded value belongs to the same field in the parent file.
         keys.addAll(embedded.keys);
         certifiedKeys.addAll(embedded.certifiedKeys);
+        cmsSignatures.addAll(embedded.cmsSignatures);
         certificates.addAll(embedded.certificates);
         coverMaterial(location);
     }
@@ -221,6 +232,11 @@ public final class FileContext implements Detector.Findings {
                 || materialLines.get(line)
                 || partialMaterialLines.get(line)
                 || credentialLines.get(line);
+    }
+
+    @Nonnull
+    List<ObservedCmsSignature> cmsSignatures() {
+        return cmsSignatures;
     }
 
     @Nonnull
