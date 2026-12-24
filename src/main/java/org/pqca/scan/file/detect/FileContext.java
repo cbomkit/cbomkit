@@ -22,6 +22,7 @@ import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.PrivateKey;
+import com.ibm.mapper.model.material.DigestMaterial;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
@@ -62,8 +63,9 @@ public final class FileContext implements Detector.Findings {
     @Nonnull private final List<Key> keys = new ArrayList<>();
     @Nonnull private final List<CertifiedKey> certifiedKeys = new ArrayList<>();
 
-    // Signing certificates, certificate issuers and trust can depend on other files in the scan.
+    // Signatures, certificate issuers and trust can depend on other files in the scan.
     @Nonnull private final List<ObservedCmsSignature> cmsSignatures = new ArrayList<>();
+    @Nonnull private final List<DigestMaterial> jarManifestDigests = new ArrayList<>();
     @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
     @Nonnull private final List<TrustAnchor> trustAnchors = new ArrayList<>();
 
@@ -126,6 +128,13 @@ public final class FileContext implements Detector.Findings {
     public void addCmsSignature(
             @Nonnull ObservedCmsSignature signature, @Nonnull FindingLocation location) {
         cmsSignatures.add(signature);
+        coverMaterial(location);
+    }
+
+    @Override
+    public void addJarManifestDigest(
+            @Nonnull DigestMaterial digest, @Nonnull FindingLocation location) {
+        jarManifestDigests.add(digest);
         coverMaterial(location);
     }
 
@@ -237,6 +246,11 @@ public final class FileContext implements Detector.Findings {
     @Nonnull
     List<ObservedCmsSignature> cmsSignatures() {
         return cmsSignatures;
+    }
+
+    @Nonnull
+    List<DigestMaterial> jarManifestDigests() {
+        return jarManifestDigests;
     }
 
     @Nonnull

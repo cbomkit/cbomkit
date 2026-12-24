@@ -24,7 +24,6 @@ import static org.pqca.fixture.CmsSignatures.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Nonnull;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.Base64;
@@ -52,10 +51,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.pqca.fixture.JsonWebKeys;
 import org.pqca.fixture.Pkcs7Bundles;
-import org.pqca.scan.file.image.ImageScanner;
 
 class CmsSignerScanTest {
-    private static final String MATERIAL = "/cryptoProperties/relatedCryptoMaterialProperties";
     private static final String CERTIFICATE = "/cryptoProperties/certificateProperties";
     @Nonnull @TempDir Path temp;
 
@@ -516,36 +513,7 @@ class CmsSignerScanTest {
     }
 
     private JsonNode both(Version version, Map<String, byte[]> files) throws Exception {
-        // Use the same relative paths in the directory and image.
-        Path root = Files.createDirectory(temp.resolve("root"));
-        for (var entry : files.entrySet()) {
-            Path file = root.resolve(entry.getKey());
-            Files.createDirectories(file.getParent());
-            Files.write(file, entry.getValue());
-        }
-        Path layout = temp.resolve("layout");
-        OciImages.write(layout, files);
-
-        // Compare all components, evidence and links after normalizing generated references.
-        var report = directory(root, version);
-        var image = scan(new ImageScanner(), layout, version);
-        assertEquals(graph(report), graph(image));
-        return report;
-    }
-
-    private static List<JsonNode> materials(JsonNode report, String type) {
-        return report.path("components")
-                .valueStream()
-                .filter(c -> type.equals(c.at(MATERIAL + "/type").asText()))
-                .toList();
-    }
-
-    private static List<JsonNode> dependencies(JsonNode report, JsonNode component, String path) {
-        var components = byReference(report);
-        return dependsOn(report, component).stream()
-                .map(components::get)
-                .filter(c -> c.at(path).isObject())
-                .toList();
+        return directoryAndImage(temp, version, files);
     }
 
     private static JsonNode linkedMaterial(JsonNode report, JsonNode owner, String type) {
@@ -553,10 +521,6 @@ class CmsSignerScanTest {
                 dependencies(report, owner, MATERIAL).stream()
                         .filter(c -> type.equals(c.at(MATERIAL + "/type").asText()))
                         .toList());
-    }
-
-    private static JsonNode algorithm(Map<String, JsonNode> components, JsonNode material) {
-        return components.get(material.at(MATERIAL + "/algorithmRef").asText());
     }
 
     private static Map<String, String> links(JsonNode signature) {
@@ -577,14 +541,5 @@ class CmsSignerScanTest {
                         .toList())
                 .required("value")
                 .asText();
-    }
-
-    private static String ref(JsonNode component) {
-        return component.required("bom-ref").asText();
-    }
-
-    private static <T> T only(List<T> items) {
-        assertEquals(1, items.size(), items::toString);
-        return items.getFirst();
     }
 }

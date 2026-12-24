@@ -20,6 +20,7 @@ package org.pqca.fixture;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.util.Date;
 import java.util.List;
@@ -70,8 +71,16 @@ public final class CmsSignatures {
     public static Signer signer(String name, String key, String algorithm, boolean byKeyId)
             throws Exception {
         // The certificate and document use independently chosen algorithms.
-        var pair = JsonWebKeys.pair(key);
-        String scheme = key.equals("RSA") ? "SHA256withRSA" : "SHA384withECDSA";
+        var pair =
+                key.equals("DSA")
+                        ? KeyPairGenerator.getInstance("DSA").generateKeyPair()
+                        : JsonWebKeys.pair(key);
+        String scheme =
+                switch (key) {
+                    case "RSA" -> "SHA256withRSA";
+                    case "DSA" -> "SHA256withDSA";
+                    default -> "SHA384withECDSA";
+                };
         var certificate =
                 certificateBuilder(name, pair)
                         .build(new JcaContentSignerBuilder(scheme).build(pair.getPrivate()));

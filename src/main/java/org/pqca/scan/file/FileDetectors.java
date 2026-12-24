@@ -31,6 +31,7 @@ import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
 import org.pqca.scan.file.detect.debian.DebianTrustDetector;
 import org.pqca.scan.file.detect.der.DerDetector;
+import org.pqca.scan.file.detect.jar.JarSignatureDetector;
 import org.pqca.scan.file.detect.jwk.JsonWebKeyDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.kubernetes.KubernetesDetector;
@@ -40,6 +41,7 @@ import org.pqca.scan.file.detect.openssl.OpenSslConfigDetector;
 import org.pqca.scan.file.detect.pem.PemDetector;
 import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
 import org.pqca.scan.file.detect.postprocess.CmsSignerResolver;
+import org.pqca.scan.file.detect.postprocess.JarSignatureResolver;
 import org.pqca.scan.file.detect.postprocess.PublicCertificateAuthorityResolver;
 import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 import org.pqca.scan.file.detect.wireguard.WireGuardDetector;
@@ -70,8 +72,10 @@ public final class FileDetectors {
         // Decoded fields use only the material formats shared with the outer file.
         var embeddedDetectors = new DetectorChain(formats);
 
-        // Only the outer file supplies Kubernetes fields, trust, credentials and configuration.
+        // Only outer files supply JAR paths, Kubernetes fields, trust, credentials and
+        // configuration.
         var detectors = new ArrayList<>(formats);
+        detectors.add(new JarSignatureDetector());
         detectors.add(new KubernetesDetector());
         detectors.add(new DebianTrustDetector(directoryRoot));
         detectors.add(new CredentialDetector(options.confidence()));
@@ -84,6 +88,7 @@ public final class FileDetectors {
                 List.of(
                         new CertificateIssuerResolver(),
                         new CmsSignerResolver(),
+                        new JarSignatureResolver(),
                         new TrustAnchorResolver(options.trustStores(), directoryRoot),
                         new PublicCertificateAuthorityResolver(options.ccadb())),
                 output);

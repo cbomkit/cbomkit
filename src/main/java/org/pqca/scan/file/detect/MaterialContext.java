@@ -18,15 +18,19 @@
 package org.pqca.scan.file.detect;
 
 import com.ibm.mapper.model.Key;
+import com.ibm.mapper.model.material.DigestMaterial;
 import jakarta.annotation.Nonnull;
 import org.pqca.scan.file.material.ObservedCertificate;
 import org.pqca.scan.file.material.ObservedCmsSignature;
 
-/** Reports keys, certificates and signatures from containers such as PEM and DER. */
+/** Reports keys, certificates, signatures and digests found in a file. */
 public interface MaterialContext extends KeyContext, CertificateContext {
     /** A CMS signature may identify a signing certificate elsewhere in the scan. */
     void addCmsSignature(
             @Nonnull ObservedCmsSignature signature, @Nonnull FindingLocation location);
+
+    /** A JAR signature file declares manifest digests for a separate CMS signature block. */
+    void addJarManifestDigest(@Nonnull DigestMaterial digest, @Nonnull FindingLocation location);
 
     /**
      * Reports a key that depends on a certificate already added to this context, such as a JSON Web
