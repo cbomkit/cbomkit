@@ -86,6 +86,6 @@ public record ObservedCertificate(
 
     public void useSigningKey(@Nonnull PublicKey key) {
         node.getSignatureAlgorithm()
-                .ifPresent(signature -> CertificateSignatureMapper.useSigningKey(signature, key));
+                .ifPresent(signature -> SignatureAlgorithmMapper.useSigningKey(signature, key));
     }
 }

@@ -18,14 +18,14 @@
 package org.pqca.scan.file.detect.openpgp;
 
 import jakarta.annotation.Nonnull;
-import org.pqca.scan.file.detect.ArmoredKeyContext;
+import org.pqca.scan.file.detect.ArmoredMaterialContext;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 
-/** Recognizes binary key rings and armored OpenPGP key blocks. */
-public final class OpenPgpDetector implements Detector<ArmoredKeyContext> {
+/** Recognizes binary and armored OpenPGP key rings and document signatures. */
+public final class OpenPgpDetector implements Detector<ArmoredMaterialContext> {
     @Override
-    public void detect(@Nonnull FileContent file, @Nonnull ArmoredKeyContext context) {
+    public void detect(@Nonnull FileContent file, @Nonnull ArmoredMaterialContext context) {
         OpenPgpParser.parse(file, context);
     }
 }

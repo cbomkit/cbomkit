@@ -30,6 +30,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.cyclonedx.Version;
 import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanRequest;
@@ -141,6 +142,34 @@ final class ScanReports {
 
     static JsonNode algorithm(Map<String, JsonNode> components, JsonNode material) {
         return components.get(material.at(MATERIAL + "/algorithmRef").asText());
+    }
+
+    static JsonNode linkedMaterial(JsonNode report, JsonNode owner, String type) {
+        return only(
+                dependencies(report, owner, MATERIAL).stream()
+                        .filter(c -> type.equals(c.at(MATERIAL + "/type").asText()))
+                        .toList());
+    }
+
+    /** For fixtures with one related asset per role. */
+    static Map<String, String> links(JsonNode signature) {
+        return signature
+                .at(MATERIAL + "/relatedCryptographicAssets")
+                .valueStream()
+                .collect(
+                        Collectors.toMap(
+                                link -> link.required("type").asText(),
+                                link -> link.required("ref").asText()));
+    }
+
+    static String property(JsonNode signature, String name) {
+        return only(signature
+                        .path("properties")
+                        .valueStream()
+                        .filter(p -> name.equals(p.path("name").asText()))
+                        .toList())
+                .required("value")
+                .asText();
     }
 
     static String ref(JsonNode component) {

@@ -18,7 +18,6 @@
 package org.pqca.scan.file.detect.openpgp;
 
 import com.ibm.mapper.mapper.openpgp.OpenPgpS2kMapper.Specifier;
-import com.ibm.mapper.model.Key;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -26,6 +25,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.bcpg.BCPGInputStream;
@@ -41,17 +41,22 @@ import org.bouncycastle.openpgp.PGPSecretKeyRing;
 import org.bouncycastle.openpgp.PGPUtil;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.jcajce.JcaPGPKeyConverter;
-import org.pqca.scan.file.detect.ArmoredKeyContext;
+import org.pqca.scan.file.detect.ArmoredMaterialContext;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
+import org.pqca.scan.file.material.ObservedOpenPgpKey;
 
-/** Reads armored and binary key rings without decrypting secret packets or exporting user IDs. */
+/** Reads OpenPGP keys and signatures without decrypting packets or exporting user IDs. */
 final class OpenPgpParser {
+    private static final HexFormat HEX = HexFormat.of().withUpperCase();
+
     private OpenPgpParser() {}
 
     /** A primary key or subkey. Only the public part and packet metadata leave the parser. */
     record OpenPgpKey(
             @Nonnull SubjectPublicKeyInfo info,
+            @Nonnull String keyId,
+            @Nonnull String fingerprint,
             int algorithmTag,
             int bits,
             boolean secret,
@@ -72,48 +77,67 @@ final class OpenPgpParser {
         return file.text().orElse("").contains("-----BEGIN PGP ");
     }
 
-    static void parse(@Nonnull FileContent file, @Nonnull ArmoredKeyContext context) {
+    static void parse(@Nonnull FileContent file, @Nonnull ArmoredMaterialContext context) {
         // Only a successfully decoded binary stream can claim the whole input.
+        var limits = new OpenPgpSignatureDecoder.Limits();
         if (hasPacketHeader(file)) {
             var location = FindingLocation.wholeFile();
-            var keys = readKeyRings(file.bytes(), file.location(location));
+            var source = file.location(location);
+            var keys = readKeyRings(file.bytes(), source);
             if (!keys.isEmpty()) {
-                keys.forEach(key -> context.addKey(key, location));
+                keys.forEach(key -> context.addOpenPgpKey(key, location));
+                return;
+            }
+            var signatures = OpenPgpSignatureDecoder.decode(file.bytes(), source, limits);
+            if (!signatures.isEmpty()) {
+                signatures.forEach(signature -> context.addOpenPgpSignature(signature, location));
                 return;
             }
         }
 
-        // A high first bit can also be the start of UTF-8 text containing armored keys.
+        // A high first bit can also be the start of UTF-8 text containing armor.
         if (hasArmor(file)) {
-            parseArmoredBlocks(file, context);
+            parseArmoredBlocks(file, context, limits);
         }
     }
 
     private static void parseArmoredBlocks(
-            @Nonnull FileContent file, @Nonnull ArmoredKeyContext context) {
-        // Ignore other armor, including PGP messages and detached signatures.
+            @Nonnull FileContent file,
+            @Nonnull ArmoredMaterialContext context,
+            @Nonnull OpenPgpSignatureDecoder.Limits limits) {
+        // Clear-signed text has a separate PGP SIGNATURE block. Only that block claims lines.
         for (var block : context.armoredBlocks()) {
-            if (!block.label().equals("PGP PUBLIC KEY BLOCK")
-                    && !block.label().equals("PGP PRIVATE KEY BLOCK")) {
-                continue;
+            var location = block.location();
+            switch (block.label()) {
+                case "PGP PUBLIC KEY BLOCK", "PGP PRIVATE KEY BLOCK" -> {
+                    var keys =
+                            readKeyRings(
+                                    block.text().getBytes(StandardCharsets.UTF_8),
+                                    file.location(location));
+                    keys.forEach(key -> context.addOpenPgpKey(key, location));
+                }
+                case "PGP SIGNATURE", "PGP MESSAGE" -> {
+                    var signatures =
+                            OpenPgpSignatureDecoder.decode(
+                                    block.text().getBytes(StandardCharsets.UTF_8),
+                                    file.location(location),
+                                    limits);
+                    signatures.forEach(
+                            signature -> context.addOpenPgpSignature(signature, location));
+                }
             }
-
-            // Each block has its own source range and can fail independently.
-            byte[] bytes = block.text().getBytes(StandardCharsets.UTF_8);
-            var keys = readKeyRings(bytes, file.location(block.location()));
-            keys.forEach(key -> context.addKey(key, block.location()));
         }
     }
 
     @Nonnull
-    private static List<Key> readKeyRings(
+    private static List<ObservedOpenPgpKey> readKeyRings(
             @Nonnull byte[] bytes, @Nonnull DetectionLocation source) {
         // Binary and armored inputs share the same packet reader.
         try (var input = PGPUtil.getDecoderStream(new ByteArrayInputStream(bytes))) {
             var packets = readKeyPackets(BCPGInputStream.wrap(input));
 
             // Map the entire stream before reporting any key at this location.
-            var keys = new ArrayList<Key>(packets.size());
+            var keys = new ArrayList<ObservedOpenPgpKey>(packets.size());
             for (var packet : packets) {
                 keys.add(OpenPgpKeyMapper.map(packet, source));
             }
@@ -177,6 +201,8 @@ final class OpenPgpParser {
             keys.add(
                     new OpenPgpKey(
                             SubjectPublicKeyInfo.getInstance(publicKey.getEncoded()),
+                            HEX.toHexDigits(key.getKeyID()),
+                            HEX.formatHex(key.getFingerprint()),
                             key.getAlgorithm(),
                             key.getBitStrength(),
                             secret != null,

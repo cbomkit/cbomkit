@@ -35,6 +35,7 @@ import org.pqca.scan.file.detect.openpgp.OpenPgpParser.OpenPgpKey;
 import org.pqca.scan.file.detect.openpgp.OpenPgpParser.OpenPgpProtection;
 import org.pqca.scan.file.material.Asn1AlgorithmMapper;
 import org.pqca.scan.file.material.KeyMapper;
+import org.pqca.scan.file.material.ObservedOpenPgpKey;
 
 /** Resolves the packet's algorithm, role and protection together. */
 final class OpenPgpKeyMapper {
@@ -44,7 +45,7 @@ final class OpenPgpKeyMapper {
     private OpenPgpKeyMapper() {}
 
     @Nonnull
-    static Key map(@Nonnull OpenPgpKey packet, @Nonnull DetectionLocation location)
+    static ObservedOpenPgpKey map(@Nonnull OpenPgpKey packet, @Nonnull DetectionLocation location)
             throws IOException {
         // Refine the public key algorithm with the usage encoded in the OpenPGP packet.
         @Nullable IAlgorithm algorithm =
@@ -73,7 +74,7 @@ final class OpenPgpKeyMapper {
             key.put(new KeyLength(packet.bits(), location));
         }
 
-        return key;
+        return new ObservedOpenPgpKey(key, packet.keyId(), packet.fingerprint());
     }
 
     @Nullable private static SecuredBy securedBy(

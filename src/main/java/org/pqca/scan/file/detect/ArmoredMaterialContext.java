@@ -17,5 +17,5 @@
  */
 package org.pqca.scan.file.detect;
 
-/** PEM blocks can hold keys, certificates and CMS signatures. */
+/** PEM and OpenPGP detectors share the file's armor locations and material reporting. */
 public interface ArmoredMaterialContext extends MaterialContext, ArmoredKeyContext {}

@@ -20,6 +20,7 @@ package org.pqca.scan.file.detect;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.material.DigestMaterial;
+import com.ibm.mapper.model.material.SignatureMaterial;
 import com.ibm.output.cyclondx.CBOMOptions;
 import jakarta.annotation.Nonnull;
 import java.util.ArrayList;
@@ -33,6 +34,8 @@ import java.util.function.Consumer;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.material.ObservedCertificate;
 import org.pqca.scan.file.material.ObservedCmsSignature;
+import org.pqca.scan.file.material.ObservedOpenPgpKey;
+import org.pqca.scan.file.material.ObservedOpenPgpSignature;
 
 /** State shared by post-processors for one scan. File contents stay in each file's context. */
 public final class ScanContext {
@@ -45,9 +48,11 @@ public final class ScanContext {
     @Nonnull private final Set<String> certificatesWithSigningKey = new HashSet<>();
     @Nonnull private final Set<String> trustAnchors = new HashSet<>();
 
-    // Publish keys and signatures after their certificate occurrences have merged.
+    // Keep signer claims and their candidate keys until the walk has finished.
     @Nonnull private final List<INode> certifiedKeys = new ArrayList<>();
     @Nonnull private final List<ObservedCmsSignature> cmsSignatures = new ArrayList<>();
+    @Nonnull private final List<ObservedOpenPgpKey> openPgpKeys = new ArrayList<>();
+    @Nonnull private final List<ObservedOpenPgpSignature> openPgpSignatures = new ArrayList<>();
 
     @Nonnull
     private final Map<String, List<DigestMaterial>> jarManifestDigests = new LinkedHashMap<>();
@@ -62,6 +67,8 @@ public final class ScanContext {
     void accept(@Nonnull FileContext file) {
         // Keep signer claims, certificate evidence and trust declarations for post-processing.
         cmsSignatures.addAll(file.cmsSignatures());
+        openPgpKeys.addAll(file.openPgpKeys());
+        openPgpSignatures.addAll(file.openPgpSignatures());
         if (!file.jarManifestDigests().isEmpty()) {
             jarManifestDigests.put(file.file().path(), List.copyOf(file.jarManifestDigests()));
         }
@@ -99,6 +106,16 @@ public final class ScanContext {
     @Nonnull
     public List<ObservedCmsSignature> cmsSignatures() {
         return Collections.unmodifiableList(cmsSignatures);
+    }
+
+    @Nonnull
+    public List<ObservedOpenPgpKey> openPgpKeys() {
+        return Collections.unmodifiableList(openPgpKeys);
+    }
+
+    @Nonnull
+    public List<ObservedOpenPgpSignature> openPgpSignatures() {
+        return Collections.unmodifiableList(openPgpSignatures);
     }
 
     /** Only digests linked to a CMS signer are published, through that signature. */
@@ -161,20 +178,25 @@ public final class ScanContext {
         }
 
         // Publish each reference target explicitly. TSA signatures are in cmsSignatures too.
-        if (!cmsSignatures.isEmpty()) {
+        if (!cmsSignatures.isEmpty() || !openPgpSignatures.isEmpty()) {
             var nodes = new ArrayList<INode>();
-            for (var observed : cmsSignatures) {
-                nodes.addAll(observed.signature().getDigests());
-                for (var timestamp : observed.signature().getTimestamps()) {
-                    nodes.addAll(timestamp.getMessageImprints());
-                    nodes.add(timestamp);
-                }
-                nodes.add(observed.signature());
-            }
+            cmsSignatures.forEach(s -> addSignature(nodes, s.signature()));
+            openPgpSignatures.forEach(s -> addSignature(nodes, s.signature()));
             output.accept(nodes);
         }
 
         // Capture the metadata even when an empty scan produced no findings.
         return ScanMetadata.of(properties, tools);
+    }
+
+    private static void addSignature(
+            @Nonnull List<INode> nodes, @Nonnull SignatureMaterial signature) {
+        // The writer resolves references without traversing their targets.
+        nodes.addAll(signature.getDigests());
+        for (var timestamp : signature.getTimestamps()) {
+            nodes.addAll(timestamp.getMessageImprints());
+            nodes.add(timestamp);
+        }
+        nodes.add(signature);
     }
 }
