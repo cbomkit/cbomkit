@@ -17,12 +17,13 @@
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <spotless-plugin.version>3.10.0</spotless-plugin.version>
-        <sonar-cryptography.version>2.0.2</sonar-cryptography.version>
+        <spotless-plugin.version>3.12.0</spotless-plugin.version>
+        <google-java-format.version>2.0.0</google-java-format.version>
+        <sonar-cryptography.version>2.1.0</sonar-cryptography.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <slf4j.version>2.0.18</slf4j.version>
         <sshd.version>2.21.0</sshd.version>
-        <!-- Betterleaks' default rules, run by detect/credentials -->
+        <!-- Betterleaks' default rules, run by scan/file/detect/credentials -->
         <betterleaks.version>2.0.2</betterleaks.version>
         <betterleaks.baseUrl>https://raw.githubusercontent.com/betterleaks/betterleaks/v${betterleaks.version}</betterleaks.baseUrl>
         <betterleaks.rules.sha256>91436b80f6853affaaa25000cfae9babe1e2f4ed1696314d0157893803e7d7da</betterleaks.rules.sha256>
@@ -96,6 +97,21 @@
             <groupId>land.oras</groupId>
             <artifactId>oras-java-sdk</artifactId>
             <version>0.10.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-compress</artifactId>
+            <version>1.28.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.github.luben</groupId>
+            <artifactId>zstd-jni</artifactId>
+            <version>1.5.7-25</version>
+        </dependency>
+        <dependency>
+            <groupId>commons-io</groupId>
+            <artifactId>commons-io</artifactId>
+            <version>2.22.0</version>
         </dependency>
         <!-- Keep the provider used by ORAS and the source scanner aligned with PKIX and OpenPGP. -->
         <dependency>
@@ -204,6 +220,13 @@
                             <include>src/main/java/**/*.java</include>
                             <include>src/test/java/**/*.java</include>
                         </includes>
+                        <googleJavaFormat>
+                            <version>${google-java-format.version}</version>
+                            <style>AOSP</style>
+                        </googleJavaFormat>
+                        <importOrder/>
+                        <removeUnusedImports/>
+                        <formatAnnotations/>
                         <licenseHeader>
                             <content>/*
  * CBOMkit CLI

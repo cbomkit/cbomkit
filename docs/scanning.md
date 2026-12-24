@@ -11,6 +11,8 @@
 
 Each scan writes one [CycloneDX report](reference/reports.md). For a checkout containing both source code and key files, run `code` and `dir` with separate output paths. Keep reports outside the scan root.
 
+Use `--phase` with any scan to set the report's [lifecycle phase](reference/reports.md#lifecycle-phase). For example, `cbomkit scan image ./oci-layout --phase operations -o image.json` labels the image as deployed.
+
 ## Source code
 
 By default, `scan code` scans every language listed by `cbomkit scan code --help`. Repeat `--language` to select a subset:
@@ -21,38 +23,44 @@ cbomkit scan code ./checkout --language java --language python -o code.json
 
 Repeated names count once. An unavailable language exits with code `2`. [Custom builds](../CONTRIBUTING.md#custom-language-builds) can add `go` and `cpp` (C and C++).
 
-[Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography) groups files by the nearest recognized module and includes loose files and tests. Building Java projects first can improve type resolution. Go uses `go.mod` for module metadata. C and C++ analyzers group [sources and headers](../src/main/java/org/pqca/scan/code/Language.java) by CMake or Make project.
+The scanner includes loose files and tests. It groups files by the nearest module that [Sonar Cryptography](https://github.com/cbomkit/sonar-cryptography) recognizes. Go uses `go.mod` for module metadata. C and C++ analyzers group sources and headers by CMake or Make project.
+
+You can scan Java without building first. The analyzer resolves types from the JDK, selected sources in the same module and selected `.jar` and `.zip` files anywhere in the checkout. It skips loose `.class` files and files excluded by [ignore rules](#ignoring-files-and-directories). If no usable archives are available, the analyzer warns that it may miss findings and continues scanning.
 
 The report includes [Git metadata](reference/reports.md#git-metadata) when available.
 
 ## Directories and images
 
-Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB. Only directory scans accept a custom [lifecycle phase](reference/reports.md#lifecycle-phase).
+Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB.
+
+Both scans read [CMS/PKCS#7 signatures](reference/detection.md#cms-signatures) in DER, BER and PEM, including detached `.p7s` files. The report lists each signer's declared signature and digest algorithms separately from the certificate's own signature. For attached RFC 3161 time stamps, it also reports the message imprint algorithm and the time-stamp authority's signature and digest algorithms.
+
+For [unpacked JARs](reference/detection.md#jar-signatures), both scans pair `META-INF/*.SF` files with matching `.RSA`, `.DSA` or `.EC` signature blocks and report the whole-manifest digest algorithms. The scanner does not open JAR archives.
+
+Both scans read [OpenPGP signatures](reference/detection.md#openpgp-signatures) in detached `.sig` and `.asc` files, clear-signed text and signed messages. The report lists the signature and hash algorithms and any declared issuer key ID or fingerprint. A unique match links the signature to a scanned primary key or subkey.
+
+The scanner does not verify document signatures, time stamps or manifest digests.
 
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
 
 ### Scan coverage and CI
 
-Starting with this change, directory and image scans that examine no eligible
-files exit **1** and preserve any existing report. In 3.0.0-beta.1 they could
-exit 0 and replace the report. A readable, nonempty file that yields no findings
-still counts as examined. In CI, check the exit code before consuming the report.
+Unlike 3.0.0-beta.3, `scan dir` and `scan image` exit with code 1 when they examine no files. A scan can succeed with zero findings. A file counts as examined once it has been read in full and all detectors have finished.
 
-The scanner summarizes coverage on stderr. For example, a partial scan can print
-`Scan coverage: examined=3, ignored=1, skipped=1 {over 4 MiB=1}`.
+The summary on stderr counts examined files, ignored entries and skips by reason. An excluded directory counts once as pruned during a directory walk. In an image each excluded non-directory entry in the final filesystem counts as ignored. Directory scans ignore the root ignore file, the previous report and their hard links.
 
-- **Examined** counts files processed by the detectors, regardless of findings.
-- **Ignored** counts entries excluded by patterns, the root `.cbomkitignore`
-  and the directory scan's own output. Pruned directories are counted separately
-  because their contents are never listed. For images, only the final filesystem
-  counts. The scanner does not apply patterns from an image's ignore file.
-- **Skipped** counts zero-byte files, files over 4 MiB, symbolic links, special
-  files and individual files that could not be read. Add `--show-skipped` to
-  print each skipped path and reason without file contents.
+- Empty files, files over 4 MiB, symbolic links and special files are routine skips. Exactly 4 MiB is eligible.
+- An unreadable included file or subdirectory makes a directory scan partial. The scanner keeps findings from paths it could visit. If any files were examined, it warns and writes the report by default. Add `--fail-on-partial` to exit 1 and preserve the previous report instead. Routine skips never trigger this option.
+- Failure to read the root or its ignore file, unrecoverable traversal errors, detector failures and image read errors are fatal. Image scans accept the same flag but never produce partial results.
+- Add `--show-skipped` to print skipped paths and causes on stderr. This exposes file and directory names in logs. Neither flag is available for `scan code`.
 
-A partial scan can exit **0** if at least one file was examined. Directory
-traversal failures, invalid image layers and other fatal errors still exit **1**.
-These changes do not affect `scan code`.
+Only a successful scan replaces the report. Check the exit code before evaluating it, since an older report can still exist after failure. Keep logs outside the target.
+
+```sh
+set -e
+cbomkit scan dir ./rootfs -o inventory.cdx.json --fail-on-partial
+cbomkit eval inventory.cdx.json --policy policies/no-md5.yaml > findings.json
+```
 
 ### Container images
 
@@ -74,7 +82,7 @@ Quote each pattern and repeat `--ignore` to combine exclusions:
 cbomkit scan image ./oci-layout --ignore 'usr/share/doc/' --ignore '*.tmp' -o image.json
 ```
 
-`scan code` and `scan dir` also read `.cbomkitignore` at the scan root. Use one pattern per line. Blank lines, lines starting with `#` and the ignore file itself are skipped. Image scans use only `--ignore`.
+`scan code` and `scan dir` also read `.cbomkitignore` at the scan root. Use one pattern per line. Blank lines, lines starting with `#` and the ignore file itself are skipped. A symbolic link at the root ignore file is rejected with exit code 2 so the scanner cannot load rules outside the checkout. Replace it with a regular file or use `--ignore`. Image scans use only `--ignore` and examine `/.cbomkitignore` like any other entry.
 
 Patterns match paths relative to the scan root, including the final filesystem of an image.
 

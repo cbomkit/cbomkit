@@ -19,41 +19,47 @@ package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import jakarta.annotation.Nonnull;
-
 import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
-
-import org.pqca.detect.Findings;
-import org.pqca.detect.credentials.CredentialDetector;
-import org.pqca.files.FileContent;
-import org.pqca.scan.ScanRequest.Confidence;
-import org.junit.jupiter.api.Test;
-
+import jakarta.annotation.Nonnull;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.pqca.scan.file.detect.DetectorChain;
+import org.pqca.scan.file.detect.FileContent;
+import org.pqca.scan.file.detect.FileContext;
+import org.pqca.scan.file.detect.credentials.Confidence;
+import org.pqca.scan.file.detect.credentials.CredentialDetector;
+import org.pqca.scan.file.detect.openssh.OpenSshDetector;
 
 class CredentialsIT {
     @Nonnull private static final Path SECRETS = PackagedCli.FILE_FIXTURES.resolve("secrets");
 
     @Nonnull
     private static List<Credential> credentials(
-            @Nonnull String path, @Nonnull String text, @Nonnull Findings findings) {
-        new CredentialDetector(Confidence.DEFAULT).detect(FileContent.ofText(path, text), findings);
+            @Nonnull FileContent file, @Nonnull DetectorChain detectors) throws IOException {
+        // Collect credential candidates for the fixture.
+        var context = new FileContext(file);
+        detectors.detect(context);
+
+        // Keep only credential findings for comparison with the fixture baseline.
         List<Credential> credentials = new ArrayList<>();
-        for (INode node : findings.nodes()) {
+        for (INode node : context.evaluate()) {
             if (node instanceof Credential credential) {
                 credentials.add(credential);
             }
         }
+
         return credentials;
     }
 
     @Test
     void pinnedRulesRetainSevenFileCoverageBaseline() throws Exception {
         // Record only the rule and physical line from each public fixture.
+        var detectors = new DetectorChain(List.of(new CredentialDetector(Confidence.DEFAULT)));
         var hits = new ArrayList<String>();
         try (var files = Files.walk(SECRETS)) {
             var fixtures = files.filter(Files::isRegularFile).toList();
@@ -63,9 +69,14 @@ class CredentialsIT {
                         SECRETS.relativize(file)
                                 .toString()
                                 .replace(file.getFileSystem().getSeparator(), "/");
-                for (Credential hit : credentials(path, Files.readString(file), new Findings())) {
+                var content = FileContent.ofText(path, Files.readString(file));
+                for (Credential hit : credentials(content, detectors)) {
                     hits.add(
-                            path + ":" + hit.getDetectionContext().lineNumber() + " " + hit.asString());
+                            path
+                                    + ":"
+                                    + hit.getDetectionContext().lineNumber()
+                                    + " "
+                                    + hit.asString());
                 }
             }
         }
@@ -83,10 +94,14 @@ class CredentialsIT {
 
     @Test
     void decodedKeyLinesAreNotReportedAgain() throws Exception {
-        // The key detector owns lines 1 through 39 of the OpenSSH private key.
-        Findings claimed = new Findings();
-        claimed.claim(1, 39);
+        // Let the OpenSSH detector report the private key's full range.
         String key = Files.readString(SECRETS.resolve("rsa/ssh_rsa"));
-        assertEquals(List.of(), credentials("rsa/ssh_rsa", key, claimed));
+        var file = FileContent.ofText("rsa/ssh_rsa", key);
+        var detectors =
+                new DetectorChain(
+                        List.of(new OpenSshDetector(), new CredentialDetector(Confidence.DEFAULT)));
+
+        // The same key must not also appear as a credential.
+        assertEquals(List.of(), credentials(file, detectors));
     }
 }

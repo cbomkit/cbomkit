@@ -20,34 +20,36 @@ package org.pqca.eval;
 import static org.junit.jupiter.api.Assertions.*;
 
 import jakarta.annotation.Nonnull;
-
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Map;
-import java.util.stream.Collectors;
-
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class QuantumSafePolicyTest {
     @Nonnull @TempDir Path temp;
-    private PolicyEvaluator policy;
+    private CompiledPolicy policy;
 
     @BeforeAll
-    void loadPolicy() throws IOException {
-        policy = PolicyLoader.load(Path.of("policies/quantum_safe.yaml"));
+    void compilePolicy() throws IOException {
+        policy = PolicyCompiler.compile(Path.of("policies/quantum_safe.yaml"));
     }
 
     @Test
     void sampleClassifiesAlgorithmsLinkedKeyAndHybridGroup() throws Exception {
+        // Check the policy identity and overall outcome on the bundled example.
         var evaluation = policy.evaluate(Path.of("examples/assessment.cdx.json"));
         assertEquals("quantum_safe", evaluation.policy());
         assertEquals("3.0.0", evaluation.version());
         assertFalse(evaluation.passed());
+
+        // Compare classifications by component reference, including the linked key.
         assertEquals(
                 Map.of(
                         "digest",
@@ -63,12 +65,14 @@ class QuantumSafePolicyTest {
                         "unidentified",
                         "unknown"),
                 results(evaluation));
+
         assertTrue(evaluation.findings().stream().allMatch(f -> f.occurrences().size() == 1));
         assertEquals(3, evaluation.findings().stream().filter(Finding::isViolation).count());
     }
 
     @Test
     void version16UsesSonarNamesAndNeverAssumesAnUnrecognizedKemIsSafe() throws Exception {
+        // Include a near match for ML-KEM to catch classifications based only on a prefix.
         var evaluation =
                 policy.evaluate(
                         report(
@@ -86,6 +90,7 @@ class QuantumSafePolicyTest {
                                    "cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"kem"}}}
                                 ]}
                                 """));
+
         assertEquals(
                 Map.of(
                         "kem",
@@ -103,6 +108,7 @@ class QuantumSafePolicyTest {
 
     @Test
     void unresolvedAndIncompleteAssetsAreNotAPassOrAnEvaluationError() throws Exception {
+        // Exercise missing metadata and a key pointing to an absent algorithm together.
         var evaluation =
                 policy.evaluate(
                         report(
@@ -117,6 +123,7 @@ class QuantumSafePolicyTest {
                                      "relatedCryptoMaterialProperties":{"type":"public-key","algorithmRef":"absent"}}}
                                 ]}
                                 """));
+
         assertFalse(evaluation.passed());
         assertEquals(
                 Map.of("missing", "unknown", "unknown", "unknown", "key", "unknown"),
@@ -125,6 +132,7 @@ class QuantumSafePolicyTest {
 
     @Test
     void explicitClassificationsTakePrecedenceOverReportedLevels() throws Exception {
+        // Give RSA and AES the same reported level as an otherwise unknown algorithm.
         var evaluation =
                 policy.evaluate(
                         report(
@@ -141,6 +149,7 @@ class QuantumSafePolicyTest {
                                      "primitive":"block-cipher","nistQuantumSecurityLevel":3}}}
                                 ]}
                                 """));
+
         assertEquals(
                 Map.of(
                         "rated",
@@ -154,9 +163,13 @@ class QuantumSafePolicyTest {
                 results(evaluation));
     }
 
-    private Map<String, String> results(Evaluation evaluation) {
+    private Map<String, String> results(EvaluationResult evaluation) {
         return evaluation.findings().stream()
-                .collect(Collectors.toMap(Finding::ref, Finding::result));
+                .collect(
+                        Collectors.toMap(
+                                Finding::ref,
+                                finding ->
+                                        Objects.requireNonNull(finding.result(), finding.ref())));
     }
 
     private Path report(String json) throws IOException {

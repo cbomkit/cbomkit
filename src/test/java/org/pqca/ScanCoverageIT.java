@@ -19,14 +19,6 @@ package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
-import org.apache.commons.compress.archivers.tar.TarConstants;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,6 +26,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.apache.commons.compress.archivers.tar.TarConstants;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ScanCoverageIT {
     @TempDir Path temp;
@@ -43,7 +42,7 @@ class ScanCoverageIT {
     void fullyFilteredTargetFails(String kind) throws Exception {
         Path root = target(kind, Map.of("skip.txt", "text".getBytes()));
         String err = scan(kind, root, 1, "--ignore", "*.txt");
-        assertTrue(err.contains("ignored=1"), err);
+        assertTrue(err.contains("ignored 1"), err);
     }
 
     @Test
@@ -51,26 +50,63 @@ class ScanCoverageIT {
         Path root = target("dir", Map.of(".cbomkitignore", "ignored/".getBytes()));
         Files.createDirectory(root.resolve("ignored"));
         Files.writeString(root.resolve("ignored/data"), "private");
-        assertTrue(scan("dir", root, 1).contains("ignored directories=1"));
+        assertTrue(scan("dir", root, 1).contains("pruned 1 directory"));
         Files.createSymbolicLink(root.resolve("cycle"), Path.of("cycle"));
         String err = scan("dir", root, 1, "--show-skipped");
-        assertTrue(err.contains("cycle") && err.contains("link or special file"), err);
+        assertTrue(err.contains("cycle") && err.contains("symlink"), err);
     }
 
     @Test
     void readableCleanFileSucceeds() throws Exception {
         Path root = target("dir", Map.of("plain.txt", "hello".getBytes()));
         String err = scan("dir", root, 0);
-        assertTrue(err.contains("examined=1, ignored=0, skipped=0"), err);
+        assertTrue(err.contains("Examined 1 file."), err);
         assertTrue(Files.isRegularFile(temp.resolve("report.json")));
     }
 
+    @Test
+    void unreadableDirectoryCanBeAcceptedRejectedOrPruned() throws Exception {
+        Path root = target("dir", Map.of("visible", "text".getBytes()));
+        Path hidden = Files.createDirectory(root.resolve("private"));
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.getFileStore(root).supportsFileAttributeView("posix"));
+        var permissions = Files.getPosixFilePermissions(hidden);
+        try {
+            Files.setPosixFilePermissions(hidden, java.util.Set.of());
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(hidden));
+            String warning = scan("dir", root, 0, "--ignore", "priv*");
+            assertTrue(
+                    warning.contains(
+                            "[WARN] Partial scan: examined 1 file; skipped 1 (1 unreadable directory)."),
+                    warning);
+            Path report = Files.writeString(temp.resolve("report.json"), "previous");
+            String strict = scan("dir", root, 1, "--fail-on-partial", "--show-skipped");
+            assertTrue(strict.contains("[INFO] Skipped private: permission denied"), strict);
+            assertTrue(strict.contains("[ERROR] Partial scan:"), strict);
+            assertEquals("previous", Files.readString(report));
+            String pruned = scan("dir", root, 0, "--ignore", "private/", "--fail-on-partial");
+            assertTrue(pruned.contains("Examined 1 file; pruned 1 directory."), pruned);
+        } finally {
+            Files.setPosixFilePermissions(hidden, permissions);
+        }
+    }
+
     private String scan(String kind, Path root, int expected, String... options) throws Exception {
-        var args = new ArrayList<>(List.of(PackagedCli.CLI.toString(), "scan", kind,
-                root.toString(), "-o", "report.json"));
+        var args =
+                new ArrayList<>(
+                        List.of(
+                                PackagedCli.CLI.toString(),
+                                "scan",
+                                kind,
+                                root.toString(),
+                                "-o",
+                                "report.json"));
         args.addAll(List.of(options));
-        var builder = new ProcessBuilder(args).directory(temp.toFile())
-                .redirectError(temp.resolve("stderr").toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD);
+        var builder =
+                new ProcessBuilder(args)
+                        .directory(temp.toFile())
+                        .redirectError(temp.resolve("stderr").toFile())
+                        .redirectOutput(temp.resolve("stdout").toFile());
         builder.environment().put("JAVA_HOME", System.getProperty("java.home"));
         var process = builder.start();
         if (!process.waitFor(60, TimeUnit.SECONDS)) {
@@ -79,6 +115,7 @@ class ScanCoverageIT {
         }
         String err = Files.readString(temp.resolve("stderr"));
         assertEquals(expected, process.exitValue(), err);
+        assertEquals("", Files.readString(temp.resolve("stdout")));
         return err;
     }
 
@@ -99,40 +136,56 @@ class ScanCoverageIT {
     @ValueSource(strings = {"dir", "image"})
     void noEligibleFilesPreserveReport(String kind) throws Exception {
         Path output = Files.writeString(temp.resolve("report.json"), "previous");
-        Path root = target(kind, Map.of("zero", new byte[0], "big", new byte[4194305],
-                "hidden", "private-data".getBytes()));
+        Path root =
+                target(
+                        kind,
+                        Map.of(
+                                "zero",
+                                new byte[0],
+                                "big",
+                                new byte[4194305],
+                                "hidden",
+                                "private-data".getBytes()));
         String err = scan(kind, root, 1, "--ignore", "hidden");
-        assertTrue(err.contains("No eligible files examined"), err);
-        assertTrue(err.contains("ignored=1"), err);
-        assertTrue(err.contains("skipped=2"), err);
+        assertTrue(err.contains("No files examined"), err);
+        assertTrue(err.contains("ignored 1"), err);
+        assertTrue(err.contains("skipped 2"), err);
         assertEquals("previous", Files.readString(output));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"dir", "image"})
-    void partialCleanScanReportsReasonsOnRequest(String kind) throws Exception {
-        Path root = target(kind, Map.of("ordinary", "private-data".getBytes(), "empty.txt", new byte[0]));
+    void routineSkipReportsReasonsOnRequest(String kind) throws Exception {
+        Path root =
+                target(
+                        kind,
+                        Map.of("ordinary", "private-data".getBytes(), "empty.txt", new byte[0]));
         String err = scan(kind, root, 0);
-        assertTrue(err.contains("examined=1") && err.contains("skipped=1"), err);
+        assertTrue(err.contains("Examined 1 file") && err.contains("skipped 1"), err);
         assertFalse(err.contains("empty.txt"), err);
-        err = scan(kind, root, 0, "--show-skipped");
-        assertTrue(err.contains("empty.txt") && err.contains("zero bytes"), err);
+        err = scan(kind, root, 0, "--show-skipped", "--fail-on-partial");
+        assertTrue(err.contains("[INFO] Skipped empty.txt: empty"), err);
         assertFalse(err.contains("private-data"));
-        assertTrue(ScanReports.JSON.readTree(temp.resolve("report.json").toFile()).path("components").isEmpty());
+        assertTrue(
+                ScanReports.JSON
+                        .readTree(temp.resolve("report.json").toFile())
+                        .path("components")
+                        .isEmpty());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"dir", "image"})
     void emptyTargetFails(String kind) throws Exception {
-        assertTrue(scan(kind, target(kind, Map.of()), 1).contains("No eligible files examined"));
+        assertTrue(scan(kind, target(kind, Map.of()), 1).contains("No files examined"));
         assertFalse(Files.exists(temp.resolve("report.json")));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"dir", "image"})
-    void ignoreFileAloneIsNotEvidenceOfCoverage(String kind) throws Exception {
+    void onlyDirectoryScansExcludeTheIgnoreFile(String kind) throws Exception {
         Path root = target(kind, Map.of(".cbomkitignore", "ignored/".getBytes()));
-        assertTrue(scan(kind, root, 1).contains("ignored=1"));
+        if (kind.equals("image")) assertTrue(scan(kind, root, 0).contains("Examined 1 file."));
+        else assertTrue(scan(kind, root, 1).contains("ignored 1"));
     }
 
     @ParameterizedTest
@@ -153,6 +206,6 @@ class ScanCoverageIT {
             tar.closeArchiveEntry();
         }
         OciImages.writeLayers(root, List.of(bytes.toByteArray()));
-        assertTrue(scan("image", root, 1).contains("link or special file"));
+        assertTrue(scan("image", root, 1).contains("symlink"));
     }
 }

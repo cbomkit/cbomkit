@@ -20,16 +20,14 @@ package org.pqca;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
-
-import org.cyclonedx.Version;
-import org.cyclonedx.parsers.JsonParser;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.cyclonedx.Version;
+import org.cyclonedx.parsers.JsonParser;
 
 /** Run the assembled launcher outside the source tree with an isolated action environment. */
 final class PackagedCli {
@@ -44,22 +42,30 @@ final class PackagedCli {
 
     static String runLauncher(Path launcher, Path cwd, Map<String, String> env, String... args)
             throws Exception {
+        // Capture both process streams in the test's working directory.
         var command = new ArrayList<>(List.of(launcher.toString()));
         command.addAll(List.of(args));
         Path log = cwd.resolve("cli.log");
-        var builder = new ProcessBuilder(command)
-                .directory(cwd.toFile())
-                .redirectErrorStream(true)
-                .redirectOutput(log.toFile());
-        builder.environment().keySet().removeIf(k ->
-                k.startsWith("GITHUB_") || k.startsWith("LC_") || k.equals("LANG"));
+        var builder =
+                new ProcessBuilder(command)
+                        .directory(cwd.toFile())
+                        .redirectErrorStream(true)
+                        .redirectOutput(log.toFile());
+
+        // Isolate workflow and locale settings from the machine running the tests.
+        builder.environment()
+                .keySet()
+                .removeIf(k -> k.startsWith("GITHUB_") || k.startsWith("LC_") || k.equals("LANG"));
         builder.environment().put("JAVA_HOME", System.getProperty("java.home"));
         builder.environment().putAll(env);
+
+        // Stop a stalled launcher before reading its diagnostics.
         Process process = builder.start();
         if (!process.waitFor(90, TimeUnit.SECONDS)) {
             process.destroyForcibly();
             fail("Packaged CLI timed out");
         }
+
         String output = Files.readString(log);
         assertEquals(0, process.exitValue(), output);
         return output;
@@ -69,10 +75,13 @@ final class PackagedCli {
         // Check the requested schema independently of the version the report claims.
         var errors = new JsonParser().validate(output.toFile(), expected);
         assertTrue(errors.isEmpty(), errors::toString);
+
+        // Check the version declared by the report as well as schema conformance.
         JsonNode report = ScanReports.JSON.readTree(output.toFile());
         assertEquals(expected.getVersionString(), report.path("specVersion").asText());
         assertTrue(report.path("serialNumber").asText().startsWith("urn:uuid:"));
         assertEquals("CBOMkit", report.at("/metadata/tools/services/0/name").asText());
+
         return report;
     }
 

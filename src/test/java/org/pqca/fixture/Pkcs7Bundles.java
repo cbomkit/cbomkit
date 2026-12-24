@@ -17,6 +17,13 @@
  */
 package org.pqca.fixture;
 
+import java.math.BigInteger;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.spec.ECGenParameterSpec;
+import java.util.Base64;
+import java.util.Date;
+import java.util.List;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1Set;
@@ -32,23 +39,18 @@ import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 
-import java.math.BigInteger;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.spec.ECGenParameterSpec;
-import java.util.Base64;
-import java.util.Date;
-import java.util.List;
-
 /** Builds PKCS#7 certificate bundles, and the certificates in them, for the tests. */
 public final class Pkcs7Bundles {
     private Pkcs7Bundles() {}
 
     /** A self-signed certificate with an EC P-256 key. */
     public static X509CertificateHolder certificate(String commonName) throws Exception {
+        // Generate a fresh subject key for each certificate in the bundle.
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair pair = generator.generateKeyPair();
+
+        // Use the same name and key for the subject and issuer.
         X500Name name = new X500Name("CN=" + commonName);
         Date now = new Date();
         return new JcaX509v3CertificateBuilder(
@@ -69,10 +71,12 @@ public final class Pkcs7Bundles {
 
     /** The same bundle with indefinite lengths, as a streaming CMS encoder writes it. */
     public static byte[] ber(List<? extends ASN1Encodable> certificates) throws Exception {
+        // Reuse the certificate set while varying the outer encoding.
         SignedData signed =
                 SignedData.getInstance(
                         contentInfo(new BERSet(certificates.toArray(ASN1Encodable[]::new)))
                                 .getContent());
+
         return new BERSequence(
                         new ASN1Encodable[] {
                             CMSObjectIdentifiers.signedData, new BERTaggedObject(0, signed)
@@ -82,9 +86,13 @@ public final class Pkcs7Bundles {
 
     /** A PEM block with the given label around a DER bundle. */
     public static String pem(String label, byte[] der) {
-        return "-----BEGIN " + label + "-----\n"
+        return "-----BEGIN "
+                + label
+                + "-----\n"
                 + Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(der)
-                + "\n-----END " + label + "-----\n";
+                + "\n-----END "
+                + label
+                + "-----\n";
     }
 
     private static ContentInfo contentInfo(ASN1Set certificates) {

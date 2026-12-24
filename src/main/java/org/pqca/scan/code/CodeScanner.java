@@ -17,42 +17,59 @@
  */
 package org.pqca.scan.code;
 
+import com.ibm.mapper.model.INode;
+import com.ibm.output.Constants;
+import com.ibm.output.cyclondx.CBOMOptions;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import com.ibm.output.cyclondx.CBOMOptions;
-import com.ibm.output.cyclondx.CBOMOutputFile;
-import com.ibm.output.cyclondx.CBOMOutputFileFactory;
-import com.sonarsource.scanner.engine.sensor.test.fixtures.TestInputFileBuilder;
-
-import org.pqca.files.DirectoryTree;
-import org.pqca.files.IgnorePatterns;
-import org.pqca.files.PathFilter;
-import org.pqca.files.ScanFile;
-import org.pqca.scan.ScanRequest;
-import org.pqca.scan.ScannerPlugin;
-import org.cyclonedx.model.Bom;
-import org.pqca.indexing.IndexingService;
-import org.pqca.indexing.ProjectModule;
-import org.pqca.scanning.ScannerService;
-import org.sonar.api.batch.fs.InputFile;
-
-import java.io.File;
 import java.io.IOException;
-import java.nio.charset.Charset;
-import java.nio.charset.MalformedInputException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
+import org.cyclonedx.model.LifecycleChoice.Phase;
+import org.pqca.files.DirectoryTree;
+import org.pqca.files.PathFilter;
+import org.pqca.scan.ScanMetadata;
+import org.pqca.scan.ScanOptions;
+import org.pqca.scan.ScanRequest;
+import org.pqca.scan.ScannerPlugin;
+import org.pqca.scanning.Language;
+import org.pqca.scanning.LanguageAdapter;
+import org.pqca.scanning.SourceModule;
+import picocli.CommandLine.Model.OptionSpec;
+import picocli.CommandLine.TypeConversionException;
 
 public final class CodeScanner implements ScannerPlugin {
+    @Nonnull
+    private static final Map<Language, LanguageAdapter> ADAPTERS = LanguageAdapter.bundled();
+
+    @Nonnull
+    private static final CBOMOptions.Tool SONAR =
+            new CBOMOptions.Tool(
+                    Constants.SCANNER_NAME, Constants.SCANNER_VENDOR, Constants.SCANNER_VERSION);
+
+    @Nonnull
+    private final OptionSpec languages =
+            OptionSpec.builder("--language")
+                    .type(EnumSet.class)
+                    .auxiliaryTypes(Language.class)
+                    .converters(CodeScanner::language)
+                    .completionCandidates(languageNames())
+                    .paramLabel("LANGUAGE")
+                    .description(
+                            "Select a language: ${COMPLETION-CANDIDATES} (default: all). "
+                                    + "Repeat to add languages.")
+                    .build();
+
     @Override
     @Nonnull
     public String commandName() {
@@ -67,98 +84,101 @@ public final class CodeScanner implements ScannerPlugin {
 
     @Override
     @Nonnull
-    public String targetLabel() {
+    public String targetPlaceholder() {
         return "CHECKOUT";
     }
 
     @Override
-    public boolean acceptsLanguages() {
-        return true;
+    @Nonnull
+    public Phase defaultPhase() {
+        return Phase.BUILD;
+    }
+
+    @Override
+    public void configure(@Nonnull ScanOptions options) {
+        options.addOption(languages);
+    }
+
+    @Nonnull
+    private static String optionName(@Nonnull Language language) {
+        return language.name().toLowerCase(Locale.ROOT);
+    }
+
+    @Nonnull
+    private static List<String> languageNames() {
+        return ADAPTERS.keySet().stream().map(CodeScanner::optionName).toList();
+    }
+
+    @Nonnull
+    private static Language language(@Nonnull String value) {
+        for (Language language : ADAPTERS.keySet()) {
+            if (optionName(language).equals(value)) {
+                return language;
+            }
+        }
+
+        throw new TypeConversionException(
+                "Language '"
+                        + value
+                        + "' is unavailable. Bundled languages: "
+                        + String.join(", ", languageNames()));
     }
 
     @Override
     @Nonnull
-    public Bom scan(@Nonnull ScanRequest request) throws Exception {
-        if (request.languages().isEmpty()) {
+    public ScanMetadata scan(@Nonnull ScanRequest request, @Nonnull Consumer<List<INode>> findings)
+            throws IOException {
+        // A direct scan or an omitted --language uses every bundled analyzer.
+        final Set<Language> selected =
+                Objects.requireNonNullElse(languages.getValue(), ADAPTERS.keySet());
+        if (selected.isEmpty()) {
             throw new IllegalStateException("No source languages are bundled with this CLI");
         }
-        Path root = request.targetDirectory();
-        GitMetadata git = GitMetadata.discover(root, System.getenv());
-        File checkout = root.toFile();
-        Map<Language, Map<Path, List<InputFile>>> modules =
-                modules(root, request.ignoreIn(root), request.languages());
 
-        // Every analyzer sends its findings to one collector, so an asset found in several
-        // languages becomes one component with all of its occurrences. The collector and each
-        // analyzer report evidence relative to the checkout.
-        CBOMOptions options =
-                CBOMOptions.builder().projectDirectory(root).specVersion(request.specVersion()).build();
-        CBOMOutputFile report = new CBOMOutputFileFactory(options).createOutputFormat(List.of());
-        for (Language language : request.languages()) {
-            List<ProjectModule> projects =
-                    modules.getOrDefault(language, Map.of()).entrySet().stream()
-                            .map(
-                                    module ->
-                                            new ProjectModule(
-                                                    root.relativize(module.getKey()).toString(),
-                                                    module.getKey(),
-                                                    module.getValue()))
+        // Read Git metadata once for the whole checkout.
+        final DirectoryTree sources =
+                request.targetDirectory(PathFilter.ALL.withoutDirectoriesNamed(".git"));
+        final Map<String, String> git = GitMetadata.properties(sources.root());
+
+        // Walk once, then send each language's findings to the same collector.
+        for (var group : modules(sources, selected).entrySet()) {
+            List<SourceModule> projects =
+                    group.getValue().entrySet().stream()
+                            .map(module -> new SourceModule(module.getKey(), module.getValue()))
                             .toList();
-            if (!projects.isEmpty()) {
-                ScannerService scanner = language.scanner(checkout);
-                scanner.scan(projects, report::add);
-            }
+            ADAPTERS.get(group.getKey()).scan(sources.root(), projects, findings);
         }
-        Bom bom = report.getBom();
-        git.addTo(bom);
-        return bom;
+
+        // All language analyzers belong to the same Sonar Cryptography distribution.
+        return ScanMetadata.of(git, List.of(SONAR));
     }
 
     /**
-     * Assigns files in the selected languages to the nearest module their indexer recognizes, or
-     * to the checkout root for loose files, in one walk of the checkout.
-     *
-     * <p>The CLI walks the tree itself instead of calling {@code IndexingService.index}. The
-     * upstream indexers leave out test sources such as {@code tests/} and {@code src/test/} by
-     * default. A single walk lets the CLI include those sources and apply its own path filters
-     * before the analyzers see any files.
+     * Group selected files, including tests and supporting files, by language and nearest module.
      */
     @Nonnull
-    private static Map<Language, Map<Path, List<InputFile>>> modules(
-            @Nonnull Path root, @Nonnull IgnorePatterns ignore, @Nonnull Set<Language> languages)
-            throws IOException {
-        File checkout = root.toFile();
-        Map<Language, IndexingService> indexers = new EnumMap<>(Language.class);
-        for (Language language : languages) {
-            indexers.put(language, language.indexer(checkout));
-        }
-
-        // A directory's module per language is its own if it has the build files, or its parent's.
+    private static Map<Language, Map<Path, List<Path>>> modules(
+            @Nonnull DirectoryTree sources, @Nonnull Set<Language> languages) throws IOException {
+        // Each language can recognize different module boundaries in the same directory.
         Map<Path, Map<Language, Path>> owners = new HashMap<>();
-        Map<Language, Map<Path, List<InputFile>>> modules = new EnumMap<>(Language.class);
-        PathFilter filter = ignore.appliedTo(PathFilter.ALL.withoutDirectoriesNamed(".git"));
-        new DirectoryTree(root, filter)
-                .forEach(
-                        file -> {
-                            String filename = file.contents().getFileName().toString();
-                            for (Language language : languages) {
-                                @Nullable String key = language.inputKey(filename);
-                                if (key == null) {
-                                    continue;
-                                }
-                                Path module =
-                                        owner(
-                                                root,
-                                                file.contents().getParent(),
-                                                language,
-                                                indexers.get(language),
-                                                owners);
-                                modules.computeIfAbsent(language, unused -> new LinkedHashMap<>())
-                                        .computeIfAbsent(module, unused -> new ArrayList<>())
-                                        .add(input(root, file, key));
-                                return;
-                            }
-                        });
+        Map<Language, Map<Path, List<Path>>> modules = new EnumMap<>(Language.class);
+
+        // Pass absolute paths from the filtered checkout to the first matching adapter.
+        sources.forEach(file -> {
+            Path path = file.contents();
+            for (Language language : languages) {
+                if (!ADAPTERS.get(language).accepts(path)) {
+                    continue;
+                }
+
+                Path module = owner(sources.root(), path.getParent(), language, owners);
+                modules.computeIfAbsent(language, unused -> new LinkedHashMap<>())
+                        .computeIfAbsent(module, unused -> new ArrayList<>())
+                        .add(path);
+                return;
+            }
+        });
+
         return modules;
     }
 
@@ -167,42 +187,21 @@ public final class CodeScanner implements ScannerPlugin {
             @Nonnull Path root,
             @Nonnull Path directory,
             @Nonnull Language language,
-            @Nonnull IndexingService indexer,
             @Nonnull Map<Path, Map<Language, Path>> owners) {
+        // Files in the same directory share a module for a given language.
         @Nullable Path known = owners.getOrDefault(directory, Map.of()).get(language);
         if (known != null) {
             return known;
         }
+
+        // Walk up to the nearest module boundary, stopping at the checkout root.
         Path owner =
-                directory.equals(root) || indexer.isModule(directory.toFile())
+                directory.equals(root) || ADAPTERS.get(language).isModule(directory)
                         ? directory
-                        : owner(root, directory.getParent(), language, indexer, owners);
-        owners.computeIfAbsent(directory, unused -> new EnumMap<>(Language.class)).put(language, owner);
+                        : owner(root, directory.getParent(), language, owners);
+        owners.computeIfAbsent(directory, unused -> new EnumMap<>(Language.class))
+                .put(language, owner);
+
         return owner;
-    }
-
-    @Nonnull
-    private static InputFile input(
-            @Nonnull Path root, @Nonnull ScanFile file, @Nonnull String languageKey)
-            throws IOException {
-        // Match the upstream indexer's fallback for repositories with older encodings.
-        Charset charset = StandardCharsets.UTF_8;
-        String contents;
-        try {
-            contents = Files.readString(file.contents(), charset);
-        } catch (MalformedInputException ignored) {
-            charset = StandardCharsets.ISO_8859_1;
-            contents = Files.readString(file.contents(), charset);
-        }
-
-        // Use checkout-relative input keys so identical filenames in different modules stay
-        // distinct.
-        return new TestInputFileBuilder("", root.toFile(), file.contents().toFile())
-                .setProjectBaseDir(root)
-                .setContents(contents)
-                .setCharset(charset)
-                .setLanguage(languageKey)
-                .setType(InputFile.Type.MAIN)
-                .build();
     }
 }

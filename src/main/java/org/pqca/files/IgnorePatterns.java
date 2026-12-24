@@ -18,23 +18,28 @@
 package org.pqca.files;
 
 import jakarta.annotation.Nonnull;
-
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.pqca.CliLogger;
 
 /**
  * Ignore patterns, with the meaning cbomkit-theia gives them.
  *
  * <ul>
  *   <li>A pattern without a slash matches a name at any depth, e.g. {@code *.tmp}.
- *   <li>A pattern with a slash, or a leading {@code /} or {@code ./}, is anchored to the scan
- *       root, e.g. {@code /local.key} or {@code src/*}{@code /gen/}.
+ *   <li>A pattern with a slash, or a leading {@code /} or {@code ./}, is anchored to the scan root,
+ *       e.g. {@code /local.key} or {@code src/*}{@code /gen/}.
  *   <li>A trailing {@code /} or {@code /**} ignores a directory and everything below it.
  *   <li>Lines in an ignore file that are empty or start with {@code #} are skipped.
  * </ul>
@@ -80,9 +85,31 @@ public final class IgnorePatterns {
     @Nonnull
     public static IgnorePatterns fromFile(@Nonnull Path root) throws IOException {
         Path file = root.resolve(FILE_NAME);
-        return Files.isRegularFile(file)
-                ? of(Files.readAllLines(file, StandardCharsets.UTF_8), FILE_NAME)
-                : NONE;
+        BasicFileAttributes attrs;
+        try {
+            attrs =
+                    Files.readAttributes(
+                            file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (NoSuchFileException missing) {
+            return NONE;
+        } catch (IOException error) {
+            throw new IOException(FILE_NAME + ": " + ScanCoverage.cause(error));
+        }
+        if (attrs.isSymbolicLink())
+            throw new InvalidPatternException(FILE_NAME + " must not be a symbolic link");
+        if (!attrs.isRegularFile()) throw new IOException(FILE_NAME + ": cannot read");
+        try (var reader =
+                new BufferedReader(
+                        new InputStreamReader(
+                                Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS),
+                                StandardCharsets.UTF_8.newDecoder()))) {
+            var lines = new ArrayList<String>();
+            String line;
+            while ((line = reader.readLine()) != null) lines.add(line);
+            return of(lines, FILE_NAME);
+        } catch (IOException error) {
+            throw new IOException(FILE_NAME + ": " + ScanCoverage.cause(error));
+        }
     }
 
     @Nonnull
@@ -95,6 +122,8 @@ public final class IgnorePatterns {
                 unique.add(pattern);
             }
         }
+
+        // Validate each distinct pattern once, preserving the order of the input.
         List<Pattern> compiled = new ArrayList<>();
         for (String pattern : unique) {
             // The anchor is decided before a leading slash is removed, so /local.key stays at
@@ -102,9 +131,11 @@ public final class IgnorePatterns {
             String glob = withoutRootPrefix(pattern);
             if (!Glob.isValid(glob)) {
                 throw new InvalidPatternException(
-                        "Invalid ignore pattern '"
-                                + pattern
-                                + "' in "
+                        "Invalid ignore pattern"
+                                + (source.equals(FILE_NAME)
+                                        ? ""
+                                        : " '" + CliLogger.escape(pattern) + "'")
+                                + " in "
                                 + source
                                 + ". Escape a literal [ ] { } * ? or \\ with a backslash.");
             }
@@ -112,6 +143,7 @@ public final class IgnorePatterns {
                 compiled.add(new Pattern(glob, pattern.contains("/")));
             }
         }
+
         return new IgnorePatterns(List.copyOf(compiled));
     }
 
@@ -129,15 +161,18 @@ public final class IgnorePatterns {
 
     /** Whether a file at this path from the scan root is ignored. */
     public boolean ignoresFile(@Nonnull String path) {
+        // Keep both forms so unanchored patterns can match just the filename.
         String file = withoutRootPrefix(path);
         String name = file.substring(file.lastIndexOf('/') + 1);
+
         for (Pattern pattern : patterns) {
             if (ignoresTree(pattern.glob(), file)
-                    || Glob.matches(pattern.glob(), file)
-                    || (!pattern.anchored() && Glob.matches(pattern.glob(), name))) {
+                    || Glob.matchesValidated(pattern.glob(), file)
+                    || (!pattern.anchored() && Glob.matchesValidated(pattern.glob(), name))) {
                 return true;
             }
         }
+
         return false;
     }
 
@@ -147,46 +182,56 @@ public final class IgnorePatterns {
      * still descends into {@code docs/sub}. The root is never ignored.
      */
     public boolean ignoresDirectory(@Nonnull String path) {
+        // Always traverse the root, even when a pattern excludes every child.
         String directory = withoutRootPrefix(path);
         if (directory.isEmpty()) {
             return false;
         }
+
+        // Only whole-tree exclusions are safe to prune before visiting files.
         for (Pattern pattern : patterns) {
             if (ignoresTree(pattern.glob(), directory)) {
                 return true;
             }
         }
+
         return false;
     }
 
-    /** These patterns as a filter, together with the files and directories it already leaves out. */
+    /**
+     * These patterns as a filter, together with the files and directories it already leaves out.
+     */
     @Nonnull
     public PathFilter appliedTo(@Nonnull PathFilter filter) {
         if (patterns.isEmpty()) {
             return filter;
         }
+
         return new PathFilter(
                 filter.directories().and(directory -> !ignoresDirectory(directory)),
                 filter.files().and(file -> !ignoresFile(file)));
     }
 
-    /** The files of a tree these patterns do not ignore. A tree without directories, e.g. an image. */
+    /**
+     * The files of a tree these patterns do not ignore. A tree without directories, e.g. an image.
+     */
     @Nonnull
     public FileTree appliedTo(@Nonnull FileTree tree) {
         if (patterns.isEmpty()) {
             return tree;
         }
+
         // A directory pattern also matches every file below the directory.
         return visitor ->
-                tree.forEach(
-                        file -> {
-                            if (!ignoresFile(file.path())) {
-                                visitor.visit(file);
-                            }
-                        });
+                tree.forEach(file -> {
+                    if (!ignoresFile(file.path())) {
+                        visitor.visit(file);
+                    }
+                });
     }
 
     private static boolean ignoresTree(@Nonnull String glob, @Nonnull String path) {
+        // A trailing slash is shorthand for including all descendants.
         String tree;
         if (glob.equals("**") || glob.endsWith("/**")) {
             tree = glob;
@@ -195,7 +240,8 @@ public final class IgnorePatterns {
         } else {
             return false;
         }
-        return Glob.matches(tree, path);
+
+        return Glob.matchesValidated(tree, path);
     }
 
     @Nonnull

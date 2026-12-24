@@ -19,14 +19,9 @@ package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import jakarta.annotation.Nonnull;
-
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import org.cyclonedx.Version;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
+import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -34,6 +29,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Map;
+import org.cyclonedx.Version;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class RegistryAuthIT {
     @Nonnull @TempDir Path temp;
@@ -56,14 +54,17 @@ class RegistryAuthIT {
 
     @Test
     void publicPullSkipsCredentialStoreAndPrivatePullRetriesWithIt() throws Exception {
-        byte[] layer = OciImages.tar(Map.of("readme.txt", "hello".getBytes(StandardCharsets.UTF_8)));
+        byte[] layer =
+                OciImages.tar(Map.of("readme.txt", "hello".getBytes(StandardCharsets.UTF_8)));
         String digest = OciImages.hash(layer);
         byte[] manifest = MANIFEST.formatted(layer.length, digest).getBytes(StandardCharsets.UTF_8);
         // Serve identical manifests with different registry access requirements.
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/v2/public/manifests/", exchange -> serve(exchange, MANIFEST_TYPE, manifest));
-        for (String repo : new String[]{"public", "private"}) {
-            server.createContext("/v2/" + repo + "/blobs/" + digest,
+        server.createContext(
+                "/v2/public/manifests/", exchange -> serve(exchange, MANIFEST_TYPE, manifest));
+        for (String repo : new String[] {"public", "private"}) {
+            server.createContext(
+                    "/v2/" + repo + "/blobs/" + digest,
                     exchange -> serve(exchange, "application/octet-stream", layer));
         }
         server.createContext(
@@ -84,7 +85,8 @@ class RegistryAuthIT {
             // Route this test host to loopback HTTP through ORAS's normal registry configuration.
             String host = "127.0.0.1:" + server.getAddress().getPort();
             Path configDir = Files.createDirectories(temp.resolve(".config/containers"));
-            Files.writeString(configDir.resolve("registries.conf"),
+            Files.writeString(
+                    configDir.resolve("registries.conf"),
                     "[[registry]]\nlocation = \"" + host + "\"\ninsecure = true\n");
             Path auth = temp.resolve("auth.json");
             Map<String, String> env =
@@ -97,11 +99,24 @@ class RegistryAuthIT {
             PackagedCli.readReport(output, Version.VERSION_17);
 
             // Require a stored credential on the second repository and verify the challenge retry.
-            Files.writeString(auth, ScanReports.JSON.writeValueAsString(
-                    Map.of("auths", Map.of(host, Map.of("auth", CREDENTIAL)))));
+            Files.writeString(
+                    auth,
+                    ScanReports.JSON.writeValueAsString(
+                            Map.of("auths", Map.of(host, Map.of("auth", CREDENTIAL)))));
             output = temp.resolve("private.json");
-            var log = PackagedCli.run(temp, env, "scan", "image", host + "/private",
-                    "--spec-version", "1.6", "-o", output.toString());
+
+            var log =
+                    PackagedCli.run(
+                            temp,
+                            env,
+                            "scan",
+                            "image",
+                            host + "/private",
+                            "--spec-version",
+                            "1.6",
+                            "-o",
+                            output.toString());
+
             assertTrue(log.contains("Retrying with configured credentials"));
             PackagedCli.readReport(output, Version.VERSION_16);
         } finally {
@@ -109,7 +124,8 @@ class RegistryAuthIT {
         }
     }
 
-    private static void serve(@Nonnull HttpExchange exchange, String type, byte[] data) throws IOException {
+    private static void serve(@Nonnull HttpExchange exchange, String type, byte[] data)
+            throws IOException {
         try (exchange) {
             exchange.getResponseHeaders().set("Content-Type", type);
             if (exchange.getRequestMethod().equals("HEAD")) {

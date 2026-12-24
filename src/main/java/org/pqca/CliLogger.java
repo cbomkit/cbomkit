@@ -18,16 +18,14 @@
 package org.pqca;
 
 import jakarta.annotation.Nonnull;
-
+import java.io.PrintWriter;
+import java.util.concurrent.Callable;
 import org.slf4j.event.Level;
 import org.slf4j.helpers.MessageFormatter;
 
-import java.io.PrintWriter;
-import java.util.concurrent.Callable;
-
 /**
- * User-facing progress and warnings for the current scan. Calls are silent on threads
- * without a bound writer, including worker threads started during a scan.
+ * User-facing progress and warnings for the current scan. Calls are silent on threads without a
+ * bound writer, including worker threads started during a scan.
  */
 public final class CliLogger {
     @Nonnull public static final CliLogger LOG = new CliLogger();
@@ -35,6 +33,29 @@ public final class CliLogger {
     @Nonnull private final ThreadLocal<PrintWriter> writers = new ThreadLocal<>();
 
     private CliLogger() {}
+
+    /** Quote untrusted path text once, at the diagnostic boundary. */
+    public static String escape(String path) {
+        var result = new StringBuilder();
+        for (int i = 0; i < path.length(); ) {
+            int cp = path.codePointAt(i);
+            switch (Character.getType(cp)) {
+                case Character.CONTROL,
+                        Character.FORMAT,
+                        Character.LINE_SEPARATOR,
+                        Character.PARAGRAPH_SEPARATOR ->
+                        result.append(String.format(java.util.Locale.ROOT, "\\u{%04X}", cp));
+                default -> {
+                    if (cp == '\\') result.append("\\\\");
+                    else if (path.startsWith("##[", i) || path.startsWith("##vso[", i))
+                        result.append("\\u{0023}");
+                    else result.appendCodePoint(cp);
+                }
+            }
+            i += Character.charCount(cp);
+        }
+        return result.toString();
+    }
 
     public void info(@Nonnull String message, Object... args) {
         log(Level.INFO, message, args);
@@ -65,11 +86,14 @@ public final class CliLogger {
     /** Use the caller's writer on this thread and restore the previous writer even on failure. */
     public <T> T withWriter(@Nonnull PrintWriter writer, @Nonnull Callable<T> command)
             throws Exception {
+        // A nested command may already have a writer on this thread.
         PrintWriter previous = writers.get();
         writers.set(writer);
+
         try {
             return command.call();
         } finally {
+            // Clear the binding when the outermost command finishes.
             if (previous == null) {
                 writers.remove();
             } else {

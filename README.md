@@ -45,6 +45,8 @@ cbomkit scan image docker.io/library/nginx:alpine -o image.cbom.json
 
 Use `code` to find cryptography in application logic and `dir` to find material stored in files. Add `--help` to any command for options and defaults.
 
+Directory and image scans fail if no files were examined. Use [scan coverage and CI](docs/scanning.md#scan-coverage-and-ci) to interpret skips and reject partial scans.
+
 **Try it** from the repository root with the [sample project](src/test/fixtures/checkout):
 
 ```sh
@@ -68,13 +70,11 @@ Expect one violation at `src/Hash.java:7` and exit code `3`.
 | Code | Meaning |
 | --- | --- |
 | `0` | Scan succeeded, evaluation found no violations, or the CLI displayed help. |
-| `1` | Scan, evaluation or I/O failed, including an invalid CBOM or policy, or a directory or image scan that examined no files. |
+| `1` | Scan, evaluation or I/O failed, including an invalid CBOM or policy. |
 | `2` | Invalid arguments or ignore patterns. |
 | `3` | Evaluation completed with at least one policy violation. |
 
 A successful scan replaces the output file. A failed scan preserves the previous report.
-
-For directory and image scans, use [`--show-skipped`](docs/scanning.md#scan-coverage-and-ci) to print skipped paths and reasons on stderr.
 
 ## Documentation
 

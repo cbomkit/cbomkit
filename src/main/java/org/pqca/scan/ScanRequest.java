@@ -19,144 +19,82 @@ package org.pqca.scan;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import org.cyclonedx.Version;
-import org.cyclonedx.model.LifecycleChoice;
-import org.pqca.files.IgnorePatterns;
-import org.pqca.files.ScanCoverage;
-import org.pqca.scan.code.Language;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
-import java.util.EnumSet;
-import java.util.List;
 import java.util.Objects;
-import java.util.Set;
+import org.pqca.files.DirectoryTree;
+import org.pqca.files.IgnorePatterns;
+import org.pqca.files.PathFilter;
 
-/**
- * The target as entered on the command line, the absolute, normalized report destination, the
- * ignore patterns given with {@code --ignore} and the CycloneDX version to produce.
- *
- * @param phase the lifecycle phase supplied with {@code --phase}, or {@code null} if omitted
- * @param confidence the lowest confidence of the credentials to report, from {@code --confidence}
- * @param languages source languages selected with {@code --language}; defaults to all bundled languages
- * @param ccadb a local CCADB snapshot supplied with {@code --ccadb}, or {@code null} for the bundled one
- * @param coverage output settings for file scan diagnostics
- * @param trustStores additional slash-separated trust locations relative to the scanned root
- */
-public record ScanRequest(
-        @Nonnull String target,
-        @Nonnull Path output,
-        @Nonnull IgnorePatterns ignore,
-        @Nonnull Version specVersion,
-        @Nullable LifecycleChoice.Phase phase,
-        @Nonnull Confidence confidence,
-        @Nonnull Set<Language> languages,
-        @Nullable Path ccadb,
-        @Nonnull List<String> trustStores,
-        @Nonnull ScanCoverage.Options coverage) {
-    @Nonnull public static final Version DEFAULT_SPEC_VERSION = Version.VERSION_17;
+/** The original scan target and the files to leave out. */
+public final class ScanRequest {
+    @Nonnull private final String target;
+    @Nonnull private final IgnorePatterns ignorePatterns;
+    @Nullable private final Path generatedCbom;
 
-    /** How likely a credential found in a file is to be real, as Betterleaks rates it. */
-    public enum Confidence {
-        LOW,
-        MEDIUM,
-        HIGH;
-
-        /** Generic matches without supporting context are left out by default. */
-        @Nonnull public static final Confidence DEFAULT = MEDIUM;
-    }
-
-    public ScanRequest(String target, Path output, IgnorePatterns ignore, Version specVersion,
-            @Nullable LifecycleChoice.Phase phase, Confidence confidence, Set<Language> languages,
-            @Nullable Path ccadb, List<String> trustStores) {
-        this(target, output, ignore, specVersion, phase, confidence, languages, ccadb, trustStores,
-                new ScanCoverage.Options(new java.io.PrintWriter(System.err, true), false));
-    }
-
-    public ScanRequest {
-        Objects.requireNonNull(coverage, "coverage");
-        Objects.requireNonNull(target, "target");
-        Objects.requireNonNull(ignore, "ignore");
-        Objects.requireNonNull(specVersion, "specVersion");
-        Objects.requireNonNull(confidence, "confidence");
-        trustStores = List.copyOf(trustStores);
-        if (!Language.bundled().containsAll(languages)) {
-            throw new IllegalArgumentException("Selected language is not bundled with this CLI");
-        }
-        languages =
-                languages.isEmpty()
-                        ? Language.bundled()
-                        : Collections.unmodifiableSet(EnumSet.copyOf(languages));
-        output = output.toAbsolutePath().normalize();
-    }
-
+    /** A local scan skips the generated CBOM if it already exists inside the target. */
     public ScanRequest(
             @Nonnull String target,
-            @Nonnull Path output,
-            @Nonnull IgnorePatterns ignore,
-            @Nonnull Version specVersion,
-            @Nullable LifecycleChoice.Phase phase,
-            @Nonnull Confidence confidence,
-            @Nonnull Set<Language> languages) {
-        this(target, output, ignore, specVersion, phase, confidence, languages, null, List.of());
+            @Nonnull IgnorePatterns ignorePatterns,
+            @Nullable Path generatedCbom) {
+        this.target = Objects.requireNonNull(target, "target");
+        this.ignorePatterns = Objects.requireNonNull(ignorePatterns, "ignorePatterns");
+        this.generatedCbom = generatedCbom;
     }
 
-    public ScanRequest(
-            @Nonnull String target,
-            @Nonnull Path output,
-            @Nonnull IgnorePatterns ignore,
-            @Nonnull Version specVersion,
-            @Nullable LifecycleChoice.Phase phase,
-            @Nonnull Confidence confidence) {
-        this(target, output, ignore, specVersion, phase, confidence, Set.of());
+    public ScanRequest(@Nonnull String target) {
+        this(target, IgnorePatterns.NONE, null);
     }
 
-    public ScanRequest(
-            @Nonnull String target,
-            @Nonnull Path output,
-            @Nonnull IgnorePatterns ignore,
-            @Nonnull Version specVersion,
-            @Nullable LifecycleChoice.Phase phase) {
-        this(target, output, ignore, specVersion, phase, Confidence.DEFAULT);
-    }
-
-    public ScanRequest(
-            @Nonnull String target,
-            @Nonnull Path output,
-            @Nonnull IgnorePatterns ignore,
-            @Nonnull Version specVersion) {
-        this(target, output, ignore, specVersion, null);
-    }
-
-    public ScanRequest(@Nonnull String target, @Nonnull Path output, @Nonnull IgnorePatterns ignore) {
-        this(target, output, ignore, DEFAULT_SPEC_VERSION);
-    }
-
-    public ScanRequest(@Nonnull String target, @Nonnull Path output) {
-        this(target, output, IgnorePatterns.NONE);
-    }
-
-    /** Resolve the target for scanners that accept a local directory. */
     @Nonnull
-    public Path targetDirectory() throws IOException {
-        Path path = Path.of(target).toRealPath();
-        if (!Files.isDirectory(path)) {
+    public String target() {
+        return target;
+    }
+
+    /** Virtual filesystems such as images only use the supplied ignore patterns. */
+    @Nonnull
+    public IgnorePatterns ignorePatterns() {
+        return ignorePatterns;
+    }
+
+    /** Resolve the local target and combine the scanner's filter with the request's exclusions. */
+    @Nonnull
+    public DirectoryTree targetDirectory(@Nonnull PathFilter scannerFilter) throws IOException {
+        // Use the same physical root for exclusions, traversal and evidence paths.
+        final Path root = Path.of(target).toRealPath();
+        if (!Files.isDirectory(root)) {
             throw new IOException("Expected a directory: " + target);
         }
-        return path;
+
+        // Apply the ignore patterns and skip the root ignore file itself.
+        final IgnorePatterns patterns = IgnorePatterns.fromFile(root).and(ignorePatterns);
+        final PathFilter filter =
+                patterns.appliedTo(scannerFilter).withoutFile(IgnorePatterns.FILE_NAME);
+        return new DirectoryTree(root, excludeGeneratedCbom(root, filter), patterns, generatedCbom);
     }
 
-    /**
-     * The patterns for a local directory: those of its {@code .cbomkitignore}, then those given
-     * with {@code --ignore}.
-     *
-     * @throws IgnorePatterns.InvalidPatternException if the ignore file holds a malformed pattern
-     */
     @Nonnull
-    public IgnorePatterns ignoreIn(@Nonnull Path directory) throws IOException {
-        return IgnorePatterns.fromFile(directory).and(ignore);
+    private PathFilter excludeGeneratedCbom(@Nonnull Path root, @Nonnull PathFilter filter)
+            throws IOException {
+        // Direct scans can run without a report destination.
+        if (generatedCbom == null) {
+            return filter;
+        }
+
+        // Resolve symlinks in the parent directory without following a link at the filename.
+        final Path file = generatedCbom.toAbsolutePath().normalize();
+        @Nullable final Path parent = file.getParent();
+        final Path report =
+                parent != null && Files.isDirectory(parent)
+                        ? parent.toRealPath().resolve(file.getFileName())
+                        : file;
+        if (!report.startsWith(root)) {
+            return filter;
+        }
+
+        // Match only the report's exact path, even if its name contains glob characters.
+        final String relative = root.relativize(report).toString();
+        return filter.withoutFile(relative.replace(root.getFileSystem().getSeparator(), "/"));
     }
 }

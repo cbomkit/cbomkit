@@ -21,281 +21,102 @@ import static org.pqca.CliLogger.LOG;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
-
-import org.cyclonedx.Version;
-import org.cyclonedx.model.LifecycleChoice.Phase;
-import org.pqca.files.IgnorePatterns;
-import org.pqca.files.ScanCoverage;
-import org.pqca.output.CbomWriter;
-import org.pqca.scan.ScanRequest;
-import org.pqca.scan.ScanRequest.Confidence;
-import org.pqca.scan.ScannerPlugin;
-import org.pqca.scan.code.Language;
-
-import picocli.CommandLine;
-import picocli.CommandLine.Command;
-import picocli.CommandLine.Model.CommandSpec;
-import picocli.CommandLine.Option;
-import picocli.CommandLine.ParameterException;
-import picocli.CommandLine.Parameters;
-import picocli.CommandLine.Spec;
-import picocli.CommandLine.TypeConversionException;
-
+import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Locale;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
+import org.cyclonedx.model.LifecycleChoice.Phase;
+import org.pqca.CliLogger;
+import org.pqca.files.IgnorePatterns;
+import org.pqca.output.CbomBuilder;
+import org.pqca.scan.ScanMetadata;
+import org.pqca.scan.ScanOptions;
+import org.pqca.scan.ScanRequest;
+import org.pqca.scan.ScannerPlugin;
+import picocli.CommandLine;
+import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Model.PositionalParamSpec;
+import picocli.CommandLine.ParameterException;
 
-@Command(name = "scan", description = "Scan one target and write a new CBOM.")
-public final class ScanCommand {
-    private ScanCommand() {}
+public final class ScanCommand implements Callable<Integer> {
+    @Nonnull private final ScannerPlugin plugin;
+    @Nonnull private final CommandLine command;
 
     @Nonnull
     public static CommandLine create() {
-        @SuppressWarnings("InstantiationOfUtilityClass") // Picocli reads @Command from this instance.
-        var scan = new CommandLine(new ScanCommand());
+        // The parent groups the available scanners and has no target of its own.
+        final CommandSpec spec = CommandSpec.create().name("scan");
+        spec.usageMessage().description("Scan one target and write a new CBOM.");
+        final var scan = new CommandLine(spec);
+
+        // Give every provider a separate command and option bindings.
         for (ScannerPlugin plugin : ServiceLoader.load(ScannerPlugin.class)) {
-            scan.addSubcommand(plugin.commandName(), new ScanTarget(plugin).commandLine());
-        }
-        return scan.registerConverter(Version.class, ScanCommand::specVersion)
-                .registerConverter(Phase.class, ScanCommand::phase)
-                .registerConverter(Confidence.class, ScanCommand::confidence)
-                .registerConverter(Language.class, ScanCommand::language)
-                .setDefaultValueProvider(
-                        arg -> {
-                            if (arg.type() == Version.class) {
-                                return ScanRequest.DEFAULT_SPEC_VERSION.getVersionString();
-                            }
-                            if (arg.type() == Confidence.class) {
-                                return Confidence.DEFAULT.name().toLowerCase(Locale.ROOT);
-                            }
-                            return null;
-                        });
-    }
-
-    @Command
-    private static final class ScanTarget implements Callable<Integer> {
-        @Nonnull private final ScannerPlugin plugin;
-        @Nonnull private final LifecycleOption lifecycle = new LifecycleOption();
-        @Nonnull private final ConfidenceOption confidence = new ConfidenceOption();
-        @Nonnull private final CertificateOptions certificates = new CertificateOptions();
-        @Nonnull private final LanguageOption languages = new LanguageOption();
-
-        // Picocli injects the command spec, arguments and options reflectively.
-        @SuppressWarnings("unused")
-        @Spec private CommandSpec spec;
-
-        @SuppressWarnings("unused")
-        @Parameters(index = "0")
-        private String target;
-
-        @SuppressWarnings("unused")
-        @Option(
-                names = {"-o", "--output"},
-                required = true,
-                paramLabel = "FILE",
-                description = "Write the CycloneDX JSON CBOM to FILE.")
-        private Path output;
-
-        @SuppressWarnings("unused")
-        @Option(
-                names = "--spec-version",
-                paramLabel = "VERSION",
-                description = "CycloneDX version: 1.6 or 1.7 (default: ${DEFAULT-VALUE}).")
-        private Version specVersion;
-
-        @SuppressWarnings("FieldMayBeFinal")
-        @Option(
-                names = "--ignore",
-                paramLabel = "PATTERN",
-                description =
-                        "Leave out the files and directories that match PATTERN. "
-                                + "Repeat to add patterns.")
-        private List<String> ignore = new ArrayList<>();
-
-        ScanTarget(@Nonnull ScannerPlugin plugin) {
-            this.plugin = plugin;
+            scan.addSubcommand(new ScanCommand(plugin).command);
         }
 
-        @Nonnull
-        CommandLine commandLine() {
-            var command = new CommandLine(this);
-            // Only the provider knows the target label and description at discovery time.
-            spec.usageMessage().description(plugin.description());
-            var parameter = spec.positionalParameters().getFirst();
-            spec.remove(parameter)
-                    .addPositional(parameter.toBuilder().paramLabel(plugin.targetLabel()).build());
-            if (plugin.acceptsPhase()) {
-                command.addMixin("lifecycle", lifecycle);
-            }
-            if (plugin.reportsCredentials()) {
-                command.addMixin("confidence", confidence);
-            }
-            if (plugin.reportsCertificates()) {
-                command.addMixin("certificates", certificates);
-            }
-            if (plugin.acceptsLanguages()) {
-                command.addMixin("languages", languages);
-            }
-            return command;
+        return scan;
+    }
+
+    private ScanCommand(@Nonnull ScannerPlugin plugin) {
+        // Use the provider's metadata for this target's help and usage errors.
+        this.plugin = plugin;
+        final CommandSpec spec = CommandSpec.wrapWithoutInspection(this).name(plugin.commandName());
+        spec.usageMessage().description(plugin.description());
+
+        // Let the plugin override defaults before Picocli builds the shared options.
+        final var options = new ScanOptions();
+        @Nullable final Phase phase = plugin.defaultPhase();
+        if (phase != null) {
+            options.phase().defaultValue(phase.getPhaseName());
         }
+        plugin.configure(options);
+        options.addTo(spec);
 
-        @Override
-        public Integer call() throws Exception {
-            return LOG.withWriter(spec.commandLine().getErr(), this::scan);
-        }
-
-        private int scan() throws Exception {
-            try {
-                ScanRequest request =
-                        new ScanRequest(
-                                target,
-                                output,
-                                IgnorePatterns.of(ignore),
-                                specVersion,
-                                lifecycle.phase,
-                                confidence.level,
-                                languages.selected,
-                                certificates.ccadb,
-                                certificates.trustStores,
-                                new ScanCoverage.Options(spec.commandLine().getErr(), certificates.showSkipped));
-                CbomWriter.write(plugin.scan(request), request.output(), specVersion);
-                LOG.info("Wrote CBOM to {}", request.output());
-                return CommandLine.ExitCode.OK;
-            } catch (IgnorePatterns.InvalidPatternException invalid) {
-                throw new ParameterException(spec.commandLine(), invalid.getMessage());
-            }
-        }
+        // Every scan requires exactly one target.
+        spec.addPositional(
+                PositionalParamSpec.builder()
+                        .index("0")
+                        .type(String.class)
+                        .required(true)
+                        .paramLabel(plugin.targetPlaceholder())
+                        .build());
+        command = new CommandLine(spec);
     }
 
-    private static final class LifecycleOption {
-        @SuppressWarnings("unused")
-        @Option(
-                names = "--phase",
-                paramLabel = "PHASE",
-                description =
-                        "Set the CycloneDX lifecycle phase: design, pre-build, build, "
-                                + "post-build, operations, discovery or decommission. "
-                                + "Omitted by default.")
-        @Nullable private Phase phase;
+    @Override
+    public Integer call() throws Exception {
+        return LOG.withWriter(command.getErr(), this::scan);
     }
 
-    private static final class ConfidenceOption {
-        @SuppressWarnings("FieldMayBeFinal")
-        @Option(
-                names = "--confidence",
-                paramLabel = "LEVEL",
-                description =
-                        "Report the credentials found in files that are rated at least LEVEL: "
-                                + "low, medium or high (default: ${DEFAULT-VALUE}).")
-        @Nonnull private Confidence level = Confidence.DEFAULT;
-    }
-
-    private static final class CertificateOptions {
-        @Option(names = "--show-skipped", description = "List skipped input paths and reasons on stderr.")
-        private boolean showSkipped;
-
-        @SuppressWarnings("unused")
-        @Option(
-                names = "--ccadb",
-                paramLabel = "FILE",
-                description = "Use a local CCADB snapshot (.json.gz) instead of the bundled one.")
-        @Nullable private Path ccadb;
-
-        @SuppressWarnings("FieldMayBeFinal")
-        @Option(
-                names = "--trust-store",
-                paramLabel = "PATH",
-                converter = TrustStorePath.class,
-                description =
-                        "Treat a certificate file or directory inside the scan root as a trust store. "
-                                + "Repeat to add paths.")
-        @Nonnull private List<String> trustStores = new ArrayList<>();
-    }
-
-    private static final class TrustStorePath implements CommandLine.ITypeConverter<String> {
-        @Override
-        @Nonnull
-        public String convert(@Nonnull String value) {
-            // Use the target's slash-separated namespace, including on Windows and for OCI images.
-            List<String> parts = new ArrayList<>();
-            for (String part : value.split("/")) {
-                if (part.equals("..")) {
-                    throw new TypeConversionException("--trust-store paths cannot contain '..'");
-                }
-                if (!part.isEmpty() && !part.equals(".")) {
-                    parts.add(part);
-                }
-            }
-            String path = String.join("/", parts);
-            if (path.isBlank()) {
-                throw new TypeConversionException("Expected a file or directory under the scan root");
-            }
-            return path;
-        }
-    }
-
-    private static final class LanguageOption {
-        @SuppressWarnings("FieldMayBeFinal")
-        @Option(
-                names = "--language",
-                paramLabel = "LANGUAGE",
-                completionCandidates = LanguageNames.class,
-                description =
-                        "Select a language: ${COMPLETION-CANDIDATES} (default: all). "
-                                + "Repeat to add languages.")
-        @Nonnull private EnumSet<Language> selected = EnumSet.noneOf(Language.class);
-    }
-
-    private static final class LanguageNames implements Iterable<String> {
-        @Override
-        @Nonnull
-        public Iterator<String> iterator() {
-            return Language.bundled().stream().map(Language::optionName).iterator();
-        }
-    }
-
-    @Nonnull
-    private static Language language(@Nonnull String value) {
-        for (Language language : Language.bundled()) {
-            if (language.optionName().equals(value)) {
-                return language;
-            }
-        }
-        throw new TypeConversionException(
-                "Language '" + value + "' is unavailable. Bundled languages: "
-                        + String.join(", ", new LanguageNames()));
-    }
-
-    @Nonnull
-    private static Phase phase(@Nonnull String value) {
+    private int scan() throws Exception {
         try {
-            return Phase.fromString(value);
-        } catch (IllegalArgumentException invalid) {
-            throw new TypeConversionException("Unknown CycloneDX lifecycle phase '" + value + "'");
+            // Exclude the previous report from local scans alongside the user's ignore patterns.
+            final CommandSpec spec = command.getCommandSpec();
+            final String target = spec.positionalParameters().getFirst().getValue();
+            final Path output = spec.findOption("--output").getValue();
+            final IgnorePatterns patterns =
+                    IgnorePatterns.of(spec.findOption("--ignore").getValue());
+            final var request = new ScanRequest(target, patterns, output);
+
+            // Configure the report before the scanner sends its first batch of findings.
+            final var builder =
+                    new CbomBuilder(spec.findOption("--spec-version").getValue())
+                            .phase(spec.findOption("--phase").getValue());
+            final ScanMetadata metadata = plugin.scan(request, builder::add);
+
+            // Publish only after the scanner has supplied all findings and metadata.
+            try {
+                builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
+            } catch (IOException failure) {
+                throw new IOException(
+                        CliLogger.escape(output.toString()) + ": cannot write report");
+            }
+            LOG.info(
+                    "Wrote CBOM to {}",
+                    CliLogger.escape(output.toAbsolutePath().normalize().toString()));
+            return CommandLine.ExitCode.OK;
+        } catch (IgnorePatterns.InvalidPatternException invalid) {
+            throw new ParameterException(command, invalid.getMessage());
         }
-    }
-
-    @Nonnull
-    private static Confidence confidence(@Nonnull String value) {
-        return switch (value) {
-            case "low" -> Confidence.LOW;
-            case "medium" -> Confidence.MEDIUM;
-            case "high" -> Confidence.HIGH;
-            default -> throw new TypeConversionException("Expected low, medium or high");
-        };
-    }
-
-    @Nonnull
-    private static Version specVersion(@Nonnull String value) {
-        return switch (value) {
-            case "1.6" -> Version.VERSION_16;
-            case "1.7" -> Version.VERSION_17;
-            default -> throw new TypeConversionException("Expected CycloneDX version 1.6 or 1.7");
-        };
     }
 }

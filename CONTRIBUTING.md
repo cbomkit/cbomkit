@@ -108,8 +108,8 @@ Run these commands from the repository root with JDK 21:
 
 | Command | What it does |
 | --- | --- |
-| `mvn spotless:apply` | Add or update Apache 2.0 headers. Maven also runs this during `validate`. |
-| `mvn spotless:check` | Check headers without editing files. CI runs this before the build. |
+| `mvn spotless:apply` | Format Java code and update Apache 2.0 headers. Maven also runs this during `validate`. |
+| `mvn spotless:check` | Check Java formatting and license headers without editing files. CI runs this before the build. |
 | `mvn test` | Run unit, scanner and command tests in the test JVM. |
 | `mvn verify` | Also build the distribution, fetch the Theia fixtures and run the integration tests. |
 | `mvn clean verify -DregistryIT=true` | Also test a local registry. Requires Docker. |
@@ -118,7 +118,9 @@ Run these commands from the repository root with JDK 21:
 
 Use `*Test` for new cases. Test the detector or scanner directly for findings and relationships, and use `Main.commandLine()` for option parsing and exit codes. Reserve `*IT` for checks that need the packaged launcher, isolated process environment or [Theia fixtures](src/test/fixtures/README.md). The packaged tests cover a multi-module checkout, directory scanning and redaction, image scanning followed by policy evaluation, registry authentication, logging and external plugin discovery. The optional registry test starts `registry:3.0.0` on a loopback port, checks the copied image’s manifest digest, compares the directory, layout and registry reports, and removes the container.
 
-Spotless uses the full license header for Java application and test code and short SPDX headers for scripts, configuration, documentation, and sample sources. The sample project’s line numbers are part of the evidence assertions in [Checkout](src/test/java/org/pqca/Checkout.java).
+Spotless runs Google Java Format (AOSP style) on `src/main/java` and `src/test/java`. It also sorts imports, removes unused imports, formats type annotations and applies the full license header.
+
+Scripts, configuration, documentation and sample sources get short SPDX headers. Spotless skips Java formatting in `src/test/fixtures` because [Checkout](src/test/java/org/pqca/Checkout.java) checks the sample project’s line numbers.
 
 Keep the README focused on getting started. Add related commands to the same [guide](README.md#documentation). Refer to `--help` for options and link to [examples](examples/) and [policies](policies/) to avoid duplication.
 
@@ -126,7 +128,7 @@ When changing runtime dependencies, check `mvn dependency:list -DincludeScope=ru
 
 ### Betterleaks conformance tests
 
-The build downloads the pinned [Betterleaks rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) and license, checks their SHA-256 digests, and packages them in `cbomkit.jar`. The CLI runs the rules in Java: [RE2J](https://github.com/google/re2j) matches RE2 expressions, [JTokkit](https://github.com/knuddelsgmbh/jtokkit) counts `cl100k_base` tokens for the `tokenRatio` filter, and `detect.credentials` evaluates Expr filters.
+The build downloads the pinned [Betterleaks rules](https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml) and license, checks their SHA-256 digests, and packages them in `cbomkit.jar`. The CLI runs the rules in Java: [RE2J](https://github.com/google/re2j) matches RE2 expressions, [JTokkit](https://github.com/knuddelsgmbh/jtokkit) counts `cl100k_base` tokens for the `tokenRatio` filter, and `scan.file.detect.credentials` evaluates Expr filters.
 
 On pushes to `main`, the workflow exports Betterleaks’ rule tests from the pinned Go sources. They contain realistic-looking tokens, so they stay outside the repository. To run them locally with Go installed:
 
@@ -141,23 +143,23 @@ mvn test -DbetterleaksRuleTests="$work/rule-tests.json"
 
 ## Code layout
 
-The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/). Directory and image scans run the file detectors in order. Each detector claims the lines it reports so that later detectors skip them. This keeps a decoded key from appearing again as a credential and a credential from being copied into a configuration setting. Code scans pass the file tree to the language analyzers instead.
+The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/).
 
 | Package | Responsibility |
 | --- | --- |
 | `command` | Picocli commands, targets, and options |
 | `eval` | Saved CBOM validation, reference indexing, CEL policy compilation and findings |
-| `scan` | Scanner plugin interface and scan request |
+| `files` | File trees, path filters, and ignore patterns |
+| `scan` | Scanner plugin interface, shared scan options, scan request and metadata |
 | `scan.code` | Git metadata, languages, and module assignment for the upstream analyzers |
-| `scan.directory` | Directory scanner |
-| `scan.image` | Image references, manifest selection, layer application, and the final filesystem |
-| `files` | File trees, path filters, ignore patterns, and text or binary classification |
-| `detect` | Detector interface, per-file findings, claimed lines, and analyzer |
-| `detect.keys` | Key and certificate decoding and mapping |
-| `detect.credentials` | Betterleaks rules, Expr filters, and credential reporting |
-| `detect.config` | OpenSSL configuration parsing and TLS setting resolution |
-| `detect.mapping` | Shared algorithm identifier mapping |
-| `output` | Publication of the JSON report in the selected CycloneDX version |
+| `scan.file` | Options and detector registration shared by the directory and image scanners |
+| `scan.file.directory` | Directory scanner |
+| `scan.file.image` | Image references, manifest selection, layer application, and the final filesystem |
+| [`scan.file.detect`](src/main/java/org/pqca/scan/file/detect/) | File analysis, format-specific detectors, and scan-wide post-processing |
+| [`scan.file.material`](src/main/java/org/pqca/scan/file/material/) | Shared mapping for keys, certificates, algorithms, and configuration |
+| `output` | CBOM generation and JSON publication in the selected CycloneDX version |
+
+To add a file detector, implement [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) in its own package under `scan.file.detect` and register it in [`FileDetectors.create`](src/main/java/org/pqca/scan/file/FileDetectors.java). Choose the narrowest context interface for `C`. Keep format-specific helpers package-private and detector packages independent of each other.
 
 ### Scan messages
 
@@ -167,27 +169,59 @@ The CLI adds `[INFO]`, `[WARN]` or `[ERROR]` to each message. Leave these prefix
 
 ## Maintaining evaluation policies
 
-`PolicyLoader` uses CEL-Java’s YAML parser and policy compiler. The compiler composes variables, conditions and outputs into one program. `PolicyEvaluator` runs it for each component. `Finding` validates the returned decision and attaches evidence. `Evaluation` derives the overall pass or fail from those findings.
+`PolicyCompiler.compile(policyFile)` uses CEL-Java to turn a YAML policy into a reusable `CompiledPolicy`. `CbomReader` validates the saved JSON and builds a `CbomInventory` that multiple policies can reuse. `CompiledPolicy.evaluate(report)` runs the program for each component. `CelFindingMapper` checks the output type and attaches component identity and evidence to each decision. `Finding` validates field values and keeps a copy of the evidence. `EvaluationResult` derives the overall pass or fail from those findings.
 
-Keep the [policy inputs](docs/evaluation.md#policy-inputs) in `CbomContext.bindings` and `PolicyLoader.environment` in sync. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in `CbomContext` when they become available. Keep decisions such as which algorithms to flag in the policy file.
+Define each [policy input](docs/evaluation.md#policy-inputs) in `CelEnvironment` with its name, CEL type and runtime value. Resolve shared facts such as [certificate chains](https://github.com/cbomkit/cbomkit/issues/421) once in `CbomInventory` when they become available. Keep decisions such as which algorithms to flag in the policy file.
 
-When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `QuantumSafePolicyTest` covers saved reports and `ImageEvaluationIT` runs the packaged CLI against fresh image scanner output. Bump the policy version when its decisions change. When upgrading CEL-Java, verify that the policy still compiles within the composer and optimizer limits in `PolicyLoader`.
+When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quantum_safe.yaml) against the new mapper names and CycloneDX families. `QuantumSafePolicyTest` covers saved reports and `ImageEvaluationIT` runs the packaged CLI against fresh image scanner output. Bump the policy version when its decisions change. When upgrading CEL-Java, verify that the policy still compiles within the composer and optimizer limits in `PolicyCompiler`.
 
 ## Adding a scanner
 
-1. Implement [`ScannerPlugin`](src/main/java/org/pqca/scan/ScannerPlugin.java) in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest)` method. See the [example scanner](src/test/java/org/pqca/fixture/ExampleScanner.java).
-2. Use [`ScanRequest`](src/main/java/org/pqca/scan/ScanRequest.java) for the original target, absolute output path, ignore patterns, and CycloneDX version. Local scanners can call `targetDirectory()` to validate the directory and `ignoreIn(directory)` to include `.cbomkitignore`.
-3. Return a CycloneDX `Bom`. Use `request.specVersion()` for version-specific fields. The CLI writes a plain `Bom` in the requested version and rejects a report that declares a different version.
+1. Implement [`ScannerPlugin`](src/main/java/org/pqca/scan/ScannerPlugin.java) in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest, Consumer<List<INode>>)` method. See the [example scanner](src/test/java/org/pqca/fixture/ExampleScanner.java).
+2. For a local scan, call [`request.targetDirectory(PathFilter.ALL)`](src/main/java/org/pqca/scan/ScanRequest.java) or pass a filter with scanner-specific exclusions. The returned `DirectoryTree` applies `.cbomkitignore` and `--ignore` and skips the generated CBOM. Use `tree.root()` for the resolved scan root. For a virtual filesystem, apply `request.ignorePatterns()` to its own paths.
+3. Pass batches of `com.ibm.mapper.model.INode` to `findings.accept(nodes)` as you scan. Supply file locations relative to the scan root, including module directories. Return [`ScanMetadata`](src/main/java/org/pqca/scan/ScanMetadata.java) for report properties and tools, or `ScanMetadata.EMPTY` if there are none.
 4. Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, update the [existing service file](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin) and rebuild. For an external scanner, include the service file in its JAR and put that JAR and any extra dependencies in the development distribution’s `lib/` directory. `jpackage` fixes the classpath when it builds a release bundle.
 5. Run `cbomkit scan --help` with the packaged launcher to see the new command.
 
-Override these methods to expose scanner-specific options:
+[`ScanCommand`](src/main/java/org/pqca/command/ScanCommand.java) passes the output path to `ScanRequest` to exclude a previous report from local scans. After the scan succeeds, it passes the destination to [`CbomBuilder.write`](src/main/java/org/pqca/output/CbomBuilder.java). For a direct call:
 
-| Return `true` from | Option | Request accessor |
-| --- | --- | --- |
-| `acceptsPhase()` | `--phase` | `phase()` returns `null` when omitted. |
-| `acceptsLanguages()` | `--language` | `languages()` defaults to all bundled languages. |
-| `reportsCredentials()` | `--confidence` | `confidence()` defaults to `MEDIUM`. |
+```java
+var request = new ScanRequest(target, patterns, output);
+var builder = new CbomBuilder(version).phase(scanner.defaultPhase());
+var metadata = scanner.scan(request, builder::add);
+builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
+```
+
+The builder maps each batch as it arrives, combining occurrences and resolving relationships across batches. Finish sending findings before `scan` returns. If the scan fails, throw an exception so the CLI leaves any previous report intact.
+
+Use `ScanMetadata.of(properties, tools)` to report the tools used during a scan. Each `com.ibm.output.cyclondx.CBOMOptions.Tool` has a name, vendor and optional version. The CLI lists CBOMkit first and adds the supplied tools in order.
+
+Plugins built against `Bom scan(ScanRequest)` must switch to the new method and be rebuilt. The CLI handles `--spec-version` and `--phase` separately from `ScanRequest`. If your scanner uses Sonar Cryptography, pass `findings` directly to `ScannerService.scan(projects, findings)`.
+
+### Scanner options
+
+Each scanner gets fresh [`ScanOptions`](src/main/java/org/pqca/scan/ScanOptions.java) builders for `--output`, `--spec-version`, `--ignore` and `--phase`. Override `configure` to set defaults or add Picocli options. Explicit arguments take precedence over scanner defaults, which take precedence over shared defaults. The first explicit `--ignore` replaces any default pattern. Repeat it to add more patterns.
+
+Override `defaultPhase()` when a lifecycle phase applies to both CLI and direct scans. For example, `code` returns `Phase.BUILD`. A default set on `options.phase()` in `configure` applies only to the CLI.
+
+```java
+private final OptionSpec prefix = OptionSpec.builder("--prefix")
+        .type(String.class)
+        .defaultValue("example:")
+        .description("Prepend TEXT to the example rule name.")
+        .paramLabel("TEXT")
+        .build();
+
+@Override
+public void configure(ScanOptions options) {
+    options.phase().defaultValue("discovery");
+    options.addOption(prefix);
+}
+```
+
+Keep each `OptionSpec` on the scanner instance. In `scan`, read its resolved value with `String label = prefix.getValue();`. Picocli applies conversions and defaults on each invocation. Directory and image scanners share the definitions for `--confidence`, `--ccadb` and `--trust-store` through [`FileScanOptions`](src/main/java/org/pqca/scan/file/FileScanOptions.java).
+
+If you're updating a plugin that used the old capability flags or scanner-specific `ScanRequest` accessors, move those options into `configure` and rebuild the plugin. `--phase` is now available to every scanner.
 
 ## Tracking upstream changes
 

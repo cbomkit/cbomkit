@@ -17,9 +17,12 @@
  */
 package org.pqca.scan;
 
+import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
-
-import org.cyclonedx.model.Bom;
+import jakarta.annotation.Nullable;
+import java.util.List;
+import java.util.function.Consumer;
+import org.cyclonedx.model.LifecycleChoice.Phase;
 
 /** A classpath service that provides one subcommand of {@code cbomkit scan}. */
 public interface ScannerPlugin {
@@ -31,38 +34,34 @@ public interface ScannerPlugin {
     @Nonnull
     String description();
 
-    /** Label for the required positional argument, for example {@code IMAGE}. */
+    /**
+     * Placeholder shown in CLI help for the target to scan. For example, the image scanner returns
+     * {@code "IMAGE"} so the help shows {@code cbomkit scan image IMAGE}.
+     */
     @Nonnull
-    String targetLabel();
+    String targetPlaceholder();
 
-    /** Whether the caller can specify the target's lifecycle phase with {@code --phase}. */
-    default boolean acceptsPhase() {
-        return false;
+    /** Lifecycle phase for both CLI and direct scans when the caller has not specified one. */
+    @Nullable default Phase defaultPhase() {
+        return null;
     }
 
     /**
-     * Whether the scanner reports credentials found in files, so the caller can choose their
-     * lowest confidence with {@code --confidence}.
+     * Set defaults for the shared options and register this scanner's own options. The CLI calls
+     * this once per command with fresh builders, before parsing any arguments.
      */
-    default boolean reportsCredentials() {
-        return false;
-    }
-
-    /** Whether the scanner resolves certificate issuers using a local CCADB snapshot. */
-    default boolean reportsCertificates() {
-        return false;
-    }
-
-    /** Whether the caller can select source languages with {@code --language}. */
-    default boolean acceptsLanguages() {
-        return false;
-    }
+    default void configure(@Nonnull ScanOptions options) {}
 
     /**
-     * Return the report for the CLI to publish. Send progress and warnings through
-     * {@link org.pqca.CliLogger#LOG} and throw on failure so the CLI reports it once.
-     * Keep credentials and scanned content out of messages.
+     * Apply the request's exclusions and pass batches of nodes to {@code findings} during the scan.
+     * Supply file locations relative to the scanned target, including any module directories.
+     * Return the report properties and tools, or {@link ScanMetadata#EMPTY} when there are none.
+     * The CLI builds and publishes the CBOM only after a successful scan.
+     *
+     * <p>Send progress and warnings through {@link org.pqca.CliLogger#LOG} and throw on failure so
+     * the CLI reports it once. Keep credentials and scanned content out of messages.
      */
     @Nonnull
-    Bom scan(@Nonnull ScanRequest request) throws Exception;
+    ScanMetadata scan(@Nonnull ScanRequest request, @Nonnull Consumer<List<INode>> findings)
+            throws Exception;
 }

@@ -17,14 +17,15 @@
  */
 package org.pqca.eval;
 
-import jakarta.annotation.Nonnull;
-import jakarta.annotation.Nullable;
-
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** The policy supplies the decision; the inventory supplies the identity and evidence. */
@@ -37,51 +38,43 @@ public record Finding(
         @JsonProperty("bom-ref") @Nonnull String ref,
         @Nonnull String name,
         @Nonnull List<Map<String, Object>> occurrences) {
-    private static final String VIOLATION = "violation";
-    private static final Set<String> FIELDS = Set.of("rule", "severity", "result", "message");
+    static final String VIOLATION = "violation";
     private static final Set<String> SEVERITIES = Set.of(VIOLATION, "warning", "info");
 
-    boolean isViolation() {
-        return severity.equals(VIOLATION);
+    public Finding {
+        // Enforce the same invariants for every caller of the public constructor.
+        requireText("rule", rule);
+        requireSeverity(rule, severity);
+        if (result != null) {
+            requireText("result", result);
+        }
+        requireText("message", message);
+        requireText("bom-ref", ref);
+        Objects.requireNonNull(name, "name");
+
+        // Snapshot the scalar occurrence fields in report order, even for shared evidence.
+        occurrences =
+                occurrences.stream()
+                        .map(occurrence ->
+                                Collections.unmodifiableMap(new LinkedHashMap<>(occurrence)))
+                        .toList();
     }
 
-    @Nonnull
-    static Finding from(@Nonnull Object output, @Nonnull CbomContext.Component component) {
-        if (!(output instanceof Map<?, ?> fields)) {
-            throw new IllegalArgumentException("Expected a CEL output map with rule and message");
-        }
-        for (var key : fields.keySet()) {
-            if (!FIELDS.contains(key)) {
-                throw new IllegalArgumentException("Unknown finding field '" + key + "'");
-            }
-        }
-        String rule = text(fields, "rule");
-        String severity = fields.containsKey("severity") ? text(fields, "severity") : VIOLATION;
-        if (!SEVERITIES.contains(severity)) {
-            throw new IllegalArgumentException(
-                    rule + ".severity must be violation, warning or info");
-        }
-        String ref = component.ref();
-        if (ref == null || ref.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Rule '" + rule + "' matched a component without a bom-ref");
-        }
-        return new Finding(
-                rule,
-                severity,
-                fields.containsKey("result") ? text(fields, "result") : null,
-                text(fields, "message"),
-                ref,
-                component.name(),
-                component.occurrences());
-    }
-
-    @Nonnull
-    private static String text(@Nonnull Map<?, ?> fields, @Nonnull String key) {
-        if (!(fields.get(key) instanceof String value) || value.isBlank()) {
+    private static void requireText(@Nonnull String key, @Nullable String value) {
+        if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(
                     "Expected a non-empty string for finding field '" + key + "'");
         }
-        return value;
+    }
+
+    private static void requireSeverity(@Nonnull String rule, @Nullable String severity) {
+        if (severity == null || !SEVERITIES.contains(severity)) {
+            throw new IllegalArgumentException(
+                    rule + ".severity must be violation, warning or info");
+        }
+    }
+
+    boolean isViolation() {
+        return severity.equals(VIOLATION);
     }
 }

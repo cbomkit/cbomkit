@@ -23,16 +23,21 @@ const assets = new Map([
 module.exports = function issueLabels(body) {
   const lines = (body ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const labels = new Set();
+
+  // Consume the optional area field before looking for the asset selection.
   if (lines[0] === '### Area') {
     const area = areas.get(lines[1]);
     if (area) labels.add(area);
     lines.splice(0, 2);
   }
+
+  // GitHub renders multiple dropdown selections as a comma-separated line.
   if (lines[0] === '### Cryptographic assets') {
     for (const answer of (lines[1] ?? '').split(',')) {
       const asset = assets.get(answer.trim());
       if (asset) labels.add(asset);
     }
   }
+
   return [...labels];
 };

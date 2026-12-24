@@ -20,14 +20,14 @@ package org.pqca;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.stream.Stream;
+import java.util.Locale;
+import org.pqca.scanning.LanguageAdapter;
 
 /** Sources and expected evidence for both the published and custom language builds. */
 final class Checkout {
@@ -36,6 +36,7 @@ final class Checkout {
     private Checkout() {}
 
     static Path copy(Path to) throws IOException {
+        // Preserve the module layout when a test needs a writable checkout.
         try (var paths = Files.walk(ROOT)) {
             for (Path path : paths.toList()) {
                 Path target = to.resolve(ROOT.relativize(path));
@@ -46,27 +47,33 @@ final class Checkout {
                 }
             }
         }
+
         return to;
     }
 
     /** Use the dependency as the source of truth, independent of CLI discovery. */
     static List<String> bundledLanguages() {
-        return Stream.of("java/Java", "python/Python", "csharp/CSharp", "go/Go", "cpp/Cpp")
-                .filter(name -> Checkout.class.getResource("/org/pqca/indexing/" + name + "IndexService.class") != null)
-                .filter(name -> Checkout.class.getResource("/org/pqca/scanning/" + name + "ScannerService.class") != null)
-                .map(name -> name.substring(0, name.indexOf('/')))
+        return LanguageAdapter.bundled().keySet().stream()
+                .map(language -> language.name().toLowerCase(Locale.ROOT))
                 .toList();
     }
 
     static void assertFindings(JsonNode report, List<String> languages) {
+        // Index each algorithm once and keep its evidence in a stable order.
         var findings = new HashMap<String, List<String>>();
         for (JsonNode component : report.path("components")) {
             String name = component.get("name").asText();
-            var hits = component.at("/evidence/occurrences").valueStream()
-                    .map(hit -> hit.get("location").asText() + ":" + hit.get("line"))
-                    .sorted().toList();
+            var hits =
+                    component
+                            .at("/evidence/occurrences")
+                            .valueStream()
+                            .map(hit -> hit.get("location").asText() + ":" + hit.get("line"))
+                            .sorted()
+                            .toList();
             assertNull(findings.put(name, hits), "Duplicate " + name);
         }
+
+        // Derive the expected locations from the languages included in this scan.
         var sha256 = new ArrayList<String>();
         var sha384 = new ArrayList<String>();
         if (languages.contains("cpp")) {
@@ -83,6 +90,7 @@ final class Checkout {
         if (languages.contains("python")) {
             sha256.add("python/keys.py:5");
         }
+
         assertEquals(sha256, findings.getOrDefault("SHA-256", List.of()));
         assertEquals(sha384, findings.getOrDefault("SHA-384", List.of()));
         assertEquals(
