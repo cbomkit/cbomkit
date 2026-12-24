@@ -28,6 +28,7 @@ import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.output.cyclondx.CBOMOptions;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
@@ -56,6 +58,107 @@ import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
 import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 
 class FileAnalyzerTest {
+    @Test
+    void missingExtractedFileIsFatalAndDoesNotExposeSpool(@TempDir Path root) {
+        var visitor = newAnalyzer(root, nodes -> {}).visitor(new ScanCoverage(false), true);
+        var file = new ScanFile("etc/key", root.resolve("spool-123"));
+        assertEquals(
+                "etc/key: cannot read the extracted file",
+                assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
+    }
+
+    @Test
+    void detectorErrorsDoNotCountAsReadFailures(@TempDir Path root) throws Exception {
+        Detector<Detector.Findings> broken =
+                (file, context) -> {
+                    throw new IOException("private data");
+                };
+        var analyzer =
+                new FileAnalyzer(
+                        new DetectorChain(List.of(broken)),
+                        DetectorChain.EMPTY,
+                        List.of(),
+                        nodes -> {});
+        var coverage = new ScanCoverage(false);
+        var visitor = analyzer.visitor(coverage, false);
+        var file = new ScanFile("bad\nname", Files.writeString(root.resolve("input"), "hello"));
+        assertEquals(
+                "bad\\u{000A}name: detection failed",
+                assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
+    }
+
+    @Test
+    void postProcessingErrorsDoNotPrintTheirMessages() {
+        var analyzer =
+                new FileAnalyzer(
+                        DetectorChain.EMPTY,
+                        DetectorChain.EMPTY,
+                        List.of(scan -> {
+                            throw new IllegalStateException("private data");
+                        }),
+                        nodes -> {});
+        assertEquals(
+                "Cannot resolve findings: detection failed",
+                assertThrows(IOException.class, analyzer::finish).getMessage());
+    }
+
+    @Test
+    void detectorCrashesNameTheFileInsteadOfPrintingAStackTrace(@TempDir Path root)
+            throws Exception {
+        Detector<Detector.Findings> overflow =
+                (file, context) -> {
+                    throw new StackOverflowError("private data");
+                };
+        var analyzer =
+                new FileAnalyzer(
+                        new DetectorChain(List.of(overflow)),
+                        DetectorChain.EMPTY,
+                        List.of(scan -> {
+                            throw new StackOverflowError("private data");
+                        }),
+                        nodes -> {});
+        var file = new ScanFile("crafted.der", Files.writeString(root.resolve("input"), "hello"));
+        var visitor = analyzer.visitor(new ScanCoverage(false), false);
+        assertEquals(
+                "crafted.der: detection failed",
+                assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
+        assertEquals(
+                "Cannot resolve findings: detection failed",
+                assertThrows(IOException.class, analyzer::finish).getMessage());
+    }
+
+    @Test
+    void replacedFileIsNeverFollowed(@TempDir Path root) throws Exception {
+        var coverage = new ScanCoverage(true);
+        var visitor = newAnalyzer(root, nodes -> {}).visitor(coverage, false);
+        var target = Files.writeString(root.resolve("target"), "text");
+        visitor.visit(new ScanFile("good", target));
+        var alias = Files.createSymbolicLink(root.resolve("alias"), target);
+        var log = new java.io.StringWriter();
+        org.pqca.CliLogger.LOG.withWriter(
+                new java.io.PrintWriter(log),
+                () -> {
+                    visitor.visit(new ScanFile("alias", alias, 4));
+                    return null;
+                });
+        assertTrue(log.toString().contains("Skipped alias: replaced"), log::toString);
+        assertEquals(
+                "Partial scan: examined 1 file; skipped 1 (1 unreadable).",
+                assertThrows(IOException.class, () -> coverage.check(false, true)).getMessage());
+    }
+
+    @Test
+    void secondSizeCheckHandlesGrowthAndTruncation(@TempDir Path root) throws Exception {
+        var coverage = new ScanCoverage(false);
+        var visitor = newAnalyzer(root, nodes -> {}).visitor(coverage, false);
+        visitor.visit(new ScanFile("shrunk", Files.createFile(root.resolve("zero")), 1));
+        visitor.visit(
+                new ScanFile("grew", Files.write(root.resolve("large"), new byte[4194305]), 1));
+        assertEquals(
+                "No files examined: skipped 2 (1 empty, 1 over 4 MiB). Use --show-skipped for paths.",
+                assertThrows(IOException.class, () -> coverage.check(false, true)).getMessage());
+    }
+
     private static FileAnalyzer newAnalyzer(Path root, Consumer<List<INode>> findings) {
         return FileDetectors.create(new FileScanOptions(), root, findings);
     }

@@ -66,7 +66,10 @@ public final class DirectoryScanner implements ScannerPlugin {
         var analyzer = FileDetectors.create(files, directory.root(), findings);
 
         // Finish only after every included file has been visited.
-        directory.forEach(analyzer);
-        return analyzer.finish();
+        var coverage = files.coverage();
+        directory.forEach(analyzer.visitor(coverage, false), coverage);
+        ScanMetadata metadata = analyzer.finish();
+        coverage.check(false, files.failOnPartial());
+        return metadata;
     }
 }

@@ -26,10 +26,13 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
 
 /**
@@ -71,17 +74,29 @@ public final class FileContent {
     /** Reads a file that a detector can analyze, or nothing for empty and oversized files. */
     @Nonnull
     public static Optional<FileContent> read(@Nonnull ScanFile file) throws IOException {
-        // Skip empty and oversized files before allocating a buffer.
-        if (!isScannableSize(Files.size(file.contents()))) {
-            return Optional.empty();
-        }
+        return read(file, new ScanCoverage(false));
+    }
 
-        // Read once so binary and text detectors share the same content.
-        byte[] bytes;
-        try (InputStream input = Files.newInputStream(file.contents())) {
-            bytes = input.readAllBytes();
+    static Optional<FileContent> read(ScanFile file, ScanCoverage coverage) throws IOException {
+        long size =
+                file.size() >= 0
+                        ? file.size()
+                        : Files.readAttributes(
+                                        file.contents(),
+                                        BasicFileAttributes.class,
+                                        LinkOption.NOFOLLOW_LINKS)
+                                .size();
+        if (isScannableSize(size)) {
+            try (InputStream input = file.open()) {
+                byte[] bytes = input.readNBytes((int) MAX_SIZE + 1);
+                if (isScannableSize(bytes.length))
+                    return Optional.of(new FileContent(file.path(), bytes, decode(bytes), null));
+                size = bytes.length;
+            }
         }
-        return Optional.of(new FileContent(file.path(), bytes, decode(bytes), null));
+        coverage.skip(
+                file.path(), size == 0 ? ScanCoverage.Reason.EMPTY : ScanCoverage.Reason.LARGE);
+        return Optional.empty();
     }
 
     @Nonnull

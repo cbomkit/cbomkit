@@ -19,6 +19,7 @@ package org.pqca;
 
 import jakarta.annotation.Nonnull;
 import java.io.PrintWriter;
+import java.nio.file.AccessDeniedException;
 import java.util.concurrent.Callable;
 import org.slf4j.event.Level;
 import org.slf4j.helpers.MessageFormatter;
@@ -33,6 +34,36 @@ public final class CliLogger {
     @Nonnull private final ThreadLocal<PrintWriter> writers = new ThreadLocal<>();
 
     private CliLogger() {}
+
+    /** Quote untrusted path text once, at the diagnostic boundary. */
+    public static String escape(String path) {
+        var result = new StringBuilder();
+        for (int i = 0; i < path.length(); ) {
+            int cp = path.codePointAt(i);
+            switch (Character.getType(cp)) {
+                case Character.CONTROL,
+                        Character.FORMAT,
+                        Character.LINE_SEPARATOR,
+                        Character.PARAGRAPH_SEPARATOR ->
+                        result.append(String.format(java.util.Locale.ROOT, "\\u{%04X}", cp));
+                default -> {
+                    if (cp == '\\') result.append("\\\\");
+                    else if (path.startsWith("##[", i) || path.startsWith("##vso[", i))
+                        result.append("\\u{0023}");
+                    else result.appendCodePoint(cp);
+                }
+            }
+            i += Character.charCount(cp);
+        }
+        return result.toString();
+    }
+
+    /** A safe reason for a failed write or download, or an empty string if none is known. */
+    public static String storageCause(Throwable error) {
+        if (error instanceof AccessDeniedException) return "permission denied";
+        String message = error.getMessage();
+        return message != null && message.endsWith("No space left on device") ? "disk full" : "";
+    }
 
     public void info(@Nonnull String message, Object... args) {
         log(Level.INFO, message, args);

@@ -71,7 +71,7 @@ public final class ScanRequest {
         final IgnorePatterns patterns = IgnorePatterns.fromFile(root).and(ignorePatterns);
         final PathFilter filter =
                 patterns.appliedTo(scannerFilter).withoutFile(IgnorePatterns.FILE_NAME);
-        return new DirectoryTree(root, excludeGeneratedCbom(root, filter));
+        return new DirectoryTree(root, excludeGeneratedCbom(root, filter), patterns, generatedCbom);
     }
 
     @Nonnull

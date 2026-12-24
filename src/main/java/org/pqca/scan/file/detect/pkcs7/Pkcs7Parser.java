@@ -35,6 +35,7 @@ import org.bouncycastle.asn1.cms.SignedData;
 import org.bouncycastle.asn1.cms.SignerInfo;
 import org.bouncycastle.asn1.x509.Certificate;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.CliLogger;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.MaterialContext;
 import org.pqca.scan.file.material.ObservedCertificate;
@@ -110,7 +111,7 @@ public final class Pkcs7Parser {
         if (entries.size() > MAX_SIGNERS) {
             LOG.warn(
                     "{}: reading only the first {} CMS signer entries.",
-                    source.filePath(),
+                    CliLogger.escape(source.filePath()),
                     MAX_SIGNERS);
         }
 

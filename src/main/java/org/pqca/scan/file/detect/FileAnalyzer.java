@@ -23,7 +23,9 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import org.pqca.CliLogger;
 import org.pqca.files.FileTree;
+import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
 import org.pqca.scan.ScanMetadata;
 
@@ -32,6 +34,13 @@ import org.pqca.scan.ScanMetadata;
  * once after the walk succeeds.
  */
 public final class FileAnalyzer implements FileTree.Visitor {
+    /** A file named on the command line is invalid. The message is safe to print. */
+    public static final class InputException extends IOException {
+        public InputException(@Nonnull String message, @Nonnull Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     @Nonnull private final DetectorChain detectors;
     @Nonnull private final DetectorChain embeddedDetectors;
     @Nonnull private final List<ScanPostProcessor> postProcessors;
@@ -63,6 +72,30 @@ public final class FileAnalyzer implements FileTree.Visitor {
         }
     }
 
+    /** A directory read may fail independently. Detection and spool failures are fatal. */
+    public FileTree.Visitor visitor(ScanCoverage coverage, boolean image) {
+        return file -> {
+            Optional<FileContent> content;
+            try {
+                content = FileContent.read(file, coverage);
+            } catch (IOException error) {
+                if (image)
+                    throw new IOException(
+                            CliLogger.escape(file.path()) + ": cannot read the extracted file");
+                coverage.readFailure(file, error);
+                return;
+            }
+            if (content.isEmpty()) return;
+            try {
+                analyze(content.get());
+            } catch (IOException | RuntimeException | Error failure) {
+                // Crafted input can also exhaust the stack.
+                throw new IOException(CliLogger.escape(file.path()) + ": detection failed");
+            }
+            coverage.examined();
+        };
+    }
+
     /** Evaluate one in-memory input and pass its contributions to the scan. */
     @Nonnull
     public FileContext analyze(@Nonnull FileContent file) throws IOException {
@@ -78,11 +111,17 @@ public final class FileAnalyzer implements FileTree.Visitor {
     /** Run all post-processors before publishing deferred findings. */
     @Nonnull
     public ScanMetadata finish() throws IOException {
-        // Later processors can use findings added by earlier ones.
-        for (ScanPostProcessor processor : postProcessors) {
-            processor.process(scan);
+        try {
+            // Later processors can use findings added by earlier ones.
+            for (ScanPostProcessor processor : postProcessors) {
+                processor.process(scan);
+            }
+            return scan.publish();
+        } catch (InputException invalid) {
+            throw invalid;
+        } catch (IOException | RuntimeException | Error failure) {
+            // Parser messages can quote scanned content.
+            throw new IOException("Cannot resolve findings: detection failed");
         }
-
-        return scan.publish();
     }
 }

@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.CliLogger;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.KeyStoreContext;
@@ -74,7 +75,7 @@ final class KeyStoreParser {
             // Provider diagnostics can contain secrets. Report only the source and store type.
             LOG.warn(
                     "{}: could not fully read {} keystore. Some keys or certificates may be missing.",
-                    warningLocation(source),
+                    CliLogger.escape(warningLocation(source)),
                     store.getType());
         }
 
@@ -150,7 +151,7 @@ final class KeyStoreParser {
         if (contents.hasEncryptedData()) {
             LOG.warn(
                     "{}: skipped encrypted PKCS#12 contents. Some certificates may be missing.",
-                    warningLocation(source));
+                    CliLogger.escape(warningLocation(source)));
         }
 
         // Read standalone bags only when the provider exposed no entries.

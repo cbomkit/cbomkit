@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 import land.oras.Config;
@@ -38,14 +39,19 @@ final class OciImages {
 
     @SafeVarargs
     static OCILayout write(Path path, Map<String, byte[]>... filesByLayer) throws Exception {
-        // Build the layout in layer order, from the base to the final overlay.
+        var archives = new ArrayList<byte[]>();
+        for (var files : filesByLayer) {
+            archives.add(tar(files));
+        }
+        return writeLayers(path, archives);
+    }
+
+    static OCILayout writeLayers(Path path, List<byte[]> archives) throws Exception {
         OCILayout layout = OCILayout.Builder.builder().defaults(path).build();
         LayoutRef ref = LayoutRef.of(layout).withTag("v1");
         var layers = new ArrayList<Layer>();
         var diffIds = new ArrayList<String>();
-        for (var files : filesByLayer) {
-            // Record the digest of the uncompressed tar for the image configuration.
-            byte[] bytes = tar(files);
+        for (byte[] bytes : archives) {
             diffIds.add(hash(bytes));
             String mediaType = "application/vnd.oci.image.layer.v1.tar";
 
@@ -82,13 +88,12 @@ final class OciImages {
         return layout;
     }
 
-    private static String hash(byte[] bytes) throws Exception {
+    static String hash(byte[] bytes) throws Exception {
         return "sha256:"
                 + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    private static byte[] tar(Map<String, byte[]> files) throws Exception {
-        // Preserve each archive path and payload exactly as supplied by the test.
+    static byte[] tar(Map<String, byte[]> files) throws Exception {
         var bytes = new ByteArrayOutputStream();
         try (var tar = new TarArchiveOutputStream(bytes)) {
             for (var file : files.entrySet()) {

@@ -21,10 +21,12 @@ import static org.pqca.CliLogger.LOG;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
 import org.cyclonedx.model.LifecycleChoice.Phase;
+import org.pqca.CliLogger;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanMetadata;
@@ -103,8 +105,18 @@ public final class ScanCommand implements Callable<Integer> {
             final ScanMetadata metadata = plugin.scan(request, builder::add);
 
             // Publish only after the scanner has supplied all findings and metadata.
-            builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
-            LOG.info("Wrote CBOM to {}", output.toAbsolutePath().normalize());
+            try {
+                builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
+            } catch (IOException failure) {
+                String cause = CliLogger.storageCause(failure);
+                throw new IOException(
+                        CliLogger.escape(output.toString())
+                                + ": cannot write report"
+                                + (cause.isEmpty() ? "" : " (" + cause + ")"));
+            }
+            LOG.info(
+                    "Wrote CBOM to {}",
+                    CliLogger.escape(output.toAbsolutePath().normalize().toString()));
             return CommandLine.ExitCode.OK;
         } catch (IgnorePatterns.InvalidPatternException invalid) {
             throw new ParameterException(command, invalid.getMessage());

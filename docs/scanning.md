@@ -43,6 +43,26 @@ The scanner does not verify document signatures, time stamps or manifest digests
 
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
 
+### Scan coverage and CI
+
+Unlike 3.0.0-beta.3, `scan dir` and `scan image` exit with code 1 when they examine no files. A scan can succeed with zero findings. A file counts as examined once it has been read in full and all detectors have finished.
+
+The summary on stderr counts examined files, ignored entries and skips by reason. An excluded directory counts once as pruned during a directory walk. In an image each excluded non-directory entry in the final filesystem counts as ignored. Directory scans ignore the root ignore file, the previous report and their hard links.
+
+- Empty files, files over 4 MiB, symbolic links and special files are routine skips. Exactly 4 MiB is eligible.
+- An unreadable included file or subdirectory makes a directory scan partial. The scanner keeps findings from paths it could visit. If any files were examined, it warns and writes the report by default. Add `--fail-on-partial` to exit 1 and preserve the previous report instead. Routine skips never trigger this option.
+- Files replaced by a link or special file during a directory scan count as unreadable. Java cannot open files relative to a directory on every platform. Elsewhere the scanner checks the path before and after opening it, which narrows but does not close the race.
+- Failure to read the root or its ignore file, unrecoverable traversal errors, detector failures and image read errors are fatal. Image scans accept the same flag but never produce partial results.
+- Add `--show-skipped` to print skipped paths and causes on stderr. This exposes file and directory names in logs. Neither flag is available for `scan code`.
+
+Only a successful scan replaces the report. Check the exit code before evaluating it, since an older report can still exist after failure. Keep logs outside the target.
+
+```sh
+set -e
+cbomkit scan dir ./rootfs -o inventory.cdx.json --fail-on-partial
+cbomkit eval inventory.cdx.json --policy policies/no-md5.yaml > findings.json
+```
+
 ### Container images
 
 Use a fully qualified registry reference or an OCI layout directory. Select a named image in a layout with `./oci-layout:tag` or `./oci-layout@sha256:…`. A platform index must contain a single entry or one unambiguous Linux entry for the host CPU.
@@ -63,7 +83,7 @@ Quote each pattern and repeat `--ignore` to combine exclusions:
 cbomkit scan image ./oci-layout --ignore 'usr/share/doc/' --ignore '*.tmp' -o image.json
 ```
 
-`scan code` and `scan dir` also read `.cbomkitignore` at the scan root. Use one pattern per line. Blank lines, lines starting with `#` and the ignore file itself are skipped. Image scans use only `--ignore`.
+`scan code` and `scan dir` also read `.cbomkitignore` at the scan root. Use one pattern per line. Blank lines, lines starting with `#` and the ignore file itself are skipped. A symbolic link at the root ignore file is rejected with exit code 2 so the scanner cannot load rules outside the checkout. Replace it with a regular file or use `--ignore`. Image scans use only `--ignore` and examine `/.cbomkitignore` like any other entry.
 
 Patterns match paths relative to the scan root, including the final filesystem of an image.
 

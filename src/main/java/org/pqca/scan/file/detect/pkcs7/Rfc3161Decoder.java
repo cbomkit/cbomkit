@@ -34,6 +34,7 @@ import org.bouncycastle.asn1.cms.SignerInfo;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.tsp.TSTInfo;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.pqca.CliLogger;
 
 /** Reads direct RFC 3161 signature time stamps without verifying the token or its imprint. */
 final class Rfc3161Decoder {
@@ -67,13 +68,13 @@ final class Rfc3161Decoder {
             if (unsignedAttributes > MAX_UNSIGNED_ATTRIBUTES) {
                 LOG.warn(
                         "{}: reading only the first {} CMS unsigned attributes.",
-                        path,
+                        CliLogger.escape(path),
                         MAX_UNSIGNED_ATTRIBUTES);
             }
             if (timestampValues > MAX_TIMESTAMP_VALUES) {
                 LOG.warn(
                         "{}: reading only the first {} CMS signature time-stamp values.",
-                        path,
+                        CliLogger.escape(path),
                         MAX_TIMESTAMP_VALUES);
             }
         }

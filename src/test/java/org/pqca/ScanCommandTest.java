@@ -49,6 +49,56 @@ class ScanCommandTest {
     @TempDir Path temp;
 
     @Test
+    void diagnosticsEscapeControlsAndWorkflowCommands() {
+        assertEquals(
+                "a\\\\b\\u{000A}\\u{0085}\\u{202E}\\u{2028}\\u{2029}\\u{0023}#[x]\\u{0023}#vso[y]",
+                CliLogger.escape("a\\b\n\u0085\u202E\u2028\u2029##[x]##vso[y]"));
+    }
+
+    @Test
+    void hardLinksToReportAndIgnoreFileAreExcluded(@TempDir Path root) throws Exception {
+        Path output = Files.writeString(temp.resolve("report.json"), "before");
+        Files.createLink(root.resolve("report-alias"), output);
+        Files.createLink(
+                root.resolve("rules-alias"),
+                Files.writeString(root.resolve(".cbomkitignore"), "*.tmp"));
+        var result = run(1, "scan", "dir", root.toString(), "-o", output.toString());
+        assertTrue(result.err().contains("No files examined: ignored 3."), result::err);
+        assertEquals("before", Files.readString(output));
+    }
+
+    @Test
+    void linkedIgnoreFileIsAUsageError() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("target"));
+        Files.createSymbolicLink(root.resolve(".cbomkitignore"), temp.resolve("missing"));
+        for (String command : List.of("dir", "code")) {
+            var result =
+                    run(
+                            2,
+                            "scan",
+                            command,
+                            root.toString(),
+                            "-o",
+                            temp.resolve("report").toString());
+            assertTrue(
+                    result.err().contains(".cbomkitignore must not be a symbolic link"),
+                    result::err);
+        }
+    }
+
+    @Test
+    void failedReportReplacementDoesNotPrintTemporaryName() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("source"));
+        Files.writeString(root.resolve("plain"), "hello");
+        Path output = Files.createDirectory(temp.resolve("existing"));
+        Files.writeString(output.resolve("child"), "preserved");
+        var result = run(1, "scan", "dir", root.toString(), "-o", output.toString());
+        assertTrue(result.err().contains("cannot write report"), result::err);
+        assertFalse(result.err().contains(".cbomkit-"), result::err);
+        assertEquals("preserved", Files.readString(output.resolve("child")));
+    }
+
+    @Test
     void helpListsOnlyTheOptionsEachScannerAccepts() {
         // Help is available on both parent commands without choosing a scanner.
         var root = run(0, "--help");
@@ -79,14 +129,21 @@ class ScanCommandTest {
                                         + String.join(", ", Checkout.bundledLanguages())),
                         help);
             }
-            for (String option : List.of("--confidence", "--ccadb", "--trust-store")) {
+            for (String option :
+                    List.of(
+                            "--confidence",
+                            "--ccadb",
+                            "--trust-store",
+                            "--show-skipped",
+                            "--fail-on-partial")) {
                 assertEquals(!scanner.equals("code"), help.contains(option), help);
             }
         }
     }
 
     @Test
-    void parentHelpPreservesTheScannerErrorWriter() {
+    void parentHelpPreservesTheScannerErrorWriter() throws Exception {
+        Files.writeString(temp.resolve("plain"), "hello");
         // Install a writer directly on the directory subcommand.
         var cli = Main.commandLine().setOut(new PrintWriter(Writer.nullWriter()));
         var dir = cli.getSubcommands().get("scan").getSubcommands().get("dir");
@@ -99,7 +156,9 @@ class ScanCommandTest {
 
         Path output = temp.resolve("report.json");
         assertEquals(0, cli.execute("scan", "dir", temp.toString(), "-o", output.toString()));
-        assertEquals(List.of("[INFO] Wrote CBOM to " + output), err.toString().lines().toList());
+        assertEquals(
+                List.of("[INFO] Examined 1 file.", "[INFO] Wrote CBOM to " + output),
+                err.toString().lines().toList());
     }
 
     @Test
@@ -128,13 +187,17 @@ class ScanCommandTest {
 
         var directory = run(0, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(directory.out().isEmpty());
-        assertEquals(List.of(warning, completion), directory.err().lines().toList());
+        assertEquals(
+                List.of(warning, "[INFO] Examined 1 file.", completion),
+                directory.err().lines().toList());
 
         // Exercise the same writer binding without the root command.
         var err = new StringWriter();
         var standalone = ScanCommand.create().setErr(new PrintWriter(err));
         assertEquals(0, standalone.execute("dir", root.toString(), "-o", output.toString()));
-        assertEquals(List.of(warning, completion), err.toString().lines().toList());
+        assertEquals(
+                List.of(warning, "[INFO] Examined 1 file.", completion),
+                err.toString().lines().toList());
 
         // The image scanner also sends layer progress to the error writer.
         var result = run(0, "scan", "image", image.toString(), "-o", output.toString());
@@ -144,6 +207,7 @@ class ScanCommandTest {
                         "[INFO] Reading 1 image layer...",
                         "[INFO] Scanning files in the final image filesystem...",
                         warning,
+                        "[INFO] Examined 1 file.",
                         completion),
                 result.err().lines().toList());
     }
@@ -255,7 +319,8 @@ class ScanCommandTest {
         var cli = Main.commandLine().setErr(new PrintWriter(Writer.nullWriter()));
         Path root = Files.createDirectory(temp.resolve("root"));
         Path image = temp.resolve("image");
-        OciImages.write(image, Map.of("file.txt", new byte[0]));
+        Files.writeString(root.resolve("file.txt"), "hello");
+        OciImages.write(image, Map.of("file.txt", "hello".getBytes()));
         Path output = temp.resolve("report.json");
 
         for (String scanner : List.of("code", "image", "dir")) {
@@ -495,7 +560,12 @@ class ScanCommandTest {
         assertTrue(scan("code", root, output).path("components").isEmpty());
 
         Files.writeString(output, Files.readString(FILES.resolve("ec-certificate.pem")));
-        assertTrue(scan("dir", root, output).path("components").isEmpty());
+        assertTrue(
+                run(1, "scan", "dir", root.toString(), "-o", output.toString())
+                        .err()
+                        .contains("No files examined: ignored 1."));
+        assertEquals(
+                Files.readString(FILES.resolve("ec-certificate.pem")), Files.readString(output));
 
         // Both a usage error and a missing target must leave the previous report intact.
         String before = Files.readString(output);

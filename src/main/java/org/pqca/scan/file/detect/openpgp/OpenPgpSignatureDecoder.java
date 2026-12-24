@@ -39,6 +39,7 @@ import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.PGPUtil;
 import org.bouncycastle.util.io.StreamOverflowException;
+import org.pqca.CliLogger;
 import org.pqca.scan.file.material.ObservedOpenPgpSignature;
 
 /** Reads detached and inline document signatures, skipping the signed content. */
@@ -58,7 +59,7 @@ final class OpenPgpSignatureDecoder {
             if (++packets == MAX_PACKETS + 1) {
                 LOG.warn(
                         "{}: reading only the first {} OpenPGP message packets.",
-                        path,
+                        CliLogger.escape(path),
                         MAX_PACKETS);
             }
             return packets <= MAX_PACKETS;
@@ -79,7 +80,7 @@ final class OpenPgpSignatureDecoder {
         } catch (StreamOverflowException exceeded) {
             LOG.warn(
                     "{}: OpenPGP decompression exceeds {} bytes.",
-                    source.filePath(),
+                    CliLogger.escape(source.filePath()),
                     MAX_EXPANDED_BYTES);
         } catch (IOException | PGPException | RuntimeException unreadable) {
             // Framing or compression errors leave no reliable boundary for the next packet.
@@ -157,7 +158,7 @@ final class OpenPgpSignatureDecoder {
             input.skipNBytes(length);
             LOG.warn(
                     "{}: skipping OpenPGP signature over {} bytes.",
-                    source.filePath(),
+                    CliLogger.escape(source.filePath()),
                     MAX_SIGNATURE_BYTES);
             return;
         }
