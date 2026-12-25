@@ -1,5 +1,5 @@
 {
-  "revision": "sha256:b359804f7d726f438306f0d13b182043f6aa03b3b30747528d1771fe1c6257e4",
+  "revision": "sha256:22983d693490eba41e02c3352ff611ece7bafdedc45ce5ce91fc1835cb7a6e96",
   "roots": [
     "policies/tr_02102_1",
     "pqtrail/tr02102_1",
@@ -9,6 +9,6 @@
   "metadata": {
     "cbomkit_policy": "tr_02102_1",
     "generator": "pqtrail internal/export/cbomkit",
-    "pqtrail_policy": "tr-02102-1@2026-01"
+    "pqtrail_policy": "tr-02102-1@2026-01.2"
   }
 }

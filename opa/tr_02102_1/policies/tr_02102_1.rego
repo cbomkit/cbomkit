@@ -10,10 +10,9 @@ package policies.tr_02102_1
 import data.pqtrail_cbomkit.tr_02102_1 as adapter
 
 findings contains finding if {
-	request := adapter.request
-	some f in data.pqtrail.tr02102_1.findings with input as request
+	some f in adapter.evaluation.findings
 	finding := {
-		"bom-ref": f.asset_ref,
+		"bom-ref": adapter.bom_ref(f),
 		"result": adapter.result(f),
 		"rule": f.rule_id,
 		"property": "severity",

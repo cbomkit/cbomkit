@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Translates findings of the pqtrail policy
-# tr-02102-1@2026-01
-# (sha256:b359804f7d726f438306f0d13b182043f6aa03b3b30747528d1771fe1c6257e4)
+# tr-02102-1@2026-01.2
+# (sha256:22983d693490eba41e02c3352ff611ece7bafdedc45ce5ce91fc1835cb7a6e96)
 # to the findings CBOMkit 2.5.0 reads from OPA.
 #
 # Limitations of the translation:
@@ -11,6 +11,9 @@
 # - Deadlines: CBOMkit findings have no deadline field. Deadline, severity and source citation are only text in the finding's value and do not influence CBOMkit's overall status.
 # - Context: criticality, data shelf life, migration time, Mosca risk and protection need are not available. Every asset is evaluated with the policy's defaults, so stricter deadlines that depend on context never appear.
 # - Result: CBOMkit only distinguishes quantum-safe, quantum-vulnerable, unknown and na. A symmetric algorithm or hash with a finding above info (for example MD5, SHA-1, ECB, 3DES or RC4) is quantum-vulnerable, which CBOMkit treats as uncompliant. A recommended symmetric algorithm or hash with only info findings stays na.
+# - Hash without primitive: na needs a symmetric primitive in the CBOM or a policy that recognizes the hash by itself (optional predicate is_hash_function). Otherwise the hash is unknown.
+# - Not covered: an asset without any objection but with a coverage notice (rule id ending in -NOT-COVERED) is unknown, not quantum-vulnerable. CBOMkit treats unknown as uncompliant too.
+# - Identity: an asset without a usable bom-ref is reported under its location in the CBOM (for example pqtrail-location:/components/3). CBOMkit counts that finding but cannot show it at the component. Assets that share a bom-ref are evaluated separately and reported under the shared bom-ref.
 # - Severity: the severity in a finding's value is pqtrail's own judgement, not a rating by the authority whose document the finding cites.
 # - Classification: quantum-safe rests on the names and fields in the CBOM alone. If they contradict each other the result is unknown or quantum-vulnerable, never quantum-safe.
 # - Detail: finding messages and source locations are not transferred; findings that differ only in those are merged.
@@ -18,15 +21,20 @@
 # - Evidence: the result is not signed and not recorded in a pqtrail transparency log.
 package pqtrail_cbomkit.tr_02102_1
 
+import data.pqtrail.tr02102_1 as policy
+
 info := {
-	"policy": "tr-02102-1@2026-01",
-	"policy_digest": "sha256:b359804f7d726f438306f0d13b182043f6aa03b3b30747528d1771fe1c6257e4",
-	"evaluation_date": "2026-12-19",
+	"policy": "tr-02102-1@2026-01.2",
+	"policy_digest": "sha256:22983d693490eba41e02c3352ff611ece7bafdedc45ce5ce91fc1835cb7a6e96",
+	"evaluation_date": "2026-12-25",
 	"limitations": [
 		"Evaluation date: CBOMkit sends only the CBOM. Deadlines are compared with the date fixed at export, not with the day of the check; export again to move it.",
 		"Deadlines: CBOMkit findings have no deadline field. Deadline, severity and source citation are only text in the finding's value and do not influence CBOMkit's overall status.",
 		"Context: criticality, data shelf life, migration time, Mosca risk and protection need are not available. Every asset is evaluated with the policy's defaults, so stricter deadlines that depend on context never appear.",
 		"Result: CBOMkit only distinguishes quantum-safe, quantum-vulnerable, unknown and na. A symmetric algorithm or hash with a finding above info (for example MD5, SHA-1, ECB, 3DES or RC4) is quantum-vulnerable, which CBOMkit treats as uncompliant. A recommended symmetric algorithm or hash with only info findings stays na.",
+		"Hash without primitive: na needs a symmetric primitive in the CBOM or a policy that recognizes the hash by itself (optional predicate is_hash_function). Otherwise the hash is unknown.",
+		"Not covered: an asset without any objection but with a coverage notice (rule id ending in -NOT-COVERED) is unknown, not quantum-vulnerable. CBOMkit treats unknown as uncompliant too.",
+		"Identity: an asset without a usable bom-ref is reported under its location in the CBOM (for example pqtrail-location:/components/3). CBOMkit counts that finding but cannot show it at the component. Assets that share a bom-ref are evaluated separately and reported under the shared bom-ref.",
 		"Severity: the severity in a finding's value is pqtrail's own judgement, not a rating by the authority whose document the finding cites.",
 		"Classification: quantum-safe rests on the names and fields in the CBOM alone. If they contradict each other the result is unknown or quantum-vulnerable, never quantum-safe.",
 		"Detail: finding messages and source locations are not transferred; findings that differ only in those are merged.",
@@ -35,52 +43,110 @@ info := {
 	],
 }
 
+# Identity of the assets.
+#
+# CycloneDX lets a component omit its bom-ref, and nothing stops a CBOM from
+# using one twice. The policy names an asset by its bom-ref alone, so such
+# assets would share findings and results. Before the evaluation every
+# cryptographic asset without a bom-ref of its own (missing, empty, not a
+# string, or shared with another asset) gets its location as bom-ref, for
+# example "pqtrail-location:/components/3". bom_ref undoes this for the output.
+asset_nodes contains {"path": path, "ref": object.get(node, "bom-ref", "")} if {
+	walk(input, [path, node])
+	node.type == "cryptographic-asset"
+}
+
+paths_by_ref[node.ref] contains node.path if {
+	some node in asset_nodes
+	is_string(node.ref)
+	node.ref != ""
+}
+
+# The same as one complete value: OPA would otherwise search all assets again
+# for every bom-ref that is looked up.
+ref_paths := paths_by_ref
+
+has_own_ref(node) if count(ref_paths[node.ref]) == 1
+
+location_key(path) := concat("", [location_prefix, pointer]) if {
+	pointer := concat("", [segment |
+		some step in path
+		segment := concat("", ["/", replace(replace(sprintf("%v", [step]), "~", "~0"), "/", "~1")])
+	])
+}
+
+# No bom-ref of the CBOM begins with location_prefix, so a location key never
+# equals a real bom-ref.
+default location_prefix := "pqtrail-location:"
+
+location_prefix := sprintf("pqtrail-location-%d:", [min(free)]) if {
+	count(taken_prefixes) > 0
+	free := {n |
+		some n in numbers.range(1, count(taken_prefixes) + 1)
+		not sprintf("pqtrail-location-%d", [n]) in taken_prefixes
+	}
+}
+
+taken_prefixes contains split(ref, ":")[0] if {
+	walk(input, [_, node])
+	ref := node["bom-ref"]
+	is_string(ref)
+	startswith(ref, "pqtrail-location")
+}
+
+original_refs[location_key(node.path)] := node.ref if {
+	some node in asset_nodes
+	count(ref_paths[node.ref]) > 1
+}
+
 # The pqtrail policy input, built from the CBOM that CBOMkit sends as input.
-request := {"bom": input, "evaluation_date": info.evaluation_date}
-
-# crypto_assets: the same assets, at any depth, that the policy evaluates.
-crypto_assets contains a if {
-	req := request
-	some a in data.pqtrail.tr02102_1.crypto_assets with input as req
+request := {"bom": bom, "evaluation_date": info.evaluation_date} if {
+	bom := json.patch(input, [patch |
+		some node in asset_nodes
+		not has_own_ref(node)
+		patch := {"op": "add", "path": array.concat(node.path, ["bom-ref"]), "value": location_key(node.path)}
+	])
 }
 
-ref(a) := object.get(a, "bom-ref", "")
-
-unresolved_refs contains ref(a) if {
-	req := request
-	some a in crypto_assets
-	data.pqtrail.tr02102_1.unresolved(a) with input as req
+# The policy is evaluated once per query, with request as its input: the
+# findings and the sets of bom-refs from which result decides.
+evaluation := e if {
+	e := policy_evaluation with input as request
 }
 
-vulnerable_refs contains ref(a) if {
-	req := request
-	some a in crypto_assets
-	data.pqtrail.tr02102_1.is_classical_ka(a) with input as req
+# The rules from here to symmetric_refs are only meaningful inside evaluation.
+policy_evaluation := {
+	"findings": policy.findings,
+	"unresolved": unresolved_refs,
+	"vulnerable": vulnerable_refs,
+	"conflicting": conflicting_refs,
+	"pq": pq_refs,
+	"symmetric": symmetric_refs,
 }
 
-vulnerable_refs contains ref(a) if {
-	req := request
-	some a in crypto_assets
-	data.pqtrail.tr02102_1.is_classical_sig(a) with input as req
+unresolved_refs contains a["bom-ref"] if {
+	some a in policy.crypto_assets
+	policy.unresolved(a)
 }
 
-pq_refs contains ref(a) if {
-	req := request
-	some a in crypto_assets
-	data.pqtrail.tr02102_1.is_pq(a) with input as req
+vulnerable_refs contains a["bom-ref"] if {
+	some a in policy.crypto_assets
+	policy.is_classical_ka(a)
 }
 
-conflicting_refs contains ref(a) if {
-	req := request
-	some a in crypto_assets
-	data.pqtrail.tr02102_1.conflicting(a) with input as req
+vulnerable_refs contains a["bom-ref"] if {
+	some a in policy.crypto_assets
+	policy.is_classical_sig(a)
 }
 
-# Assets with at least one finding that is an objection.
-objection_refs contains f.asset_ref if {
-	req := request
-	some f in data.pqtrail.tr02102_1.findings with input as req
-	f.severity != "info"
+conflicting_refs contains a["bom-ref"] if {
+	some a in policy.crypto_assets
+	policy.conflicting(a)
+}
+
+pq_refs contains a["bom-ref"] if {
+	some a in policy.crypto_assets
+	policy.is_pq(a)
 }
 
 # CycloneDX primitives that are never asymmetric.
@@ -89,36 +155,80 @@ symmetric_primitives := {
 	"key-wrap", "mac", "stream-cipher", "xof",
 }
 
-symmetric_refs contains ref(a) if {
-	some a in crypto_assets
+symmetric_refs contains a["bom-ref"] if {
+	some a in policy.crypto_assets
 	a.cryptoProperties.algorithmProperties.primitive in symmetric_primitives
 }
 
+# A hash the policy recognizes without a primitive in the CBOM. Certificates,
+# protocols and keys have free-text names and do not count.
+symmetric_refs contains a["bom-ref"] if {
+	some a in policy.crypto_assets
+	object.get(a, ["cryptoProperties", "assetType"], "algorithm") == "algorithm"
+	policy.is_hash_function(a)
+}
+
+# A coverage notice says that no rule of the policy matches the asset. It is no
+# statement about the asset, whatever its severity, so it is not an objection.
+# pqtrail policies give this finding a rule id that ends in -NOT-COVERED.
+coverage_notice(f) if endswith(f.rule_id, "-NOT-COVERED")
+
+notice_refs contains asset_key(f) if {
+	some f in evaluation.findings
+	coverage_notice(f)
+}
+
+# Assets with at least one finding that is an objection.
+objection_refs contains asset_key(f) if {
+	some f in evaluation.findings
+	f.severity != "info"
+	not coverage_notice(f)
+}
+
+# asset_key: the bom-ref the policy saw. bom_ref: the one CBOMkit knows.
+# CBOMkit requires a string.
+asset_key(f) := f.asset_ref if {
+	is_string(f.asset_ref)
+} else := ""
+
+bom_ref(f) := object.get(original_refs, asset_key(f), asset_key(f))
+
 # result answers "is this asset quantum-safe?" for the asset of finding f.
-# An asset gets one result for all its findings. A post-quantum asset is
-# quantum-safe only if no finding objects to it (severity info): a parameter
-# set the policy does not recommend is unknown, not safe. Assets that cannot
-# be classified or whose fields contradict each other are unknown as well.
-# A symmetric algorithm or hash is na only when no finding objects to it.
-# An objection (severity above info) is quantum-vulnerable, which CBOMkit
-# 2.5.0 treats as uncompliant. CBOMkit has no fifth result for a classical
-# weakness that is not a quantum break.
+# An asset gets one result for all its findings. In this order:
+#   - An asset that cannot be classified is unknown.
+#   - A quantum-vulnerable asset is quantum-vulnerable.
+#   - An asset whose fields contradict each other is unknown.
+#   - A post-quantum asset is quantum-safe only if no finding objects to it
+#     (severity above info) and the policy covers it: a parameter set the
+#     policy does not recommend is unknown, not safe.
+#   - A symmetric algorithm or hash with an objection is quantum-vulnerable,
+#     which CBOMkit 2.5.0 treats as uncompliant. CBOMkit has no fifth result
+#     for a classical weakness that is not a quantum break.
+#   - A symmetric algorithm or hash with only a coverage notice, or with a
+#     notice and info findings, is unknown: the policy did not assess it.
+#   - Any other symmetric algorithm or hash is na.
+#   - Everything else is unknown, also a finding whose asset is not in the CBOM.
 result(f) := "unknown" if {
-	f.asset_ref in unresolved_refs
+	asset_key(f) in evaluation.unresolved
 } else := "quantum-vulnerable" if {
-	f.asset_ref in vulnerable_refs
+	asset_key(f) in evaluation.vulnerable
 } else := "unknown" if {
-	f.asset_ref in conflicting_refs
+	asset_key(f) in evaluation.conflicting
 } else := "unknown" if {
-	f.asset_ref in pq_refs
-	f.asset_ref in objection_refs
+	asset_key(f) in evaluation.pq
+	asset_key(f) in objection_refs
+} else := "unknown" if {
+	asset_key(f) in evaluation.pq
+	asset_key(f) in notice_refs
 } else := "quantum-safe" if {
-	f.asset_ref in pq_refs
+	asset_key(f) in evaluation.pq
 } else := "quantum-vulnerable" if {
-	f.asset_ref in symmetric_refs
-	f.asset_ref in objection_refs
+	asset_key(f) in evaluation.symmetric
+	asset_key(f) in objection_refs
+} else := "unknown" if {
+	asset_key(f) in notice_refs
 } else := "na" if {
-	f.asset_ref in symmetric_refs
+	asset_key(f) in evaluation.symmetric
 } else := "unknown"
 
 value(f) := sprintf("%s; deadline %s; evaluated as of %s; %s %s section %s%s", [

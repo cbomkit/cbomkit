@@ -1,25 +1,30 @@
-# BSI TR-02102-1 (version 2026-01) rule subset for pqtrail CBOMs.
+# BSI TR-02102-1 (version 2026-01) rule subset for pqtrail CBOMs, policy
+# version 2026-01.2. Against policy version 2026-01.1 only the classification of
+# assets (classify.rego) and the wording of the CONFLICT message changed; rules,
+# thresholds and deadlines are the same.
 #
-# Input:  {"bom": <CycloneDX 1.7 CBOM>, "evaluation_date": "YYYY-MM-DD",
+# Input:  {"bom": <CycloneDX 1.6 or 1.7 CBOM>, "evaluation_date": "YYYY-MM-DD",
 #          "protection_need": "very-high" (optional),
 #          "context": {"assets": {"<bom-ref>": {"criticality": ...}}} (optional)}
 # Output: data.pqtrail.tr02102_1.findings, a set of finding objects.
 #
 # Page numbers refer to the English edition (BSI-TR-02102-1-en.pdf, as of
 # 2026-01-23); section numbers are identical in the German edition.
-# Thresholds that could not be verified in the source text are not encoded;
-# see UNVERIFIED.md.
+# Thresholds that could not be verified in the source text are not encoded.
 #
 # The TR does not grade its recommendations: every severity is pqtrail's own
 # judgement, not a statement of the BSI.
 #
-# The policy version names the TR edition only. Every cited document, with its
-# own version, is listed in data.json (pqtrail.policy.sources).
+# The policy version names the TR edition and a revision of this policy. Every
+# cited document, with its own version, is listed in data.json
+# (pqtrail.policy.sources).
 package pqtrail.tr02102_1
 
 tr_document := "BSI TR-02102-1"
 
 tr_version := "2026-01"
+
+policy_version := "2026-01.2"
 
 tr(section, page) := {"document": tr_document, "version": tr_version, "section": section, "page": page}
 
@@ -31,11 +36,11 @@ mceliece_note(section, page) := {
 }
 
 # Findings that are not backed by a BSI statement (measurement limits).
-# The policy version equals the TR version it implements (see data.json,
-# which the Go loader checks against the requested policy ref).
+# They carry the policy version (see data.json, which the Go loader checks
+# against the requested policy ref).
 pqtrail_source(section) := {
 	"document": "pqtrail policy tr-02102-1",
-	"version": tr_version,
+	"version": policy_version,
 	"section": section,
 	"page": "",
 }
@@ -117,7 +122,7 @@ findings contains f if {
 	conflicting(a)
 	f := finding(
 		"TR02102-1-CONFLICT", "medium", "",
-		sprintf("%s cannot be assessed reliably: its name and its structured fields (family, curve, parameters, mode, primitive, pqtrail properties) contradict each other. The weaker reading is applied and the asset is never reported as recommended or quantum-safe. Manual review required.", [object.get(a, "name", "")]),
+		sprintf("%s cannot be assessed reliably: its name and its structured fields (family, curve, parameters, mode, primitive, OID, pqtrail properties) contradict each other, or one of them states a combination or key size that does not fit the algorithm. The weaker reading is applied and the asset is never reported as recommended or quantum-safe. Manual review required.", [object.get(a, "name", "")]),
 		a, pqtrail_source("conflicting asset data (S1)"),
 	)
 }
@@ -183,9 +188,9 @@ findings contains f if {
 	resolved(a)
 	is_dsa(a)
 	f := finding(
-		"TR02102-1-DSA", "medium", "2028-12-31",
-		"DSA is only recommended until 2029 due to its low prevalence and the discontinuation of the standard. The TR gives two readings of that date: \"only recommended until 2029\" (Remark 5.5, p. 53; Table 5.3, p. 51) and \"discontinuation of DSA recommendation from 2029\" (version history 2024-01, p. 2). pqtrail applies the earlier one, the end of 2028.",
-		a, tr("5.3.2 (Remark 5.5), Table 5.3, version history (2024-01)", "53, 51, 2"),
+		"TR02102-1-DSA", "medium", "2029-12-31",
+		"DSA is only recommended until 2029 due to its low prevalence and its discontinuation in FIPS 186-5. The TR words that date in two ways: \"only recommended until 2029\" (Remark 5.5, p. 53; footnotes to Table 5.3, p. 51, and Table 1.1, p. 18) and \"discontinuation of DSA recommendation from 2029\" (version history 2024-01, p. 2). pqtrail applies the first reading, the end of 2029, because BSI TR-02102-2 (version 2026-01) reads a year as \"until the end of the year stated\" (Section 3.1.1, p. 6) and dates the discontinuation of DSA \"from the end of 2029\" (document history 2024-01, p. 2).",
+		a, tr("5.3.2 (Remark 5.5), Table 5.3, Table 1.1, version history (2024-01)", "53, 51, 18, 2"),
 	)
 }
 
