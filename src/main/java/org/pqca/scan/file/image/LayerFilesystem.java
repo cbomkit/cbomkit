@@ -37,6 +37,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.io.file.PathUtils;
 import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
+import org.pqca.files.ZipFormat;
 import org.pqca.scan.file.detect.FileContent;
 
 final class LayerFilesystem implements FileTree, AutoCloseable {
@@ -164,13 +165,17 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         }
 
         // A skipped file still hides lower entries and can be the target of a hard link.
-        if (!FileContent.isScannableSize(header.getRealSize())) {
+        // Archives are kept at any size, since the limit applies to their entries.
+        boolean scannable = FileContent.isScannableSize(header.getRealSize());
+        byte[] head = scannable ? new byte[0] : tar.readNBytes(ZipFormat.SIGNATURE_LENGTH);
+        if (!scannable && !ZipFormat.matches(head)) {
             return new Entry(path, Kind.FILE, null, null);
         }
 
         // Use an opaque local filename, including on case-insensitive hosts.
         Path body = Files.createTempFile(spool, "file-", "");
         try (OutputStream out = Files.newOutputStream(body)) {
+            out.write(head);
             tar.transferTo(out);
         }
         return new Entry(path, Kind.FILE, body, null);
@@ -254,7 +259,10 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         }
     }
 
-    /** Visits scannable regular files that survive every layer, by their path in the image. */
+    /**
+     * Visits scannable regular files and archives that survive every layer, by their path in the
+     * image.
+     */
     @Override
     public void forEach(@Nonnull Visitor visitor) throws IOException {
         for (Entry entry : visible.values()) {

@@ -31,17 +31,42 @@ The report includes [Git metadata](reference/reports.md#git-metadata) when avail
 
 ## Directories and images
 
-Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB.
+Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB. Both also look inside [archives](#archives).
 
 Both scans read [CMS/PKCS#7 signatures](reference/detection.md#cms-signatures) in DER, BER and PEM, including detached `.p7s` files. The report lists each signer's declared signature and digest algorithms separately from the certificate's own signature. For attached RFC 3161 time stamps, it also reports the message imprint algorithm and the time-stamp authority's signature and digest algorithms.
 
-For [unpacked JARs](reference/detection.md#jar-signatures), both scans pair `META-INF/*.SF` files with matching `.RSA`, `.DSA` or `.EC` signature blocks and report the whole-manifest digest algorithms. The scanner does not open JAR archives.
+For [unpacked JARs](reference/detection.md#jar-signatures), both scans pair `META-INF/*.SF` files with matching `.RSA`, `.DSA` or `.EC` signature blocks and report the whole-manifest digest algorithms. The same applies to the entries of a JAR [archive](#archives).
 
 Both scans read [OpenPGP signatures](reference/detection.md#openpgp-signatures) in detached `.sig` and `.asc` files, clear-signed text and signed messages. The report lists the signature and hash algorithms and any declared issuer key ID or fingerprint. A unique match links the signature to a scanned primary key or subkey.
 
 The scanner does not verify document signatures, time stamps or manifest digests.
 
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
+
+### Archives
+
+`scan dir` and `scan image` open ZIP-based archives, including JAR, WAR, EAR, APK, AAR and ZIP files, and run the file detectors on each entry. An archive is recognized by the ZIP signature at the start of the file, whatever its extension. Archives with other data in front, such as self-extracting ones, are not opened. Nested archives are followed.
+
+A finding's location is the archive's path, then `!/` and the entry's name, repeated for each level:
+
+```text
+app.war!/WEB-INF/lib/client.jar!/truststore.p12
+```
+
+The 4 MiB file limit applies to each entry, not to the archive. Each archive file, together with everything nested in it, also has these limits:
+
+| Limit | Value | When exceeded |
+| --- | --- | --- |
+| Levels of archives, counting the outer file | 5 | The deeper archive is not opened |
+| Entries | 100,000 | The archive that crosses the limit is skipped |
+| Total uncompressed size | 1 GiB | The archive that crosses the limit is skipped |
+| Compression ratio of an entry over 1 MiB | 100 | The entry is skipped |
+
+The scanner also skips entries that are links, encrypted, corrupt or compressed with an unsupported method, and entries whose names are absolute or contain `..`. Each skip is reported on standard error with its reason. Entries over 4 MiB are counted per archive. The scan continues.
+
+Paths inside an archive do not mark a certificate as a system trust anchor. A trusted entry in a key store still does.
+
+[Ignore patterns](#ignoring-files-and-directories) match entries as if the archive were a directory. Write `/`, not `!/`: `app.war/WEB-INF/` excludes that directory of one archive, `*.pem` excludes PEM files both inside and outside archives, and `*.jar` excludes JAR files without opening them.
 
 ### Container images
 

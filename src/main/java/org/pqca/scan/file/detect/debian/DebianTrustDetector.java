@@ -44,7 +44,9 @@ public final class DebianTrustDetector implements Detector<TrustAnchorContext> {
         }
 
         // Local .crt files are enabled implicitly. Keep the path relative to the scan root.
-        if (file.path().endsWith(".crt") && inLocalDirectory(file.path())) {
+        if (file.path().endsWith(".crt")
+                && !file.path().contains("!/")
+                && inLocalDirectory(file.path())) {
             context.addTrustAnchor(file.path(), FindingLocation.wholeFile());
         }
     }

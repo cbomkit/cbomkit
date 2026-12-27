@@ -23,11 +23,13 @@ import java.io.IOException;
 import java.util.List;
 import java.util.function.Consumer;
 import org.pqca.files.DirectoryTree;
+import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.file.ArchiveWalker;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 
@@ -66,7 +68,8 @@ public final class DirectoryScanner implements ScannerPlugin {
         var analyzer = FileDetectors.create(files, directory.root(), findings);
 
         // Finish only after every included file has been visited.
-        directory.forEach(analyzer);
+        var ignored = IgnorePatterns.fromFile(directory.root()).and(request.ignorePatterns());
+        directory.forEach(new ArchiveWalker(analyzer, ignored));
         return analyzer.finish();
     }
 }

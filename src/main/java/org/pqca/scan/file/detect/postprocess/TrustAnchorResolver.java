@@ -109,6 +109,10 @@ public final class TrustAnchorResolver implements ScanPostProcessor {
         }
 
         // Directory scans can start at the system store itself or above it.
+        // An archive entry is not installed at the path its location starts with.
+        if (path.contains("!/")) {
+            return false;
+        }
         return systemStore("/" + path)
                 || (directoryRoot != null && systemStore(directoryRoot.resolve(path).toString()));
     }
