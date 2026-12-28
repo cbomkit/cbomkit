@@ -49,6 +49,23 @@ class ScanCoverageIT {
     }
 
     @Test
+    void inaccessibleRootNamesTheDirectory() throws Exception {
+        Path root = target("dir", Map.of());
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.getFileStore(root).supportsFileAttributeView("posix"));
+        var permissions = Files.getPosixFilePermissions(root);
+        try {
+            Files.setPosixFilePermissions(root, java.util.Set.of());
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(root));
+            String err = scan("dir", root, 1);
+            assertTrue(err.contains("[ERROR] .: permission denied"), err);
+            assertFalse(err.contains(".cbomkitignore"), err);
+        } finally {
+            Files.setPosixFilePermissions(root, permissions);
+        }
+    }
+
+    @Test
     void ignoreFileAndLinkCycleDoNotCountAsScannedFiles() throws Exception {
         Path root = target("dir", Map.of(".cbomkitignore", "ignored/".getBytes()));
         Files.createDirectory(root.resolve("ignored"));

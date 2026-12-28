@@ -81,10 +81,17 @@ final class CertificateAuthorityIndex {
             if (roots.isEmpty() && intermediates.isEmpty()) {
                 return;
             }
+
+            // Preserve each role alongside the combined list used by existing policies.
             child.addProperty("cbomkit:publicIssuerSha256", sha256);
-            roots.forEach(program -> child.addProperty("cbomkit:publicIssuerPrograms", program));
-            intermediates.forEach(
-                    program -> child.addProperty("cbomkit:publicIssuerPrograms", program));
+            for (var program : roots) {
+                child.addProperty("cbomkit:publicIssuerPrograms", program);
+                child.addProperty("cbomkit:publicIssuerRootPrograms", program);
+            }
+            for (var program : intermediates) {
+                child.addProperty("cbomkit:publicIssuerPrograms", program);
+                child.addProperty("cbomkit:publicIssuerIntermediatePrograms", program);
+            }
 
             // Include the issuer's key length when describing its algorithm.
             for (var node : key.getChildren().values()) {

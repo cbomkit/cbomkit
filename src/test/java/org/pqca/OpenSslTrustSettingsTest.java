@@ -119,9 +119,11 @@ class OpenSslTrustSettingsTest {
         // Compare the plain fingerprint with the identities of the restricted copies.
         var plain = byLocations.get("plain.pem");
         assertEquals("certificate@id:" + sha256, plain.get("name").asText());
-        assertTrue(plain.path("properties").isEmpty());
+        assertEquals(Map.of("selfSigned", List.of("true")), properties(plain));
         assertEquals(
                 Map.of(
+                        "selfSigned",
+                        List.of("true"),
                         "certificateSha256",
                         List.of(sha256),
                         "opensslTrustedPurposes",
@@ -129,6 +131,8 @@ class OpenSslTrustSettingsTest {
                 properties(byLocations.get("allow-copy.pem,allow.pem")));
         assertEquals(
                 Map.of(
+                        "selfSigned",
+                        List.of("true"),
                         "certificateSha256",
                         List.of(sha256),
                         "opensslRejectedPurposes",
@@ -257,6 +261,8 @@ class OpenSslTrustSettingsTest {
         // Purposes are listed in OID order. An empty list is written as none.
         assertEquals(
                 Map.of(
+                        "selfSigned",
+                        List.of("true"),
                         "certificateSha256",
                         List.of(sha256(extended)),
                         "opensslTrustedPurposes",
@@ -266,6 +272,8 @@ class OpenSslTrustSettingsTest {
                 properties(byLocation.get("CN=Example extended @ " + BUNDLE)));
         assertEquals(
                 Map.of(
+                        "selfSigned",
+                        List.of("true"),
                         "certificateSha256",
                         List.of(sha256(neutral)),
                         "opensslTrustedPurposes",
@@ -273,6 +281,8 @@ class OpenSslTrustSettingsTest {
                 properties(byLocation.get("CN=Example neutral @ " + BUNDLE)));
         assertEquals(
                 Map.of(
+                        "selfSigned",
+                        List.of("true"),
                         "certificateSha256",
                         List.of(sha256(blocked)),
                         "opensslRejectedPurposes",
@@ -280,6 +290,8 @@ class OpenSslTrustSettingsTest {
                 properties(byLocation.get("CN=Example blocked @ " + BUNDLE)));
         assertEquals(
                 Map.of(
+                        "selfSigned",
+                        List.of("true"),
                         "certificateSha256",
                         List.of(sha256(unreadable)),
                         "opensslTrustSettings",

@@ -104,9 +104,8 @@ class ImageScannerTest {
 
         assertEquals(2, certificates.size());
         for (JsonNode certificate : certificates) {
-            assertEquals(
-                    JSON.readTree("[{\"name\":\"cbomkit:trustAnchor\",\"value\":\"true\"}]"),
-                    certificate.get("properties"));
+            assertEquals("true", property(certificate, "cbomkit:trustAnchor"));
+            assertEquals("true", property(certificate, "cbomkit:selfSigned"));
             assertEquals(
                     JSON.readTree(
                             "[{\"location\":\"etc/pki/chain-pem.p7b\",\"line\":1,\"offset\":0},"
@@ -172,9 +171,8 @@ class ImageScannerTest {
                                 c.at("/cryptoProperties/assetType").asText().equals("certificate"))
                         .toList();
         assertEquals(1, certs.size());
-        assertEquals(
-                JSON.readTree("[{\"name\":\"cbomkit:trustAnchor\",\"value\":\"true\"}]"),
-                certs.getFirst().get("properties"));
+        assertEquals("true", property(certs.getFirst(), "cbomkit:trustAnchor"));
+        assertEquals("true", property(certs.getFirst(), "cbomkit:selfSigned"));
         assertEquals(
                 JSON.readTree(
                         """

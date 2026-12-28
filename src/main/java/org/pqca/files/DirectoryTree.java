@@ -27,8 +27,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 import org.pqca.files.ScanCoverage.Reason;
 
 /** The regular files below a local directory. Links and special files are skipped. */
@@ -59,48 +59,65 @@ public final class DirectoryTree implements FileTree {
 
     @Override
     public void forEach(@Nonnull Visitor visitor) throws IOException {
-        forEach(visitor, null);
+        Files.walkFileTree(root, walker(visitor, new ScanCoverage(false), Mode.CODE, List.of()));
     }
 
-    private static void excludeAlias(Path file, Set<Object> keys) throws IOException {
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
-        Object key =
-                Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
-                        .fileKey();
-        if (key != null) keys.add(key);
+    enum Mode {
+        CODE,
+        DIRECTORY
     }
 
-    /** Code scans retain their existing fail-fast traversal. */
-    public void forEach(Visitor visitor, @Nullable ScanCoverage coverage) throws IOException {
-        Set<Object> excluded = new HashSet<>();
-        if (coverage != null) {
-            excludeAlias(root.resolve(IgnorePatterns.FILE_NAME), excluded);
-            if (report != null) excludeAlias(report, excluded);
+    record Exclusion(Path path, @Nullable Object key) {
+        boolean matches(Path file, @Nullable Object candidate) throws IOException {
+            return key != null && candidate != null
+                    ? key.equals(candidate)
+                    : Files.isSameFile(path, file);
         }
-        Files.walkFileTree(root, walker(visitor, coverage, excluded));
     }
 
-    /** Separate from the walk so tests can report failures that a file system rarely produces. */
+    private static void excludeAlias(Path file, List<Exclusion> excluded) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
+        var attrs =
+                Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        excluded.add(new Exclusion(file, attrs.fileKey()));
+    }
+
+    /** Directory scans exclude aliases and continue after recoverable read errors. */
+    public void forEach(Visitor visitor, ScanCoverage coverage) throws IOException {
+        var excluded = new ArrayList<Exclusion>();
+        excludeAlias(root.resolve(IgnorePatterns.FILE_NAME), excluded);
+        if (report != null) excludeAlias(report, excluded);
+        Files.walkFileTree(root, walker(visitor, coverage, Mode.DIRECTORY, excluded));
+    }
+
     @Nonnull
     FileVisitor<Path> walker(
-            Visitor visitor, @Nullable ScanCoverage coverage, Set<Object> excluded) {
+            Visitor visitor, ScanCoverage coverage, Mode mode, List<Exclusion> excluded) {
         return new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
                 if (filter.directories().test(relative(dir))) return FileVisitResult.CONTINUE;
-                if (coverage != null) coverage.pruned();
+                if (mode == Mode.DIRECTORY) coverage.pruned();
                 return FileVisitResult.SKIP_SUBTREE;
+            }
+
+            private boolean isAlias(Path file, BasicFileAttributes attrs) throws IOException {
+                if (!attrs.isRegularFile()) return false;
+                for (var exclusion : excluded) {
+                    if (exclusion.matches(file, attrs.fileKey())) return true;
+                }
+                return false;
             }
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs)
                     throws IOException {
                 String path = relative(file);
-                if (!filter.files().test(path) || excluded.contains(attrs.fileKey())) {
-                    if (coverage != null) coverage.ignored(patterns.ignoresFile(path));
+                if (!filter.files().test(path) || isAlias(file, attrs)) {
+                    if (mode == Mode.DIRECTORY) coverage.ignored(patterns.ignoresFile(path));
                 } else if (attrs.isRegularFile()) {
                     visitor.visit(new ScanFile(path, file, attrs.size(), root));
-                } else if (coverage != null) {
+                } else if (mode == Mode.DIRECTORY) {
                     coverage.skip(path, attrs.isSymbolicLink() ? Reason.SYMLINK : Reason.SPECIAL);
                 }
                 return FileVisitResult.CONTINUE;
@@ -109,7 +126,7 @@ public final class DirectoryTree implements FileTree {
             @Override
             public FileVisitResult visitFileFailed(Path file, IOException error)
                     throws IOException {
-                if (coverage == null) throw error;
+                if (mode == Mode.CODE) throw error;
                 if (file.equals(root)) throw new IOException(".: " + ScanCoverage.cause(error));
                 String path = relative(file);
                 // walkFileTree may fail to open a directory before preVisitDirectory runs.
@@ -126,7 +143,7 @@ public final class DirectoryTree implements FileTree {
             public FileVisitResult postVisitDirectory(Path dir, IOException error)
                     throws IOException {
                 if (error != null) {
-                    if (coverage == null) throw error;
+                    if (mode == Mode.CODE) throw error;
                     if (dir.equals(root)) throw new IOException(".: " + ScanCoverage.cause(error));
                     coverage.unreadable(relative(dir), true, error);
                 }

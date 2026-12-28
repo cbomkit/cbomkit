@@ -30,6 +30,7 @@ import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.detect.FileAnalyzer;
 
 public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull private final FileScanOptions files = new FileScanOptions();
@@ -67,7 +68,7 @@ public final class DirectoryScanner implements ScannerPlugin {
 
         // Finish only after every included file has been visited.
         var coverage = files.coverage();
-        directory.forEach(analyzer.visitor(coverage, false), coverage);
+        directory.forEach(analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY), coverage);
         ScanMetadata metadata = analyzer.finish();
         coverage.check(false, files.failOnPartial());
         return metadata;

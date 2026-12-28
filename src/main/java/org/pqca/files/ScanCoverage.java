@@ -88,7 +88,7 @@ public final class ScanCoverage {
     }
 
     public static String cause(IOException error) {
-        if (error instanceof ScanFile.ReplacedException) return "replaced";
+        if (error instanceof ScanFileReader.ReplacedException) return "replaced";
         if (error instanceof AccessDeniedException) return "permission denied";
         if (error instanceof NoSuchFileException) return "disappeared";
         return "cannot read";
@@ -104,10 +104,19 @@ public final class ScanCoverage {
         skip(file.path(), Reason.UNREADABLE, why);
     }
 
-    /** Check the exit policy before publishing the new report. */
-    public void check(boolean image, boolean strict) throws IOException {
+    public record Counts(long examined, long ignored, long pruned, long skipped, boolean partial) {
+        public boolean fails(boolean strict) {
+            return examined == 0 || (strict && partial);
+        }
+    }
+
+    public Counts counts() {
         boolean partial =
                 reasons.containsKey(Reason.UNREADABLE) || reasons.containsKey(Reason.DIRECTORY);
+        return new Counts(examined, ignored, pruned, skipped, partial);
+    }
+
+    private String describe(boolean image, boolean partial) {
         var counts = new StringJoiner("; ");
         if (examined > 0)
             counts.add(
@@ -124,6 +133,12 @@ public final class ScanCoverage {
             counts.add("pruned " + pruned + (pruned == 1 ? " directory" : " directories"));
         if (counts.length() == 0)
             counts.add(image ? "the image has no files" : "the directory has no files");
+        return counts.toString();
+    }
+
+    public void check(boolean image, boolean strict) throws IOException {
+        Counts result = counts();
+        String counts = describe(image, result.partial());
         String hints = skipped > 0 && !showSkipped ? " Use --show-skipped for paths." : "";
         if (examined == 0) {
             if (matched)
@@ -132,9 +147,9 @@ public final class ScanCoverage {
                                 + hints;
             throw new IOException("No files examined: " + counts + "." + hints);
         }
-        if (partial) {
+        if (result.partial()) {
             String message = "Partial scan: " + counts + "." + hints;
-            if (strict) throw new IOException(message);
+            if (result.fails(strict)) throw new IOException(message);
             LOG.warn("{}", message);
         } else LOG.info("{}.", counts);
     }

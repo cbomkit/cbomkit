@@ -93,7 +93,8 @@ public final class IgnorePatterns {
         } catch (NoSuchFileException missing) {
             return NONE;
         } catch (IOException error) {
-            throw new IOException(FILE_NAME + ": " + ScanCoverage.cause(error));
+            String path = Files.isReadable(root) && Files.isExecutable(root) ? FILE_NAME : ".";
+            throw new IOException(path + ": " + ScanCoverage.cause(error));
         }
         if (attrs.isSymbolicLink())
             throw new InvalidPatternException(FILE_NAME + " must not be a symbolic link");

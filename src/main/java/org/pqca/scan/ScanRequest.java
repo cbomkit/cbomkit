@@ -40,7 +40,8 @@ public final class ScanRequest {
             @Nullable Path generatedCbom) {
         this.target = Objects.requireNonNull(target, "target");
         this.ignorePatterns = Objects.requireNonNull(ignorePatterns, "ignorePatterns");
-        this.generatedCbom = generatedCbom;
+        this.generatedCbom =
+                generatedCbom == null ? null : generatedCbom.toAbsolutePath().normalize();
     }
 
     public ScanRequest(@Nonnull String target) {
@@ -83,7 +84,7 @@ public final class ScanRequest {
         }
 
         // Resolve symlinks in the parent directory without following a link at the filename.
-        final Path file = generatedCbom.toAbsolutePath().normalize();
+        final Path file = generatedCbom;
         @Nullable final Path parent = file.getParent();
         final Path report =
                 parent != null && Files.isDirectory(parent)

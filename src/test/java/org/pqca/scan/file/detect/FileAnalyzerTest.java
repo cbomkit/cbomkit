@@ -60,7 +60,9 @@ import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 class FileAnalyzerTest {
     @Test
     void missingExtractedFileIsFatalAndDoesNotExposeSpool(@TempDir Path root) {
-        var visitor = newAnalyzer(root, nodes -> {}).visitor(new ScanCoverage(false), true);
+        var visitor =
+                newAnalyzer(root, nodes -> {})
+                        .visitor(new ScanCoverage(false), FileAnalyzer.ReadPolicy.IMAGE);
         var file = new ScanFile("etc/key", root.resolve("spool-123"));
         assertEquals(
                 "etc/key: cannot read the extracted file",
@@ -80,7 +82,7 @@ class FileAnalyzerTest {
                         List.of(),
                         nodes -> {});
         var coverage = new ScanCoverage(false);
-        var visitor = analyzer.visitor(coverage, false);
+        var visitor = analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
         var file = new ScanFile("bad\nname", Files.writeString(root.resolve("input"), "hello"));
         assertEquals(
                 "bad\\u{000A}name: detection failed",
@@ -118,7 +120,7 @@ class FileAnalyzerTest {
                         }),
                         nodes -> {});
         var file = new ScanFile("crafted.der", Files.writeString(root.resolve("input"), "hello"));
-        var visitor = analyzer.visitor(new ScanCoverage(false), false);
+        var visitor = analyzer.visitor(new ScanCoverage(false), FileAnalyzer.ReadPolicy.DIRECTORY);
         assertEquals(
                 "crafted.der: detection failed",
                 assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
@@ -130,7 +132,8 @@ class FileAnalyzerTest {
     @Test
     void replacedFileIsNeverFollowed(@TempDir Path root) throws Exception {
         var coverage = new ScanCoverage(true);
-        var visitor = newAnalyzer(root, nodes -> {}).visitor(coverage, false);
+        var visitor =
+                newAnalyzer(root, nodes -> {}).visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
         var target = Files.writeString(root.resolve("target"), "text");
         visitor.visit(new ScanFile("good", target));
         var alias = Files.createSymbolicLink(root.resolve("alias"), target);
@@ -150,7 +153,8 @@ class FileAnalyzerTest {
     @Test
     void secondSizeCheckHandlesGrowthAndTruncation(@TempDir Path root) throws Exception {
         var coverage = new ScanCoverage(false);
-        var visitor = newAnalyzer(root, nodes -> {}).visitor(coverage, false);
+        var visitor =
+                newAnalyzer(root, nodes -> {}).visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
         visitor.visit(new ScanFile("shrunk", Files.createFile(root.resolve("zero")), 1));
         visitor.visit(
                 new ScanFile("grew", Files.write(root.resolve("large"), new byte[4194305]), 1));

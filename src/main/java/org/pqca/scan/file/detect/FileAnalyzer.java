@@ -65,35 +65,40 @@ public final class FileAnalyzer implements FileTree.Visitor {
 
     @Override
     public void visit(@Nonnull ScanFile file) throws IOException {
-        // Read once for all detectors, skipping empty and oversized files.
-        Optional<FileContent> content = FileContent.read(file);
-        if (content.isPresent()) {
-            analyze(content.get());
-        }
+        readAndAnalyze(file, new ScanCoverage(false), ReadPolicy.FAIL_FAST);
     }
 
-    /** A directory read may fail independently. Detection and spool failures are fatal. */
-    public FileTree.Visitor visitor(ScanCoverage coverage, boolean image) {
-        return file -> {
-            Optional<FileContent> content;
-            try {
-                content = FileContent.read(file, coverage);
-            } catch (IOException error) {
-                if (image)
-                    throw new IOException(
-                            CliLogger.escape(file.path()) + ": cannot read the extracted file");
-                coverage.readFailure(file, error);
-                return;
-            }
-            if (content.isEmpty()) return;
-            try {
-                analyze(content.get());
-            } catch (IOException | RuntimeException | Error failure) {
-                // Crafted input can also exhaust the stack.
-                throw new IOException(CliLogger.escape(file.path()) + ": detection failed");
-            }
-            coverage.examined();
-        };
+    public enum ReadPolicy {
+        FAIL_FAST,
+        DIRECTORY,
+        IMAGE
+    }
+
+    public FileTree.Visitor visitor(ScanCoverage coverage, ReadPolicy policy) {
+        return file -> readAndAnalyze(file, coverage, policy);
+    }
+
+    private void readAndAnalyze(ScanFile file, ScanCoverage coverage, ReadPolicy policy)
+            throws IOException {
+        Optional<FileContent> content;
+        try {
+            content = FileContent.read(file, coverage);
+        } catch (IOException error) {
+            if (policy == ReadPolicy.FAIL_FAST) throw error;
+            if (policy == ReadPolicy.IMAGE)
+                throw new IOException(
+                        CliLogger.escape(file.path()) + ": cannot read the extracted file");
+            coverage.readFailure(file, error);
+            return;
+        }
+        if (content.isEmpty()) return;
+        try {
+            analyze(content.get());
+        } catch (IOException | RuntimeException | Error failure) {
+            // Crafted input can also exhaust the stack.
+            throw new IOException(CliLogger.escape(file.path()) + ": detection failed");
+        }
+        coverage.examined();
     }
 
     /** Evaluate one in-memory input and pass its contributions to the scan. */

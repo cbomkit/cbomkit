@@ -52,6 +52,7 @@ import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.image.ImageReference.Layout;
 import org.pqca.scan.file.image.ImageReference.Remote;
 
@@ -114,7 +115,8 @@ public final class ImageScanner implements ScannerPlugin {
 
         LOG.info("Resolving image manifest...");
         try {
-            return scanRegistry(anonymous.build(), remote.ref(), request, findings);
+            return scanRegistry(
+                    anonymous.build(), remote.ref(), request, findings, !remote.insecure());
         } catch (OrasException error) {
             // Never retry with credentials over an insecure connection.
             if (remote.insecure() || !RETRY_WITH_CREDENTIALS.contains(error.getStatusCode())) {
@@ -125,7 +127,7 @@ public final class ImageScanner implements ScannerPlugin {
                     "Registry returned HTTP {}. Retrying with configured credentials...",
                     error.getStatusCode());
             return scanRegistry(
-                    Registry.builder().defaults().build(), remote.ref(), request, findings);
+                    Registry.builder().defaults().build(), remote.ref(), request, findings, false);
         }
     }
 
@@ -134,7 +136,8 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull Registry registry,
             @Nonnull ContainerRef ref,
             @Nonnull ScanRequest request,
-            @Nonnull Consumer<List<INode>> findings)
+            @Nonnull Consumer<List<INode>> findings,
+            boolean retryAllowed)
             throws IOException {
         // Pin the original response even when the registry omits Docker-Content-Digest.
         Descriptor root = registry.getDescriptor(ref);
@@ -149,7 +152,8 @@ public final class ImageScanner implements ScannerPlugin {
                         ManifestDescriptor.of(root, rootDigest),
                         id -> registry.getIndex(ref.withDigest(id)));
         ContainerRef pinned = ref.withDigest(digest);
-        return scanLayers(registry, pinned, registry.getManifest(pinned), request, findings);
+        return scanLayers(
+                registry, pinned, registry.getManifest(pinned), request, findings, retryAllowed);
     }
 
     @Nonnull
@@ -177,7 +181,12 @@ public final class ImageScanner implements ScannerPlugin {
         // Nested indexes are content-addressed blobs, distinct from the top-level index.json.
         String digest = ManifestSelector.resolve(top, id -> Index.fromJson(blob(layout, base, id)));
         return scanLayers(
-                layout, base, Manifest.fromJson(blob(layout, base, digest)), request, findings);
+                layout,
+                base,
+                Manifest.fromJson(blob(layout, base, digest)),
+                request,
+                findings,
+                false);
     }
 
     @Nonnull
@@ -223,7 +232,8 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull T ref,
             @Nonnull Manifest manifest,
             @Nonnull ScanRequest request,
-            @Nonnull Consumer<List<INode>> findings)
+            @Nonnull Consumer<List<INode>> findings,
+            boolean retryAllowed)
             throws IOException {
         // Apply layers in order, keeping archive paths inside the logical overlay.
         try (LayerFilesystem filesystem = new LayerFilesystem()) {
@@ -238,7 +248,7 @@ public final class ImageScanner implements ScannerPlugin {
                 } catch (IOException | RuntimeException error) {
                     // Preserve registry authentication retries before reporting a fatal layer
                     // failure.
-                    if (!(store instanceof OCILayout)
+                    if (retryAllowed
                             && error instanceof OrasException remote
                             && RETRY_WITH_CREDENTIALS.contains(remote.getStatusCode()))
                         throw remote;
@@ -254,7 +264,9 @@ public final class ImageScanner implements ScannerPlugin {
             LOG.info("Scanning files in the final image filesystem...");
             var coverage = files.coverage();
             filesystem.forEach(
-                    analyzer.visitor(coverage, true), request.ignorePatterns(), coverage);
+                    analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.IMAGE),
+                    request.ignorePatterns(),
+                    coverage);
             ScanMetadata metadata = analyzer.finish();
             coverage.check(true, files.failOnPartial());
             return metadata;

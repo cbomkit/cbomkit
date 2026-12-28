@@ -42,6 +42,8 @@ import org.bouncycastle.crypto.params.Ed448PrivateKeyParameters;
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters;
 import org.bouncycastle.crypto.params.X448PrivateKeyParameters;
 import org.bouncycastle.crypto.util.PrivateKeyFactory;
+import org.bouncycastle.jcajce.interfaces.MLDSAPrivateKey;
+import org.bouncycastle.jcajce.interfaces.MLDSAPublicKey;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 
@@ -60,14 +62,19 @@ public final class JsonWebKeys {
 
     private JsonWebKeys() {}
 
-    /** A key pair for {@code RSA}, an EC curve such as {@code secp256r1}, or an OKP curve. */
+    /**
+     * A key pair for {@code RSA}, an EC curve such as {@code secp256r1}, an OKP curve, or an ML-DSA
+     * parameter set such as {@code ML-DSA-65}.
+     */
     public static KeyPair pair(String algorithm) throws Exception {
         if (algorithm.equals("RSA")) {
             var generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(2048);
             return generator.generateKeyPair();
         }
-        if (algorithm.startsWith("Ed") || algorithm.startsWith("X")) {
+        if (algorithm.startsWith("Ed")
+                || algorithm.startsWith("X")
+                || algorithm.startsWith("ML-DSA")) {
             return KeyPairGenerator.getInstance(algorithm, new BouncyCastleProvider())
                     .generateKeyPair();
         }
@@ -104,6 +111,14 @@ public final class JsonWebKeys {
                 jwk.put("y", unsigned(key.getW().getAffineY(), size));
                 if (withPrivate) {
                     jwk.put("d", unsigned(((ECPrivateKey) pair.getPrivate()).getS(), size));
+                }
+            }
+            case MLDSAPublicKey key -> {
+                jwk.put("kty", "AKP");
+                jwk.put("alg", key.getParameterSpec().getName());
+                jwk.put("pub", base64url(key.getPublicData()));
+                if (withPrivate) {
+                    jwk.put("priv", base64url(((MLDSAPrivateKey) pair.getPrivate()).getSeed()));
                 }
             }
             default -> {

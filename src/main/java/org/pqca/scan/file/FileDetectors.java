@@ -38,6 +38,7 @@ import org.pqca.scan.file.detect.kubernetes.KubernetesDetector;
 import org.pqca.scan.file.detect.openpgp.OpenPgpDetector;
 import org.pqca.scan.file.detect.openssh.OpenSshDetector;
 import org.pqca.scan.file.detect.openssl.OpenSslConfigDetector;
+import org.pqca.scan.file.detect.pe.AuthenticodeDetector;
 import org.pqca.scan.file.detect.pem.PemDetector;
 import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
 import org.pqca.scan.file.detect.postprocess.CmsSignerResolver;
@@ -45,6 +46,7 @@ import org.pqca.scan.file.detect.postprocess.JarSignatureResolver;
 import org.pqca.scan.file.detect.postprocess.OpenPgpSignerResolver;
 import org.pqca.scan.file.detect.postprocess.PublicCertificateAuthorityResolver;
 import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
+import org.pqca.scan.file.detect.rpm.RpmSignatureDetector;
 import org.pqca.scan.file.detect.wireguard.WireGuardDetector;
 
 /** Configures the detectors and post-processors for one directory or image scan. */
@@ -64,6 +66,8 @@ public final class FileDetectors {
                 List.of(
                         new KeyStoreDetector(),
                         new DerDetector(),
+                        new AuthenticodeDetector(),
+                        new RpmSignatureDetector(),
                         new OpenPgpDetector(),
                         new OpenSshDetector(),
                         new PemDetector(),

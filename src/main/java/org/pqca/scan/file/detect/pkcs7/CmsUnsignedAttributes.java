@@ -17,13 +17,13 @@
  */
 package org.pqca.scan.file.detect.pkcs7;
 
-import static org.pqca.CliLogger.LOG;
+import static org.bouncycastle.asn1.microsoft.MicrosoftObjectIdentifiers.microsoft;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import org.bouncycastle.asn1.ASN1Encodable;
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1OctetString;
 import org.bouncycastle.asn1.ASN1Set;
 import org.bouncycastle.asn1.cms.Attribute;
@@ -34,11 +34,13 @@ import org.bouncycastle.asn1.cms.SignerInfo;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.tsp.TSTInfo;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
-import org.pqca.CliLogger;
+import org.pqca.scan.file.material.ObservedCmsSignature.SignerRole;
 
-/** Reads direct RFC 3161 signature time stamps without verifying the token or its imprint. */
-final class Rfc3161Decoder {
-    private Rfc3161Decoder() {}
+/** Reads direct RFC 3161 time stamps and, on PE signers, nested Authenticode signatures. */
+record CmsUnsignedAttributes(
+        @Nonnull List<Timestamp> timestamps, @Nonnull List<ContentInfo> nestedSignatures) {
+    private static final ASN1ObjectIdentifier SPC_RFC3161 = microsoft.branch("3.3.1");
+    private static final ASN1ObjectIdentifier SPC_NESTED_SIGNATURE = microsoft.branch("2.4.1");
 
     /** A view of one token for mapping. Its complete ContentInfo identifies copies of the token. */
     record Timestamp(
@@ -47,84 +49,65 @@ final class Rfc3161Decoder {
             @Nonnull SignerInfo signer,
             @Nullable ASN1Set certificates) {}
 
-    /** All signers in one CMS container share these limits, including malformed entries. */
-    static final class Limits {
-        private static final int MAX_UNSIGNED_ATTRIBUTES = 256;
-        private static final int MAX_TIMESTAMP_VALUES = 256;
-
-        private int unsignedAttributes;
-        private int timestampValues;
-
-        private boolean nextAttribute() {
-            return ++unsignedAttributes <= MAX_UNSIGNED_ATTRIBUTES;
-        }
-
-        private boolean nextValue() {
-            return ++timestampValues <= MAX_TIMESTAMP_VALUES;
-        }
-
-        void warnIfExceeded(@Nonnull String path) {
-            // Report each exceeded limit once for the whole container.
-            if (unsignedAttributes > MAX_UNSIGNED_ATTRIBUTES) {
-                LOG.warn(
-                        "{}: reading only the first {} CMS unsigned attributes.",
-                        CliLogger.escape(path),
-                        MAX_UNSIGNED_ATTRIBUTES);
-            }
-            if (timestampValues > MAX_TIMESTAMP_VALUES) {
-                LOG.warn(
-                        "{}: reading only the first {} CMS signature time-stamp values.",
-                        CliLogger.escape(path),
-                        MAX_TIMESTAMP_VALUES);
-            }
-        }
-    }
-
-    /** RFC 3161 Appendix A places signature time stamps in the signer's unsigned attributes. */
     @Nonnull
-    static List<Timestamp> timestamps(@Nonnull SignerInfo signer, @Nonnull Limits limits) {
+    static CmsUnsignedAttributes read(
+            @Nonnull SignerInfo signer, @Nonnull SignerRole role, @Nonnull CmsLimits limits) {
         var attributes = signer.getUnauthenticatedAttributes();
         if (attributes == null) {
-            return List.of();
+            return new CmsUnsignedAttributes(List.of(), List.of());
         }
 
-        // Read attributes individually so an unrelated or damaged attribute cannot hide a token.
+        // Decode each unsigned attribute once, including unrelated and malformed entries.
         var timestamps = new ArrayList<Timestamp>();
+        var nested = new ArrayList<ContentInfo>();
         for (int i = 0; i < attributes.size() && limits.nextAttribute(); i++) {
-            @Nullable ASN1Set values = timestampValues(attributes.getObjectAt(i));
-            if (values == null) {
+            Attribute attribute;
+            try {
+                attribute = Attribute.getInstance(attributes.getObjectAt(i));
+            } catch (RuntimeException unreadable) {
                 continue;
             }
 
-            // Each value is a separate ContentInfo and can fail independently.
-            for (int j = 0; j < values.size() && limits.nextValue(); j++) {
-                try {
-                    var token = ContentInfo.getInstance(values.getObjectAt(j));
-                    @Nullable Timestamp timestamp = decode(token);
-                    if (timestamp != null) {
-                        timestamps.add(timestamp);
-                    }
-                } catch (RuntimeException unreadable) {
-                    // Keep the other readable time stamps.
-                }
+            // A nested signer can carry its own time stamp. Stop after one level of signatures.
+            var type = attribute.getAttrType();
+            if (role == SignerRole.AUTHENTICODE && SPC_NESTED_SIGNATURE.equals(type)) {
+                readNestedSignatures(attribute.getAttrValues(), limits, nested);
+            } else if (PKCSObjectIdentifiers.id_aa_signatureTimeStampToken.equals(type)
+                    || SPC_RFC3161.equals(type)) {
+                readTimestamps(attribute.getAttrValues(), limits, timestamps);
             }
         }
-        return timestamps;
+        return new CmsUnsignedAttributes(timestamps, nested);
     }
 
-    @Nullable private static ASN1Set timestampValues(@Nonnull ASN1Encodable entry) {
-        try {
-            var attribute = Attribute.getInstance(entry);
-            return PKCSObjectIdentifiers.id_aa_signatureTimeStampToken.equals(
-                            attribute.getAttrType())
-                    ? attribute.getAttrValues()
-                    : null;
-        } catch (RuntimeException unreadable) {
-            return null;
+    private static void readNestedSignatures(
+            @Nonnull ASN1Set values, @Nonnull CmsLimits limits, @Nonnull List<ContentInfo> nested) {
+        for (int i = 0; i < values.size() && limits.nextNestedSignature(); i++) {
+            try {
+                nested.add(ContentInfo.getInstance(values.getObjectAt(i)));
+            } catch (RuntimeException unreadable) {
+                // Keep the other readable signatures.
+            }
         }
     }
 
-    @Nullable private static Timestamp decode(@Nonnull ContentInfo token) {
+    private static void readTimestamps(
+            @Nonnull ASN1Set values,
+            @Nonnull CmsLimits limits,
+            @Nonnull List<Timestamp> timestamps) {
+        for (int i = 0; i < values.size() && limits.nextTimestamp(); i++) {
+            try {
+                var timestamp = decodeTimestamp(ContentInfo.getInstance(values.getObjectAt(i)));
+                if (timestamp != null) {
+                    timestamps.add(timestamp);
+                }
+            } catch (RuntimeException unreadable) {
+                // Keep the other readable time stamps.
+            }
+        }
+    }
+
+    @Nullable private static Timestamp decodeTimestamp(@Nonnull ContentInfo token) {
         // RFC 3161 section 2.4.2 requires SignedData with exactly one TSA signer.
         if (!CMSObjectIdentifiers.signedData.equals(token.getContentType())) {
             return null;

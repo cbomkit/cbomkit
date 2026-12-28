@@ -28,7 +28,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,6 +36,18 @@ import org.pqca.CliLogger;
 
 class DirectoryTreeTest {
     @TempDir Path temp;
+
+    @Test
+    void detectsAliasesWithoutFileKeys() throws IOException {
+        Path dir = root();
+        for (String name : List.of("report.json", ".cbomkitignore")) {
+            Path original = Files.writeString(dir.resolve(name), "previous");
+            Path alias = Files.createLink(dir.resolve(name + "-alias"), original);
+            var exclusion = new DirectoryTree.Exclusion(original, null);
+            assertTrue(exclusion.matches(alias, null));
+            assertFalse(exclusion.matches(Files.createFile(dir.resolve(name + "-other")), null));
+        }
+    }
 
     @Test
     void aReplacedParentDirectoryIsNotFollowed() throws Exception {
@@ -94,13 +105,22 @@ class DirectoryTreeTest {
         var coverage = new ScanCoverage(true);
         var walker =
                 new DirectoryTree(root, PathFilter.ALL)
-                        .walker(file -> coverage.examined(), coverage, Set.of());
+                        .walker(
+                                file -> coverage.examined(),
+                                coverage,
+                                DirectoryTree.Mode.DIRECTORY,
+                                List.of());
         Path key = Files.writeString(sub.resolve("key"), "text");
         walker.visitFile(
                 key, Files.readAttributes(key, java.nio.file.attribute.BasicFileAttributes.class));
 
         String log = log(() -> walker.postVisitDirectory(sub, new IOException("/secret/path")));
         assertEquals("[INFO] Skipped sub: cannot read", log);
+        var counts = coverage.counts();
+        assertEquals(1, counts.examined());
+        assertTrue(counts.partial());
+        assertTrue(counts.fails(true));
+        assertFalse(counts.fails(false));
         assertEquals(
                 "[WARN] Partial scan: examined 1 file; skipped 1 (1 unreadable directory).",
                 log(() -> {

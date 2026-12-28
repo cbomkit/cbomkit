@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
+import org.cyclonedx.exception.GeneratorException;
 import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.pqca.CliLogger;
 import org.pqca.files.IgnorePatterns;
@@ -107,8 +108,12 @@ public final class ScanCommand implements Callable<Integer> {
             // Publish only after the scanner has supplied all findings and metadata.
             try {
                 builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
-            } catch (IOException failure) {
-                String cause = CliLogger.storageCause(failure);
+            } catch (IOException | GeneratorException failure) {
+                String cause = "";
+                for (Throwable error = failure; error != null; error = error.getCause()) {
+                    cause = CliLogger.storageCause(error);
+                    if (!cause.isEmpty()) break;
+                }
                 throw new IOException(
                         CliLogger.escape(output.toString())
                                 + ": cannot write report"

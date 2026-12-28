@@ -62,7 +62,8 @@ class ScanCommandTest {
         Files.createLink(
                 root.resolve("rules-alias"),
                 Files.writeString(root.resolve(".cbomkitignore"), "*.tmp"));
-        var result = run(1, "scan", "dir", root.toString(), "-o", output.toString());
+        Path destination = temp.resolve("unused/../report.json");
+        var result = run(1, "scan", "dir", root.toString(), "-o", destination.toString());
         assertTrue(result.err().contains("No files examined: ignored 3."), result::err);
         assertEquals("before", Files.readString(output));
     }
@@ -157,7 +158,9 @@ class ScanCommandTest {
         Path output = temp.resolve("report.json");
         assertEquals(0, cli.execute("scan", "dir", temp.toString(), "-o", output.toString()));
         assertEquals(
-                List.of("[INFO] Examined 1 file.", "[INFO] Wrote CBOM to " + output),
+                List.of(
+                        "[INFO] Examined 1 file.",
+                        "[INFO] Wrote CBOM to " + CliLogger.escape(output.toString())),
                 err.toString().lines().toList());
     }
 
@@ -183,7 +186,7 @@ class ScanCommandTest {
         String warning =
                 "[WARN] store.p12: skipped encrypted PKCS#12 contents. "
                         + "Some certificates may be missing.";
-        String completion = "[INFO] Wrote CBOM to " + output;
+        String completion = "[INFO] Wrote CBOM to " + CliLogger.escape(output.toString());
 
         var directory = run(0, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(directory.out().isEmpty());

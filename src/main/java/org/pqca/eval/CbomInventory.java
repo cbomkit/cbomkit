@@ -31,6 +31,7 @@ final class CbomInventory {
     @Nonnull private final List<Component> components = new ArrayList<>();
     @Nonnull private final Map<String, Map<String, Object>> componentsByRef = new HashMap<>();
     @Nonnull private final Map<String, List<String>> dependencies = new HashMap<>();
+    @Nonnull private final Map<String, ReportCertificate> certificates = new HashMap<>();
 
     /** A view of the component's original fields, including any occurrence evidence. */
     record Component(@Nonnull Map<String, Object> fields) {
@@ -67,12 +68,19 @@ final class CbomInventory {
             }
         }
         dependencies.replaceAll((ref, targets) -> List.copyOf(targets));
+
+        // Resolve issuer and subject-key references only after all components are indexed.
+        for (var component : components) {
+            if (component.ref() != null && ReportCertificate.isCertificate(component.fields())) {
+                certificates.put(component.ref(), ReportCertificate.read(this, component));
+            }
+        }
     }
 
     // Schema validation guarantees these shapes. Defaults apply only to traversal.
     @Nonnull
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> objectAt(
+    static Map<String, Object> objectAt(
             @Nonnull Map<String, Object> parent, @Nonnull String... path) {
         for (String key : path) {
             parent = (Map<String, Object>) parent.getOrDefault(key, Map.of());
@@ -82,7 +90,7 @@ final class CbomInventory {
 
     @Nonnull
     @SuppressWarnings("unchecked")
-    private static List<Map<String, Object>> objects(
+    static List<Map<String, Object>> objects(
             @Nonnull Map<String, Object> parent, @Nonnull String key) {
         return (List<Map<String, Object>>) parent.getOrDefault(key, List.of());
     }
@@ -119,5 +127,19 @@ final class CbomInventory {
     @Nonnull
     List<String> directDependenciesOf(@Nonnull Component component) {
         return dependencies.getOrDefault(component.ref(), List.of());
+    }
+
+    @Nonnull
+    List<Map<String, Object>> chainsOf(@Nonnull Component component) {
+        if (!ReportCertificate.isCertificate(component.fields())) {
+            return List.of();
+        }
+
+        // An unreferenced subject can still have outgoing CycloneDX 1.7 issuer links.
+        var subject =
+                component.ref() == null
+                        ? ReportCertificate.read(this, component)
+                        : certificates.get(component.ref());
+        return CertificateChains.of(subject, certificates);
     }
 }
