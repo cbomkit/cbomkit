@@ -45,12 +45,14 @@ class CelEnvironmentTest {
                                 "components", libraries,
                                 "dependencies", edges));
 
-        // Compile all four inputs together and run the same program for different components.
+        // Non-certificate components have no issuer chains, regardless of their dependencies.
         var cel = CelEnvironment.create();
         var expression =
                 cel.compile(
                         """
-                        [bom.metadata.component.name, component.name] + dependsOn.map(ref, byRef[ref].name)
+                        chains.size() == 0
+                          ? [bom.metadata.component.name, component.name] + dependsOn.map(ref, byRef[ref].name)
+                          : []
                         """);
         var program = cel.createProgram(expression.getAst());
 
