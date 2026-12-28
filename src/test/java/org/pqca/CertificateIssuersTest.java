@@ -19,35 +19,21 @@ package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.pqca.ScanReports.*;
+import static org.pqca.fixture.IssuerCertificates.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Nonnull;
-import java.io.IOException;
-import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.MessageDigest;
-import java.security.spec.ECGenParameterSpec;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.zip.GZIPOutputStream;
 import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.asn1.x509.BasicConstraints;
-import org.bouncycastle.asn1.x509.Extension;
-import org.bouncycastle.asn1.x509.SubjectKeyIdentifier;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils;
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -68,7 +54,7 @@ class CertificateIssuersTest {
         var intermediate = identity("intermediate", "secp256r1");
         var leaf = identity("leaf", "secp384r1");
         var anchor = issue(root, root, 1);
-        var ca = issue(intermediate, root, 2);
+        var ca = issueCa(intermediate, root, 2);
         var service = issue(leaf, intermediate, 3);
 
         // Put the leaf first so resolving its issuer requires looking ahead.
@@ -345,6 +331,7 @@ class CertificateIssuersTest {
         // Record the candidate issuers and their program memberships in an offline snapshot.
         Path snapshot =
                 snapshot(
+                        temp.resolve("custom.json.gz"),
                         List.of(
                                 entry(anchor, List.of("Mozilla", "Apple"), List.of()),
                                 entry(collision, List.of(), List.of("Microsoft")),
@@ -414,6 +401,7 @@ class CertificateIssuersTest {
         var leaf = issue(identity("leaf", "secp256r1"), issuer, 3);
         Path snapshot =
                 snapshot(
+                        temp.resolve("custom.json.gz"),
                         List.of(
                                 entry(root, List.of("Apple", "Mozilla"), List.of()),
                                 entry(cross, List.of(), List.of("Chrome", "Mozilla"))));
@@ -448,14 +436,6 @@ class CertificateIssuersTest {
         assertTrue(properties(child, "selfSigned").isEmpty());
         assertTrue(properties(child, "rootPrograms").isEmpty());
         assertTrue(properties(child, "intermediatePrograms").isEmpty());
-    }
-
-    private Path snapshot(List<Map<String, Object>> entries) throws IOException {
-        Path snapshot = temp.resolve("custom.json.gz");
-        try (var stream = new GZIPOutputStream(Files.newOutputStream(snapshot))) {
-            JSON.writeValue(stream, Map.of("date", "2025-01-02", "certificates", entries));
-        }
-        return snapshot;
     }
 
     private static void assertIssuers(JsonNode report, JsonNode child, JsonNode... issuers) {
@@ -526,75 +506,7 @@ class CertificateIssuersTest {
                 .orElseThrow();
     }
 
-    private static Map<String, Object> entry(
-            X509CertificateHolder cert, List<String> roots, List<String> intermediates)
-            throws Exception {
-        var ski = SubjectKeyIdentifier.fromExtensions(cert.getExtensions());
-        return Map.of(
-                "sha256",
-                fingerprint(cert),
-                "subject",
-                cert.getSubject().getEncoded(),
-                "spki",
-                cert.getSubjectPublicKeyInfo().getEncoded(),
-                "ski",
-                HexFormat.of().formatHex(ski.getKeyIdentifier()),
-                "roots",
-                roots,
-                "intermediates",
-                intermediates);
-    }
-
-    private static String fingerprint(X509CertificateHolder holder) throws Exception {
-        return HexFormat.of()
-                .formatHex(MessageDigest.getInstance("SHA-256").digest(holder.getEncoded()));
-    }
-
     private static String pem(X509CertificateHolder holder) throws Exception {
         return Pkcs7Bundles.pem("CERTIFICATE", holder.getEncoded());
-    }
-
-    private record Identity(X500Name name, KeyPair key) {}
-
-    private static Identity identity(String name, String curve) throws Exception {
-        var generator = KeyPairGenerator.getInstance("EC");
-        generator.initialize(new ECGenParameterSpec(curve));
-        return new Identity(new X500Name("CN=" + name), generator.generateKeyPair());
-    }
-
-    private static X509CertificateHolder issue(Identity subject, Identity issuer, int serial)
-            throws Exception {
-        return issue(subject, issuer, serial, subject);
-    }
-
-    private static X509CertificateHolder issue(
-            Identity subject, Identity issuer, int serial, Identity subjectId) throws Exception {
-        // Build the certificate with the subject's actual public key.
-        var builder =
-                new JcaX509v3CertificateBuilder(
-                        issuer.name(),
-                        BigInteger.valueOf(serial),
-                        new Date(0),
-                        new Date(86_400_000L),
-                        subject.name(),
-                        subject.key().getPublic());
-
-        // Allow a different key to supply the subject identifier for mismatch cases.
-        var ids = new JcaX509ExtensionUtils();
-        builder.addExtension(
-                Extension.subjectKeyIdentifier,
-                false,
-                ids.createSubjectKeyIdentifier(subjectId.key().getPublic()));
-        builder.addExtension(
-                Extension.authorityKeyIdentifier,
-                false,
-                ids.createAuthorityKeyIdentifier(issuer.key().getPublic()));
-
-        if (subject.name().equals(new X500Name("CN=intermediate"))) {
-            builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(0));
-        }
-
-        return builder.build(
-                new JcaContentSignerBuilder("SHA256withECDSA").build(issuer.key().getPrivate()));
     }
 }
