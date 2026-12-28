@@ -46,6 +46,7 @@ import org.pqca.scan.file.detect.postprocess.JarSignatureResolver;
 import org.pqca.scan.file.detect.postprocess.OpenPgpSignerResolver;
 import org.pqca.scan.file.detect.postprocess.PublicCertificateAuthorityResolver;
 import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
+import org.pqca.scan.file.detect.rpm.RpmSignatureDetector;
 import org.pqca.scan.file.detect.wireguard.WireGuardDetector;
 
 /** Configures the detectors and post-processors for one directory or image scan. */
@@ -66,6 +67,7 @@ public final class FileDetectors {
                         new KeyStoreDetector(),
                         new DerDetector(),
                         new AuthenticodeDetector(),
+                        new RpmSignatureDetector(),
                         new OpenPgpDetector(),
                         new OpenSshDetector(),
                         new PemDetector(),
