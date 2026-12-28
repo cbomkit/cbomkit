@@ -48,6 +48,7 @@ import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.cms.CMSProcessableByteArray;
 import org.bouncycastle.cms.CMSSignedDataGenerator;
+import org.bouncycastle.cms.CMSTypedData;
 import org.bouncycastle.cms.jcajce.JcaSignerInfoGeneratorBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
@@ -173,6 +174,16 @@ public final class CmsSignatures {
     public static SignedData sign(
             boolean attached, List<X509CertificateHolder> certificates, Signer... signers)
             throws Exception {
+        var content = new CMSProcessableByteArray(CONTENT.getBytes(StandardCharsets.UTF_8));
+        return sign(content, attached, certificates, signers);
+    }
+
+    static SignedData sign(
+            CMSTypedData content,
+            boolean attached,
+            List<X509CertificateHolder> certificates,
+            Signer... signers)
+            throws Exception {
         // Include only the selected certificates, in any order.
         var generator = new CMSSignedDataGenerator();
         for (var certificate : certificates) {
@@ -192,8 +203,7 @@ public final class CmsSignatures {
                             : builder.build(contentSigner, signer.certificate()));
         }
 
-        // Sign the same payload for detached and encapsulated cases.
-        var content = new CMSProcessableByteArray(CONTENT.getBytes(StandardCharsets.UTF_8));
+        // Sign the supplied payload, optionally including it in the envelope.
         return SignedData.getInstance(
                 generator.generate(content, attached).toASN1Structure().getContent());
     }

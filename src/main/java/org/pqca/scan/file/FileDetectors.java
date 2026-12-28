@@ -38,6 +38,7 @@ import org.pqca.scan.file.detect.kubernetes.KubernetesDetector;
 import org.pqca.scan.file.detect.openpgp.OpenPgpDetector;
 import org.pqca.scan.file.detect.openssh.OpenSshDetector;
 import org.pqca.scan.file.detect.openssl.OpenSslConfigDetector;
+import org.pqca.scan.file.detect.pe.AuthenticodeDetector;
 import org.pqca.scan.file.detect.pem.PemDetector;
 import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
 import org.pqca.scan.file.detect.postprocess.CmsSignerResolver;
@@ -64,6 +65,7 @@ public final class FileDetectors {
                 List.of(
                         new KeyStoreDetector(),
                         new DerDetector(),
+                        new AuthenticodeDetector(),
                         new OpenPgpDetector(),
                         new OpenSshDetector(),
                         new PemDetector(),
