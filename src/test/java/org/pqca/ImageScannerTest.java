@@ -515,4 +515,55 @@ class ImageScannerTest {
         }
         assertFalse(actual.toString().contains("certificateProperties"));
     }
+
+    @Test
+    void missingRegistryLayerNamesItsDigestAndStatus() throws Exception {
+        String digest = "sha256:" + "a".repeat(64);
+        byte[] manifest =
+                """
+                {"schemaVersion":2,
+                 "mediaType":"application/vnd.oci.image.manifest.v1+json",
+                 "config":{"mediaType":"application/vnd.oci.image.config.v1+json",
+                           "digest":"%s","size":2},
+                 "layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip",
+                            "digest":"%s","size":10}]}
+                """
+                        .formatted(digest, digest)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var server =
+                com.sun.net.httpserver.HttpServer.create(
+                        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext(
+                "/",
+                exchange -> {
+                    // Serve the manifest and report every layer as missing.
+                    try (exchange) {
+                        if (!exchange.getRequestURI().getPath().contains("/manifests/")) {
+                            exchange.sendResponseHeaders(404, -1);
+                            return;
+                        }
+                        exchange.getResponseHeaders()
+                                .set("Content-Type", "application/vnd.oci.image.manifest.v1+json");
+                        boolean head = exchange.getRequestMethod().equals("HEAD");
+                        if (head) {
+                            exchange.getResponseHeaders()
+                                    .set("Content-Length", String.valueOf(manifest.length));
+                        }
+                        exchange.sendResponseHeaders(200, head ? -1 : manifest.length);
+                        if (!head) exchange.getResponseBody().write(manifest);
+                    }
+                });
+        server.start();
+        try {
+            String image = "http://localhost:" + server.getAddress().getPort() + "/test:1";
+            var failed =
+                    CommandResult.run(
+                            1, "scan", "image", image, "-o", temp.resolve("r.json").toString());
+            assertTrue(
+                    failed.err().contains(digest + ": cannot read image layer (HTTP 404)"),
+                    failed::err);
+        } finally {
+            server.stop(0);
+        }
+    }
 }

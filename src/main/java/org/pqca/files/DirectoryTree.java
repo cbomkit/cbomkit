@@ -101,10 +101,15 @@ public final class DirectoryTree implements FileTree {
                 return FileVisitResult.SKIP_SUBTREE;
             }
 
-            private boolean isAlias(Path file, BasicFileAttributes attrs) throws IOException {
+            private boolean isAlias(Path file, BasicFileAttributes attrs) {
                 if (!attrs.isRegularFile()) return false;
                 for (var exclusion : excluded) {
-                    if (exclusion.matches(file, attrs.fileKey())) return true;
+                    try {
+                        if (exclusion.matches(file, attrs.fileKey())) return true;
+                    } catch (IOException changed) {
+                        // Without file keys, either path can disappear before the comparison.
+                        // Reading the file next reports its own error.
+                    }
                 }
                 return false;
             }

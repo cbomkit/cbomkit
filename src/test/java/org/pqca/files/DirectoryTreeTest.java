@@ -49,6 +49,40 @@ class DirectoryTreeTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"report.json", "b"})
+    void aliasChecksWithoutFileKeysDoNotStopTheScan(String deleted) throws Exception {
+        Path root = root();
+        Path report = Files.writeString(root.resolve("report.json"), "previous");
+        Path alias = Files.createLink(root.resolve("alias"), report);
+        Path file = Files.writeString(root.resolve("b"), "text");
+        var attrs = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class);
+        var coverage = new ScanCoverage(false);
+
+        // Windows has no file keys, so every regular file is compared by path.
+        var walker =
+                new DirectoryTree(root, PathFilter.ALL)
+                        .walker(
+                                input -> {
+                                    try (var stream = input.open()) {
+                                        coverage.examined();
+                                    } catch (IOException error) {
+                                        coverage.readFailure(input, error);
+                                    }
+                                },
+                                coverage,
+                                DirectoryTree.Mode.DIRECTORY,
+                                List.of(new DirectoryTree.Exclusion(report, null)));
+        walker.visitFile(alias, attrs);
+        assertEquals(1, coverage.counts().ignored());
+
+        // Either side of the comparison can disappear after the walk lists it.
+        Files.delete(root.resolve(deleted));
+        walker.visitFile(file, attrs);
+        assertEquals(deleted.equals("b"), coverage.counts().partial());
+        assertEquals(deleted.equals("b") ? 0 : 1, coverage.counts().examined());
+    }
+
     @Test
     void aReplacedParentDirectoryIsNotFollowed() throws Exception {
         Path root = root();
