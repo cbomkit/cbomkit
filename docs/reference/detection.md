@@ -185,13 +185,18 @@ The child's issuer name must match the candidate's subject name. Authority and s
 
 | Certificate property | Meaning |
 | --- | --- |
+| `cbomkit:selfSigned` | `true` when the subject and issuer names match and the certificate's own public key verifies its signature. The scanner adds no self-link and infers no trust. |
 | `cbomkit:trustAnchor` | At least one occurrence is a trusted [key store entry](#key-stores) or comes from a trust location. A self-signature alone is insufficient. |
 | `cbomkit:certificateSha256`, `cbomkit:openssl*` | [OpenSSL trust settings](#openssl-trust-settings) of a `TRUSTED CERTIFICATE` block |
 | `cbomkit:rootPrograms` | Programs that list this exact certificate as an included root in the [Common CA Database (CCADB)](https://www.ccadb.org/resources) |
 | `cbomkit:intermediatePrograms` | Programs that mark this exact intermediate as trusted and not revoked in CCADB |
-| `cbomkit:publicIssuerSha256`, `cbomkit:publicIssuerPrograms`, `cbomkit:publicIssuerKeyAlgorithm` | Fingerprints, programs and signing-key algorithm of matching public issuers when no scanned issuer verifies |
+| `cbomkit:publicIssuerSha256`, `cbomkit:publicIssuerKeyAlgorithm` | Fingerprints and signing-key algorithm of matching public issuers when no scanned issuer verifies |
+| `cbomkit:publicIssuerRootPrograms`, `cbomkit:publicIssuerIntermediatePrograms` | Programs that include a matching public issuer as a root or trust it as an intermediate, respectively |
+| `cbomkit:publicIssuerPrograms` | Combined list of programs across both issuer roles, retained for existing policies |
 
 CCADB matches exact certificates by whole-DER SHA-256. An offline issuer lookup requires the child's authority key identifier, matching issuer name and a valid signature. It can supply signing parameters even without program trust and never adds occurrences for certificates found only in CCADB.
+
+When several CCADB certificates match the same issuer key, the child lists each program once per role across all matches. For example, a program that includes the root and trusts a cross-signed copy appears in both role lists and once in `cbomkit:publicIssuerPrograms`. The report does not pair individual program names with issuer fingerprints.
 
 ### Trust store locations
 
