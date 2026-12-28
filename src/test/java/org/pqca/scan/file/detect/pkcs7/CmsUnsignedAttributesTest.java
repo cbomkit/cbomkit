@@ -32,8 +32,9 @@ import org.bouncycastle.asn1.cms.SignerInfo;
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.junit.jupiter.api.Test;
+import org.pqca.scan.file.material.ObservedCmsSignature.SignerRole;
 
-class Rfc3161DecoderTest {
+class CmsUnsignedAttributesTest {
     @Test
     void readsOnlySignatureTimeStampsAndSkipsMalformedSiblings() throws Exception {
         // The same token under a different attribute OID is not a signature time stamp.
@@ -47,7 +48,9 @@ class Rfc3161DecoderTest {
                         original, other, new DERSequence(), timestamps(new DERSequence(), token));
 
         // The imprint and authority signer come from different fields in the token.
-        var decoded = Rfc3161Decoder.timestamps(stamped, new Rfc3161Decoder.Limits());
+        var decoded =
+                CmsUnsignedAttributes.read(stamped, SignerRole.DOCUMENT, new CmsLimits("test"))
+                        .timestamps();
         assertEquals(1, decoded.size());
         var timestamp = decoded.getFirst();
         var inner = SignedData.getInstance(token.getContent());
@@ -86,6 +89,9 @@ class Rfc3161DecoderTest {
                         ContentInfo.getInstance(replaceSigners(inner, tsa, tsa)),
                         ContentInfo.getInstance(replaceSigners(inner, new DERSequence())));
         var stamped = withUnsignedAttributes(original, invalid);
-        assertTrue(Rfc3161Decoder.timestamps(stamped, new Rfc3161Decoder.Limits()).isEmpty());
+        assertTrue(
+                CmsUnsignedAttributes.read(stamped, SignerRole.DOCUMENT, new CmsLimits("test"))
+                        .timestamps()
+                        .isEmpty());
     }
 }

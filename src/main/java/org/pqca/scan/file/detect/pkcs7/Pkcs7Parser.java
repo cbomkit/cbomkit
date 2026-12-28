@@ -17,8 +17,7 @@
  */
 package org.pqca.scan.file.detect.pkcs7;
 
-import static org.pqca.CliLogger.LOG;
-
+import com.ibm.mapper.model.material.DigestMaterial;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -43,10 +42,22 @@ import org.pqca.scan.file.material.ObservedCmsSignature.SignerRole;
 
 /** Reads certificates, CMS signatures and their RFC 3161 time stamps without verifying them. */
 public final class Pkcs7Parser {
-    // Bound the number of material components a compact signer set can produce.
-    private static final int MAX_SIGNERS = 256;
-
     private Pkcs7Parser() {}
+
+    /** The source and traversal state shared by signers in one CMS block or PE image. */
+    private record Input(
+            @Nonnull String format,
+            @Nonnull DetectionLocation source,
+            @Nonnull FindingLocation location,
+            @Nonnull CmsLimits limits,
+            @Nonnull List<ContentInfo> nested) {
+        Input(
+                @Nonnull String format,
+                @Nonnull DetectionLocation source,
+                @Nonnull FindingLocation location) {
+            this(format, source, location, new CmsLimits(source.filePath()), new ArrayList<>());
+        }
+    }
 
     /**
      * Recognize the outer ContentInfo from RFC 5652 sections 3 and 5: the id-signedData OID
@@ -67,97 +78,165 @@ public final class Pkcs7Parser {
             @Nonnull FindingLocation location,
             @Nonnull MaterialContext context) {
         // Leave an unreadable envelope unclaimed so other detectors can inspect the input.
+        var signed = signedData(info);
+        if (signed == null) {
+            return;
+        }
+
+        // Each standalone CMS block gets its own parsing limits.
+        var input = new Input(format, source, location);
+        readSignatures(signed, SignerRole.DOCUMENT, null, input, context);
+    }
+
+    public static void parseAuthenticode(
+            @Nonnull List<ContentInfo> entries,
+            @Nonnull DetectionLocation source,
+            @Nonnull MaterialContext context) {
+        // Read the table first, then only the signatures directly nested in its signers.
+        var input = new Input("DER", source, FindingLocation.wholeFile());
+        readAuthenticode(entries, SignerRole.AUTHENTICODE, input, context);
+        readAuthenticode(input.nested(), SignerRole.NESTED_AUTHENTICODE, input, context);
+    }
+
+    private static void readAuthenticode(
+            @Nonnull List<ContentInfo> entries,
+            @Nonnull SignerRole role,
+            @Nonnull Input input,
+            @Nonnull MaterialContext context) {
+        for (var entry : entries) {
+            // Require a PE signature, even when a different SignedData fits the entry.
+            var signed = signedData(entry);
+            if (signed == null || signed.getSignerInfos().size() == 0) {
+                continue;
+            }
+            var image = PeImageData.decode(signed.getEncapContentInfo());
+            if (image == null) {
+                continue;
+            }
+
+            // The PE digest belongs only to the signers of this particular SignedData.
+            readSignatures(signed, role, image.fileDigest(input.source()), input, context);
+        }
+    }
+
+    @Nullable private static SignedData signedData(@Nonnull ContentInfo info) {
         if (!CMSObjectIdentifiers.signedData.equals(info.getContentType())
                 || info.getContent() == null) {
-            return;
+            return null;
         }
-        SignedData signed;
         try {
-            signed = SignedData.getInstance(info.getContent());
+            return SignedData.getInstance(info.getContent());
         } catch (RuntimeException unreadable) {
-            return;
+            return null;
         }
-
-        // A time stamp can contribute its own signing certificate and signature.
-        var certificates = new ArrayList<X509CertificateHolder>();
-        var signatures = new ArrayList<ObservedCmsSignature>();
-        readCertificates(signed.getCertificates(), certificates);
-        readSignatures(signed.getSignerInfos(), source, signatures, certificates);
-
-        // Keep certificate-only bundles atomic, but never let a bad certificate hide a signer.
-        var observed = new ArrayList<ObservedCertificate>();
-        for (var holder : certificates) {
-            try {
-                observed.add(ObservedCertificate.from(holder, format, source));
-            } catch (IOException | RuntimeException unreadable) {
-                if (signatures.isEmpty()) {
-                    return;
-                }
-            }
-        }
-
-        // Report only after decoding, outside the ASN.1 error handlers.
-        observed.forEach(certificate -> context.addCertificate(certificate, location));
-        signatures.forEach(signature -> context.addCmsSignature(signature, location));
     }
 
     private static void readSignatures(
-            @Nonnull ASN1Set entries,
-            @Nonnull DetectionLocation source,
-            @Nonnull List<ObservedCmsSignature> signatures,
-            @Nonnull List<X509CertificateHolder> certificates) {
-        // Limit work even when most entries are malformed.
-        if (entries.size() > MAX_SIGNERS) {
-            LOG.warn(
-                    "{}: reading only the first {} CMS signer entries.",
-                    source.filePath(),
-                    MAX_SIGNERS);
-        }
-
+            @Nonnull SignedData signed,
+            @Nonnull SignerRole role,
+            @Nullable DigestMaterial fileDigest,
+            @Nonnull Input input,
+            @Nonnull MaterialContext context) {
         // Decode entries independently. A malformed SignerInfo must not discard other signers.
-        var limits = new Rfc3161Decoder.Limits();
-        for (int i = 0; i < Math.min(entries.size(), MAX_SIGNERS); i++) {
+        boolean hasSigner = false;
+        var entries = signed.getSignerInfos();
+        for (int i = 0; i < entries.size() && input.limits().nextSigner(); i++) {
             SignerInfo info;
-            ObservedCmsSignature signature;
             try {
                 info = SignerInfo.getInstance(entries.getObjectAt(i));
-                signature = ObservedCmsSignature.from(info, source, SignerRole.DOCUMENT);
+            } catch (RuntimeException unreadable) {
+                continue;
+            }
+
+            // A nested signature is independent of whether the parent signer can be mapped.
+            var attributes = CmsUnsignedAttributes.read(info, role, input.limits());
+            if (role == SignerRole.AUTHENTICODE) {
+                input.nested().addAll(attributes.nestedSignatures());
+            }
+
+            // Keep the PE file digest separate from the signer's CMS content digest.
+            ObservedCmsSignature signature;
+            try {
+                signature = ObservedCmsSignature.from(info, input.source(), role);
             } catch (IOException | RuntimeException unreadable) {
                 continue;
             }
-            signatures.add(signature);
-
-            // Only a time stamp with a readable authority signature contributes certificates.
-            for (var timestamp : Rfc3161Decoder.timestamps(info, limits)) {
-                try {
-                    var authority =
-                            signature.addTimestamp(
-                                    timestamp.token(),
-                                    timestamp.imprintAlgorithm(),
-                                    timestamp.signer());
-                    signatures.add(authority);
-                } catch (IOException | RuntimeException unreadable) {
-                    continue;
-                }
-                readCertificates(timestamp.certificates(), certificates);
+            if (fileDigest != null) {
+                signature.signature().addDigest(fileDigest);
             }
+
+            // Attach any readable time stamps before handing the signature to the context.
+            readTimestamps(attributes, signature, input, context);
+            context.addCmsSignature(signature, input.location());
+            hasSigner = true;
         }
-        limits.warnIfExceeded(source.filePath());
+
+        // A certificate-only bundle must be mapped in full before claiming its location.
+        readCertificates(signed.getCertificates(), input, hasSigner, context);
+    }
+
+    private static void readTimestamps(
+            @Nonnull CmsUnsignedAttributes attributes,
+            @Nonnull ObservedCmsSignature signature,
+            @Nonnull Input input,
+            @Nonnull MaterialContext context) {
+        for (var timestamp : attributes.timestamps()) {
+            // Only a time stamp with a readable authority signature contributes certificates.
+            ObservedCmsSignature authority;
+            try {
+                authority =
+                        signature.addTimestamp(
+                                timestamp.token(),
+                                timestamp.imprintAlgorithm(),
+                                timestamp.signer());
+            } catch (IOException | RuntimeException unreadable) {
+                continue;
+            }
+
+            // Keep reporting outside the ASN.1 error handler.
+            context.addCmsSignature(authority, input.location());
+            readCertificates(timestamp.certificates(), input, true, context);
+        }
     }
 
     private static void readCertificates(
-            @Nullable ASN1Set set, @Nonnull List<X509CertificateHolder> certificates) {
+            @Nullable ASN1Set set,
+            @Nonnull Input input,
+            boolean hasSigner,
+            @Nonnull MaterialContext context) {
         if (set == null) {
             return;
         }
 
-        // Decode each certificate independently so one malformed entry cannot hide its siblings.
+        // Defer reporting only when the bundle has no readable signer.
+        var bundle = hasSigner ? null : new ArrayList<ObservedCertificate>();
         for (ASN1Encodable entry : set) {
+            // Skip unsupported certificate choices and unreadable ASN.1 entries independently.
+            X509CertificateHolder holder;
             try {
-                certificates.add(new X509CertificateHolder(Certificate.getInstance(entry)));
+                holder = new X509CertificateHolder(Certificate.getInstance(entry));
             } catch (RuntimeException unreadable) {
-                // Report the rest of the set.
+                continue;
             }
+
+            // A mapping failure must not hide a readable signer or its other certificates.
+            ObservedCertificate certificate;
+            try {
+                certificate = ObservedCertificate.from(holder, input.format(), input.source());
+            } catch (IOException | RuntimeException unreadable) {
+                if (bundle != null) {
+                    return;
+                }
+                continue;
+            }
+            if (bundle == null) {
+                context.addCertificate(certificate, input.location());
+            } else {
+                bundle.add(certificate);
+            }
+        }
+        if (bundle != null) {
+            bundle.forEach(certificate -> context.addCertificate(certificate, input.location()));
         }
     }
 }

@@ -12,6 +12,7 @@ Each X.509 certificate links to its subject key, signature algorithm and [verifi
 | Input | What appears in the report |
 | --- | --- |
 | PKCS#7 (DER, BER or PEM labeled `PKCS7`, `CMS` or `CERTIFICATE`) | Each distinct certificate in the bundle and any [CMS signatures](#cms-signatures) |
+| Windows PE32 and PE32+ images | Embedded certificates, [Authenticode signatures](#authenticode-signatures) and PE file digest algorithms |
 | PKCS#10 (DER or PEM labeled `CERTIFICATE REQUEST` or `NEW CERTIFICATE REQUEST`) | Requester's public key with `PKCS#10 request` in `additionalContext` |
 | PEM, binary DER and OpenSSH keys | Key and known algorithm. Encrypted keys retain their format and location. |
 | RFC 4716 and OpenSSH public keys | Public keys without comments, commands or options. For OpenSSH certificates, `additionalContext` distinguishes the certified key from the signing CA key. |
@@ -68,6 +69,19 @@ When a signer's unsigned attributes include an [RFC 3161 signature time stamp](h
 The scanner needs neither detached content nor an embedded certificate. It does not verify signatures, time stamps or message imprints. It omits signed content, token bytes, digest values and signature bytes from the report.
 
 For each CMS container, the scanner examines up to 256 top-level signers and, across those signers, up to 256 unsigned attributes and 256 signature time-stamp values. It warns if a limit is exceeded. Unreadable entries count toward the limits and are skipped individually. The scanner stops at the authority's signature without following its unsigned attributes.
+
+## Authenticode signatures
+
+The scanner reads the [certificate table](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-attribute-certificate-table-image-only) in Windows PE32 and PE32+ files, regardless of extension. It looks for PKCS#7 `SignedData` entries that declare PE image data in `SpcIndirectDataContent`. It also reads signatures nested directly in a signer's `SPC_NESTED_SIGNATURE` unsigned attribute.
+
+Each signature uses the [CMS signer and certificate matching rules](#cms-signatures). Two `digest` components can use the same algorithm:
+
+- **Authenticode PE file digest** comes from `DigestInfo` in `SpcIndirectDataContent`. Signers of the same indirect data share this declaration.
+- **Authenticode CMS content digest** comes from `SignerInfo` and covers the indirect data. Nested signatures have their own signer and digest links.
+
+The scanner recognizes both the standard and Microsoft (`1.3.6.1.4.1.311.3.3.1`) RFC 3161 time-stamp attributes. It skips legacy PKCS#9 countersignatures. It does not recompute the PE file digest or verify signatures or time stamps. The report omits the signed content, digest values and signature bytes.
+
+The [4 MiB file limit](../scanning.md#directories-and-images) applies to the entire PE file. The scanner examines up to 256 `WIN_CERTIFICATE` entries and 256 nested signature values. The CMS limits above apply across all entries and nested signatures in one file. Malformed entries count toward these limits. If a broken length prevents locating the next entry, the scanner stops reading the table and keeps earlier findings.
 
 ## JAR signatures
 

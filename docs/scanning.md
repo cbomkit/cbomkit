@@ -35,11 +35,13 @@ Both commands run the same [file detectors](reference/detection.md). They skip s
 
 Both scans read [CMS/PKCS#7 signatures](reference/detection.md#cms-signatures) in DER, BER and PEM, including detached `.p7s` files. The report lists each signer's declared signature and digest algorithms separately from the certificate's own signature. For attached RFC 3161 time stamps, it also reports the message imprint algorithm and the time-stamp authority's signature and digest algorithms.
 
+For Windows PE32 and PE32+ files up to 4 MiB, both scans read [Authenticode signatures](reference/detection.md#authenticode-signatures) in the certificate table, including directly nested signatures. The report distinguishes the PE file digest from the CMS content digest, even when both use the same algorithm.
+
 For [unpacked JARs](reference/detection.md#jar-signatures), both scans pair `META-INF/*.SF` files with matching `.RSA`, `.DSA` or `.EC` signature blocks and report the whole-manifest digest algorithms. The scanner does not open JAR archives.
 
 Both scans read [OpenPGP signatures](reference/detection.md#openpgp-signatures) in detached `.sig` and `.asc` files, clear-signed text and signed messages. The report lists the signature and hash algorithms and any declared issuer key ID or fingerprint. A unique match links the signature to a scanned primary key or subkey.
 
-The scanner does not verify document signatures, time stamps or manifest digests.
+The scanner does not verify document signatures, time stamps, PE file digests or manifest digests.
 
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
 
