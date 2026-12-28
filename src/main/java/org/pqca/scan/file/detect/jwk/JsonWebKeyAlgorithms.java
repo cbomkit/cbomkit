@@ -48,7 +48,8 @@ import org.pqca.scan.file.material.Asn1AlgorithmMapper;
 /**
  * Selects the algorithm a JSON Web Key is for. An RFC 7518 {@code alg} applies if it fits the key
  * and agrees with {@code use} and {@code key_ops}. Without {@code alg}, those two only tell ECDSA
- * from ECDH: an RSA key serves either purpose and an OKP curve names a single algorithm.
+ * from ECDH: an RSA key serves either purpose and an OKP curve names a single algorithm. An AKP key
+ * always has an {@code alg}, which names its algorithm.
  */
 final class JsonWebKeyAlgorithms {
     @Nonnull
@@ -83,7 +84,7 @@ final class JsonWebKeyAlgorithms {
 
     private JsonWebKeyAlgorithms() {}
 
-    /** The algorithm of an RSA, EC or OKP key, refining the one its public key identifies. */
+    /** The algorithm of an asymmetric key, refining the one its public key identifies. */
     @Nonnull
     static IAlgorithm asymmetric(
             @Nonnull JsonWebKey key,

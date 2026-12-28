@@ -43,6 +43,9 @@ import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
 import org.bouncycastle.crypto.params.Ed448PrivateKeyParameters;
 import org.bouncycastle.crypto.params.Ed448PublicKeyParameters;
+import org.bouncycastle.crypto.params.MLDSAParameters;
+import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters;
+import org.bouncycastle.crypto.params.MLDSAPublicKeyParameters;
 import org.bouncycastle.crypto.params.RSAKeyParameters;
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters;
 import org.bouncycastle.crypto.params.X25519PublicKeyParameters;
@@ -57,9 +60,9 @@ import org.pqca.scan.file.detect.jwk.JsonObjectLocator.JsonObject;
 import org.pqca.scan.file.detect.jwk.JsonObjectLocator.JsonString;
 
 /**
- * Validates JSON Web Keys (RFC 7517, RFC 7518 and RFC 8037) before any metadata is reported. A
- * private key must match its public members. Private and secret values never leave this class.
- * Cheap checks come first, so hostile input cannot make a scan slow.
+ * Validates JSON Web Keys (RFC 7517, RFC 7518, RFC 8037 and RFC 9964) before any metadata is
+ * reported. A private key must match its public members. Private and secret values never leave this
+ * class. Cheap checks come first, so hostile input cannot make a scan slow.
  */
 final class JsonWebKeyDecoder {
     @Nonnull private static final List<String> RSA_PRIVATE = List.of("p", "q", "dp", "dq", "qi");
@@ -70,12 +73,15 @@ final class JsonWebKeyDecoder {
     /** A short public exponent keeps the check of a private exponent cheap. */
     private static final int MAX_RSA_EXPONENT_BITS = 64;
 
+    /** FIPS 204 derives an ML-DSA key pair from a seed of this size. */
+    private static final int ML_DSA_SEED_BYTES = 32;
+
     private JsonWebKeyDecoder() {}
 
     /**
      * A validated key and the members that state its intended use.
      *
-     * @param type the {@code kty}: {@code RSA}, {@code EC}, {@code OKP} or {@code oct}
+     * @param type the {@code kty}: {@code RSA}, {@code EC}, {@code OKP}, {@code AKP} or {@code oct}
      * @param curve the {@code crv} of an EC or OKP key
      * @param publicKey the key, or the public half of a private key; {@code null} for {@code oct}
      * @param secretBits the size of an {@code oct} key, otherwise 0
@@ -106,6 +112,7 @@ final class JsonWebKeyDecoder {
                         case "RSA" -> rsa(jwk);
                         case "EC" -> ec(jwk);
                         case "OKP" -> okp(jwk);
+                        case "AKP" -> akp(jwk);
                         case "oct" -> secret(jwk);
                         default -> null;
                     });
@@ -329,6 +336,32 @@ final class JsonWebKeyDecoder {
             throw invalid();
         }
         return key(jwk, curve, publicKey, d != null);
+    }
+
+    @Nonnull
+    private static JsonWebKey akp(@Nonnull JsonObject jwk) throws IOException {
+        // RFC 9964 Section 3: alg is required and names the parameter set.
+        MLDSAParameters parameters =
+                switch (string(jwk, "alg")) {
+                    case "ML-DSA-44" -> MLDSAParameters.ml_dsa_44;
+                    case "ML-DSA-65" -> MLDSAParameters.ml_dsa_65;
+                    case "ML-DSA-87" -> MLDSAParameters.ml_dsa_87;
+                    default -> throw invalid();
+                };
+
+        // The constructor checks the length, which differs for each parameter set.
+        var publicKey = new MLDSAPublicKeyParameters(parameters, octets(jwk, "pub"));
+
+        // RFC 9964 Section 4: priv is the seed, never the expanded key. It must produce pub.
+        boolean secret = jwk.members().containsKey("priv");
+        if (secret) {
+            byte[] seed = octets(jwk, "priv", ML_DSA_SEED_BYTES);
+            var derived = new MLDSAPrivateKeyParameters(parameters, seed);
+            if (!Arrays.equals(derived.getPublicKey(), publicKey.getEncoded())) {
+                throw invalid();
+            }
+        }
+        return key(jwk, null, publicKey, secret);
     }
 
     @Nonnull
