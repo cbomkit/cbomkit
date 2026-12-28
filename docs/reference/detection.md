@@ -105,6 +105,16 @@ The scanner examines up to 256 message and signature packets per input, includin
 
 The scanner does not decrypt messages or verify signatures. The signature report omits signed content, user IDs, digest values and signature bytes.
 
+## RPM and Debian repository signatures
+
+Both formats use the [OpenPGP signer matching rules](#openpgp-signatures). The scanner reports the algorithms and issuer identifiers declared in each signature packet. It does not verify packages or repository metadata.
+
+**RPM packages.** The scanner recognizes the RPM lead regardless of file name. It reads binary signatures in the [v4 `RSA` and `DSA` tags](https://rpm.org/docs/latest/manual/format_v4.html#signature) and the base64 signature array in the [v6 `OPENPGP` tag](https://rpm.org/docs/latest/manual/format_v6.html#signature). For example, a `DSA` tag can contain an ECDSA signature. Evidence points to the package and identifies the `RPM header signature` and `RPM header digest`. A compatibility copy of the same packet adds no extra occurrence.
+
+The [4 MiB file limit](../scanning.md#directories-and-images) applies to the entire package. The scanner accepts up to 32 index entries in the signature header and examines up to 256 signature values across all supported tags, counting malformed values and copies. Each value must contain one binary signature packet with a body of at most 256 KiB. The scanner skips unreadable entries when it can locate the next value. It ignores standalone checksums, legacy signatures over the header and payload, and per-file IMA and fsverity signatures. It does not open the payload.
+
+**Debian repositories.** `InRelease` contains clear-signed release metadata. `Release.gpg` contains detached signatures and can be scanned without `Release`. Evidence points to the signature block in armored files or to the whole file for binary signatures. The reported digest algorithm comes from the signature packet, independently of the package index checksums listed in the release metadata.
+
 ## Encrypted keys
 
 The scanner does not decrypt keys. If encryption hides the algorithm, the report omits it. `securedBy` describes the protection:
