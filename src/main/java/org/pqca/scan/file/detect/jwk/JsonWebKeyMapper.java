@@ -56,7 +56,7 @@ final class JsonWebKeyMapper {
                     location);
         }
 
-        // Start from the key type and curve, then apply alg, use and key_ops.
+        // Start from the algorithm of the public key, then apply alg, use and key_ops.
         @Nullable IAlgorithm algorithm =
                 Asn1AlgorithmMapper.keyAlgorithm(info.getAlgorithm(), location)
                         .map(decoded -> JsonWebKeyAlgorithms.asymmetric(jwk, decoded, location))
@@ -67,7 +67,8 @@ final class JsonWebKeyMapper {
                         : new PublicKey(
                                 location, "DER", algorithm, info.getEncoded(ASN1Encoding.DER));
 
-        // The curve sets the size of an EC or OKP key. Only an RSA key reports its modulus size.
+        // The curve or parameter set fixes the size of an EC, OKP or AKP key. Only an RSA key
+        // reports its modulus size.
         if (jwk.type().equals("RSA")) {
             var modulus = RSAPublicKey.getInstance(info.parsePublicKey()).getModulus();
             key.put(new KeyLength(modulus.bitLength(), location));
