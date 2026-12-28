@@ -72,8 +72,10 @@ public final class CertificateIssuerResolver implements ScanPostProcessor {
             return;
         }
 
-        // Copies of the signed certificate with different trust settings are still self-signatures.
-        if (!child.holder().equals(candidate.holder())) {
+        // Different trust settings can give the same self-signed certificate several components.
+        if (child.holder().equals(candidate.holder())) {
+            child.node().addProperty("cbomkit:selfSigned", "true");
+        } else {
             child.node().addIssuer(candidate.node());
         }
         context.recordSigningKey(child, candidate.node().getSubjectPublicKey().orElseThrow());

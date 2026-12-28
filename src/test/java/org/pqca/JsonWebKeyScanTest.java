@@ -190,8 +190,15 @@ class JsonWebKeyScanTest {
             for (JsonNode hit : node.at("/evidence/occurrences")) {
                 assertEquals("JWK x5c", hit.path("additionalContext").asText());
             }
-            assertTrue(node.path("properties").isEmpty(), node::toString);
+            assertFalse(
+                    node.path("properties")
+                            .findValuesAsText("name")
+                            .contains("cbomkit:trustAnchor"));
         }
+        assertEquals("true", property(rootNode, "cbomkit:selfSigned"));
+        assertTrue(leafNode.path("properties").isEmpty());
+        assertTrue(otherNode.path("properties").isEmpty());
+
         // Issuer links and signature parameters are resolved as for any certificate.
         assertTrue(dependsOn(directory, leafNode).contains(rootNode.get("bom-ref").asText()));
         assertTrue(dependsOn(directory, otherNode).contains(rootNode.get("bom-ref").asText()));
