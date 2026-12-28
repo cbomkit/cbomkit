@@ -80,6 +80,9 @@ class RegistryAuthIT {
                         exchange.close();
                     }
                 });
+        // The manifest is public, but its only layer is missing.
+        server.createContext(
+                "/v2/broken/manifests/", exchange -> serve(exchange, MANIFEST_TYPE, manifest));
         server.start();
         try {
             // Route this test host to loopback HTTP through ORAS's normal registry configuration.
@@ -119,6 +122,15 @@ class RegistryAuthIT {
 
             assertTrue(log.contains("Retrying with configured credentials"));
             PackagedCli.readReport(output, Version.VERSION_16);
+
+            // No retry is left after the credentials fail too, so the error names the layer.
+            output = temp.resolve("broken.json");
+            log =
+                    PackagedCli.fail(
+                            temp, env, "scan", "image", host + "/broken", "-o", output.toString());
+            assertTrue(log.contains("Retrying with configured credentials"), log);
+            assertTrue(log.contains(digest + ": cannot read image layer (HTTP 404)"), log);
+            assertFalse(Files.exists(output));
         } finally {
             server.stop(0);
         }

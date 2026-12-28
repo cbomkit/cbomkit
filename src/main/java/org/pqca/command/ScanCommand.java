@@ -22,6 +22,8 @@ import static org.pqca.CliLogger.LOG;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
@@ -52,10 +54,15 @@ public final class ScanCommand implements Callable<Integer> {
 
         // Give every provider a separate command and option bindings.
         for (ScannerPlugin plugin : ServiceLoader.load(ScannerPlugin.class)) {
-            scan.addSubcommand(new ScanCommand(plugin).command);
+            scan.addSubcommand(create(plugin));
         }
 
         return scan;
+    }
+
+    @Nonnull
+    static CommandLine create(@Nonnull ScannerPlugin plugin) {
+        return new ScanCommand(plugin).command;
     }
 
     private ScanCommand(@Nonnull ScannerPlugin plugin) {
@@ -106,19 +113,7 @@ public final class ScanCommand implements Callable<Integer> {
             final ScanMetadata metadata = plugin.scan(request, builder::add);
 
             // Publish only after the scanner has supplied all findings and metadata.
-            try {
-                builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
-            } catch (IOException | GeneratorException failure) {
-                String cause = "";
-                for (Throwable error = failure; error != null; error = error.getCause()) {
-                    cause = CliLogger.storageCause(error);
-                    if (!cause.isEmpty()) break;
-                }
-                throw new IOException(
-                        CliLogger.escape(output.toString())
-                                + ": cannot write report"
-                                + (cause.isEmpty() ? "" : " (" + cause + ")"));
-            }
+            publish(builder.tools(metadata.tools()).properties(metadata.properties()), output);
             LOG.info(
                     "Wrote CBOM to {}",
                     CliLogger.escape(output.toAbsolutePath().normalize().toString()));
@@ -126,5 +121,31 @@ public final class ScanCommand implements Callable<Integer> {
         } catch (IgnorePatterns.InvalidPatternException invalid) {
             throw new ParameterException(command, invalid.getMessage());
         }
+    }
+
+    private static void publish(@Nonnull CbomBuilder report, @Nonnull Path output)
+            throws IOException {
+        try {
+            report.write(output);
+        } catch (IOException | GeneratorException failure) {
+            throw new IOException(reportError(output, failure));
+        }
+    }
+
+    /** Name the report and a safe cause. Library messages can contain temporary paths. */
+    @Nonnull
+    static String reportError(@Nonnull Path output, @Nonnull Exception failure) {
+        String cause = "";
+        for (Throwable error = failure;
+                error != null && cause.isEmpty();
+                error = error.getCause()) {
+            cause = CliLogger.storageCause(error);
+        }
+        if (cause.isEmpty() && Files.isDirectory(output, LinkOption.NOFOLLOW_LINKS)) {
+            cause = "is a directory";
+        }
+        return CliLogger.escape(output.toString())
+                + ": cannot write report"
+                + (cause.isEmpty() ? "" : " (" + cause + ")");
     }
 }

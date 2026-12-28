@@ -21,11 +21,14 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Objects;
+import org.pqca.CliLogger;
 import org.pqca.files.DirectoryTree;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
+import org.pqca.files.ScanCoverage;
 
 /** The original scan target and the files to leave out. */
 public final class ScanRequest {
@@ -63,9 +66,16 @@ public final class ScanRequest {
     @Nonnull
     public DirectoryTree targetDirectory(@Nonnull PathFilter scannerFilter) throws IOException {
         // Use the same physical root for exclusions, traversal and evidence paths.
-        final Path root = Path.of(target).toRealPath();
+        final Path root;
+        try {
+            root = Path.of(target).toRealPath();
+        } catch (NoSuchFileException missing) {
+            throw new IOException(CliLogger.escape(target) + ": not found");
+        } catch (IOException error) {
+            throw new IOException(CliLogger.escape(target) + ": " + ScanCoverage.cause(error));
+        }
         if (!Files.isDirectory(root)) {
-            throw new IOException("Expected a directory: " + target);
+            throw new IOException("Expected a directory: " + CliLogger.escape(target));
         }
 
         // Apply the ignore patterns and skip the root ignore file itself.

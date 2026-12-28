@@ -20,6 +20,7 @@ package org.pqca;
 import jakarta.annotation.Nonnull;
 import java.io.PrintWriter;
 import java.nio.file.AccessDeniedException;
+import java.util.Locale;
 import java.util.concurrent.Callable;
 import org.slf4j.event.Level;
 import org.slf4j.helpers.MessageFormatter;
@@ -45,7 +46,7 @@ public final class CliLogger {
                         Character.FORMAT,
                         Character.LINE_SEPARATOR,
                         Character.PARAGRAPH_SEPARATOR ->
-                        result.append(String.format(java.util.Locale.ROOT, "\\u{%04X}", cp));
+                        result.append(String.format(Locale.ROOT, "\\u{%04X}", cp));
                 default -> {
                     if (cp == '\\') result.append("\\\\");
                     else if (path.startsWith("##[", i) || path.startsWith("##vso[", i))

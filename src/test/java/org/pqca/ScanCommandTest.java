@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.pqca.command.ScanCommand;
 import org.pqca.fixture.Pkcs7Bundles;
 
@@ -66,6 +67,26 @@ class ScanCommandTest {
         var result = run(1, "scan", "dir", root.toString(), "-o", destination.toString());
         assertTrue(result.err().contains("No files examined: ignored 3."), result::err);
         assertEquals("before", Files.readString(output));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dir", "code", "image"})
+    void invalidTargetsNameTheProblemAndEscapeThePath(String command) throws Exception {
+        String output = temp.resolve("report.json").toString();
+
+        // A bidirectional control is valid in file names on every platform.
+        String missing = temp.resolve("missing\u202E").toString();
+        var result = run(1, "scan", command, missing, "-o", output);
+        assertEquals(
+                command.equals("image")
+                        ? "[ERROR] OCI layout directory does not exist: "
+                                + CliLogger.escape(missing)
+                        : "[ERROR] " + CliLogger.escape(missing) + ": not found",
+                result.err().strip());
+
+        String file = Files.writeString(temp.resolve("file\u202E"), "text").toString();
+        result = run(1, "scan", command, file, "-o", output);
+        assertFalse(result.err().contains("\u202E"), result::err);
     }
 
     @Test

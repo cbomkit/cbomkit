@@ -18,13 +18,16 @@
 package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -51,12 +54,11 @@ class ScanCoverageIT {
     @Test
     void inaccessibleRootNamesTheDirectory() throws Exception {
         Path root = target("dir", Map.of());
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                Files.getFileStore(root).supportsFileAttributeView("posix"));
+        assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
         var permissions = Files.getPosixFilePermissions(root);
         try {
-            Files.setPosixFilePermissions(root, java.util.Set.of());
-            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(root));
+            Files.setPosixFilePermissions(root, Set.of());
+            assumeFalse(Files.isReadable(root));
             String err = scan("dir", root, 1);
             assertTrue(err.contains("[ERROR] .: permission denied"), err);
             assertFalse(err.contains(".cbomkitignore"), err);
@@ -88,12 +90,11 @@ class ScanCoverageIT {
     void unreadableDirectoryCanBeAcceptedRejectedOrPruned() throws Exception {
         Path root = target("dir", Map.of("visible", "text".getBytes()));
         Path hidden = Files.createDirectory(root.resolve("private"));
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                Files.getFileStore(root).supportsFileAttributeView("posix"));
+        assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
         var permissions = Files.getPosixFilePermissions(hidden);
         try {
-            Files.setPosixFilePermissions(hidden, java.util.Set.of());
-            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(hidden));
+            Files.setPosixFilePermissions(hidden, Set.of());
+            assumeFalse(Files.isReadable(hidden));
             String warning = scan("dir", root, 0, "--ignore", "priv*");
             assertTrue(
                     warning.contains(
@@ -134,12 +135,11 @@ class ScanCoverageIT {
         Path root = target("dir", Map.of("notes.txt", "hello".getBytes()));
         Path hidden = Files.createDirectory(root.resolve("certs"));
         Files.copy(CERTIFICATE, hidden.resolve("server.crt"));
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                Files.getFileStore(root).supportsFileAttributeView("posix"));
+        assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
         var permissions = Files.getPosixFilePermissions(hidden);
         try {
-            Files.setPosixFilePermissions(hidden, java.util.Set.of());
-            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(hidden));
+            Files.setPosixFilePermissions(hidden, Set.of());
+            assumeFalse(Files.isReadable(hidden));
 
             // The report has no findings, so the warning is the only sign of the missed files.
             assertTrue(scan("dir", root, 0).contains("[WARN] Partial scan: examined 1 file;"));
@@ -153,7 +153,7 @@ class ScanCoverageIT {
         }
     }
 
-    private com.fasterxml.jackson.databind.JsonNode components() throws Exception {
+    private JsonNode components() throws Exception {
         return ScanReports.JSON.readTree(temp.resolve("report.json").toFile()).path("components");
     }
 

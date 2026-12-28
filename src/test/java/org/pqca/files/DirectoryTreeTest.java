@@ -25,9 +25,11 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.Callable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -56,7 +58,7 @@ class DirectoryTreeTest {
         Path report = Files.writeString(root.resolve("report.json"), "previous");
         Path alias = Files.createLink(root.resolve("alias"), report);
         Path file = Files.writeString(root.resolve("b"), "text");
-        var attrs = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class);
+        var attrs = Files.readAttributes(file, BasicFileAttributes.class);
         var coverage = new ScanCoverage(false);
 
         // Windows has no file keys, so every regular file is compared by path.
@@ -145,8 +147,7 @@ class DirectoryTreeTest {
                                 DirectoryTree.Mode.DIRECTORY,
                                 List.of());
         Path key = Files.writeString(sub.resolve("key"), "text");
-        walker.visitFile(
-                key, Files.readAttributes(key, java.nio.file.attribute.BasicFileAttributes.class));
+        walker.visitFile(key, Files.readAttributes(key, BasicFileAttributes.class));
 
         String log = log(() -> walker.postVisitDirectory(sub, new IOException("/secret/path")));
         assertEquals("[INFO] Skipped sub: cannot read", log);
@@ -265,7 +266,7 @@ class DirectoryTreeTest {
                 }));
     }
 
-    private static String log(java.util.concurrent.Callable<?> action) throws Exception {
+    private static String log(Callable<?> action) throws Exception {
         var log = new StringWriter();
         CliLogger.LOG.withWriter(new PrintWriter(log), action);
         return log.toString().strip();

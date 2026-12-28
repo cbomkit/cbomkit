@@ -166,7 +166,8 @@ public final class ImageScanner implements ScannerPlugin {
         Path folder = target.folder();
         if (!Files.isRegularFile(folder.resolve("oci-layout"))
                 || !Files.isRegularFile(folder.resolve("index.json"))) {
-            throw new IOException("Expected an OCI image layout at " + folder);
+            throw new IOException(
+                    "Expected an OCI image layout at " + CliLogger.escape(folder.toString()));
         }
 
         // Select the requested tag or digest from the layout's top-level index.

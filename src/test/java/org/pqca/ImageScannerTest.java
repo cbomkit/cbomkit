@@ -21,8 +21,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.pqca.ScanReports.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.sun.net.httpserver.HttpServer;
 import jakarta.annotation.Nonnull;
 import java.io.ByteArrayOutputStream;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -529,10 +531,8 @@ class ImageScannerTest {
                             "digest":"%s","size":10}]}
                 """
                         .formatted(digest, digest)
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        var server =
-                com.sun.net.httpserver.HttpServer.create(
-                        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+                        .getBytes(StandardCharsets.UTF_8);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext(
                 "/",
                 exchange -> {
