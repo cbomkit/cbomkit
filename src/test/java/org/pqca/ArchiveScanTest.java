@@ -188,4 +188,150 @@ class ArchiveScanTest {
         assertEquals(List.of("app.zip!/ca.pem"), locations(JSON.readTree(output.toFile())));
         assertTrue(result.err().contains("app.zip: 1 entry over the file size limit"), result::err);
     }
+
+    private CommandResult scan(Path root, Path output, String... options) {
+        var args = new java.util.ArrayList<>(List.of("scan", "dir", root.toString()));
+        args.addAll(List.of("-o", output.toString()));
+        args.addAll(List.of(options));
+        return CommandResult.run(0, args.toArray(String[]::new));
+    }
+
+    @Test
+    void skipsXzEntriesWithoutTheDecoder() throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        try (var zip = new ZipArchiveOutputStream(bytes)) {
+            var entry = new ZipArchiveEntry("packed.pem");
+            entry.setMethod(95);
+            entry.setSize(4);
+            entry.setCompressedSize(4);
+            entry.setCrc(0);
+            zip.addRawArchiveEntry(entry, new java.io.ByteArrayInputStream(new byte[4]));
+            zip.putArchiveEntry(new ZipArchiveEntry("ca.pem"));
+            zip.write(certificate());
+            zip.closeArchiveEntry();
+        }
+        Path root = Files.createDirectory(temp.resolve("root"));
+        Files.write(root.resolve("app.zip"), bytes.toByteArray());
+        Path output = temp.resolve("report.json");
+
+        var result = scan(root, output);
+
+        assertEquals(List.of("app.zip!/ca.pem"), locations(JSON.readTree(output.toFile())));
+        assertTrue(
+                result.err().contains("app.zip!/packed.pem: encrypted or unsupported compression"),
+                result::err);
+    }
+
+    @Test
+    void reportsNoFindingsFromAnEntryThatFailsItsChecksum() throws Exception {
+        var pem = certificate();
+        var text = "comment A\n".getBytes(StandardCharsets.US_ASCII);
+        var damaged = java.util.Arrays.copyOf(text, text.length + pem.length);
+        System.arraycopy(pem, 0, damaged, text.length, pem.length);
+        var bytes = new ByteArrayOutputStream();
+        try (var zip = new ZipArchiveOutputStream(bytes)) {
+            var entry = new ZipArchiveEntry("damaged.pem");
+            entry.setMethod(ZipEntry.STORED);
+            entry.setSize(damaged.length);
+            var crc = new java.util.zip.CRC32();
+            crc.update(damaged);
+            entry.setCrc(crc.getValue());
+            zip.putArchiveEntry(entry);
+            zip.write(damaged);
+            zip.closeArchiveEntry();
+            zip.putArchiveEntry(new ZipArchiveEntry("good.pem"));
+            zip.write(pem);
+            zip.closeArchiveEntry();
+        }
+        var archive = bytes.toByteArray();
+        var marker = "comment A".getBytes(StandardCharsets.US_ASCII);
+        int at = 0;
+        while (!java.util.Arrays.equals(
+                archive, at, at + marker.length, marker, 0, marker.length)) {
+            at++;
+        }
+        archive[at + marker.length - 1] = 'B';
+        Path root = Files.createDirectory(temp.resolve("root"));
+        Files.write(root.resolve("app.zip"), archive);
+        Files.write(root.resolve("outer.zip"), zip("app.zip", archive));
+        Path output = temp.resolve("report.json");
+
+        var result = scan(root, output);
+
+        assertEquals(
+                List.of("app.zip!/good.pem", "outer.zip!/app.zip!/good.pem"),
+                locations(JSON.readTree(output.toFile())));
+        assertTrue(result.err().contains("app.zip!/damaged.pem: corrupt entry"), result::err);
+    }
+
+    @Test
+    void ignorePatternsSeeThroughRedundantPathSegments() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("root"));
+        var pem = certificate();
+        Files.write(root.resolve("app.war"), zip("./WEB-INF/ca.pem", pem, "WEB-INF//b.pem", pem));
+        var report =
+                CommandResult.scan(
+                        "dir", root, temp.resolve("a.json"), "--ignore", "app.war/WEB-INF/");
+        assertEquals(List.of(), locations(report));
+    }
+
+    @Test
+    void literalExclamationDirectoriesAreNotArchives() throws Exception {
+        var pem = certificate();
+        var report =
+                directoryAndImage(
+                        temp,
+                        Version.VERSION_17,
+                        Map.of(
+                                "app.jar",
+                                zip("ca.pem", pem),
+                                "app.jar!/ca.pem",
+                                pem,
+                                "usr/local/share/ca-certificates/release!/ca.crt",
+                                pem));
+        assertEquals(
+                List.of(
+                        "app.jar!/ca.pem",
+                        "app.jar%21/ca.pem",
+                        "usr/local/share/ca-certificates/release%21/ca.crt"),
+                locations(report));
+        assertTrue(report.toString().contains("trustAnchor"), report::toString);
+    }
+
+    @Test
+    void configurationCannotDeclareTrustForAnArchiveEntry() throws Exception {
+        var report =
+                directoryAndImage(
+                        temp,
+                        Version.VERSION_17,
+                        Map.of(
+                                "etc/ca-certificates.conf",
+                                "release.zip!/ca.crt\n".getBytes(StandardCharsets.US_ASCII),
+                                "usr/share/ca-certificates/release.zip",
+                                zip("ca.crt", certificate())));
+        assertFalse(report.toString().contains("trustAnchor"), report::toString);
+    }
+
+    @Test
+    void reportsADamagedDirectory() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("root"));
+        var archive = zip("ca.pem", certificate());
+        // Break the signature of the only central directory record.
+        int record = archive.length - 4;
+        while (archive[record] != 'P' || archive[record + 2] != 1) {
+            record--;
+        }
+        archive[record + 2] = 9;
+        Files.write(root.resolve("damaged.zip"), archive);
+        var result = scan(root, temp.resolve("report.json"));
+        assertTrue(result.err().contains("damaged.zip: corrupt or unsupported"), result::err);
+    }
+
+    @Test
+    void keepsControlCharactersOutOfWarnings() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("root"));
+        Files.write(root.resolve("app.zip"), zip("../a\nb.pem", certificate()));
+        var result = scan(root, temp.resolve("report.json"));
+        assertTrue(result.err().contains("app.zip!/../a?b.pem: unsafe entry name"), result::err);
+    }
 }

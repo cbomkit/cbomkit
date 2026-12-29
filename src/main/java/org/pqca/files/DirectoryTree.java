@@ -29,10 +29,25 @@ import java.nio.file.attribute.BasicFileAttributes;
 public final class DirectoryTree implements FileTree {
     @Nonnull private final Path root;
     @Nonnull private final PathFilter filter;
+    @Nonnull private final IgnorePatterns ignored;
 
     public DirectoryTree(@Nonnull Path root, @Nonnull PathFilter filter) {
+        this(root, filter, IgnorePatterns.NONE);
+    }
+
+    /**
+     * @param ignored the patterns already part of the filter, for readers that look inside files
+     */
+    public DirectoryTree(
+            @Nonnull Path root, @Nonnull PathFilter filter, @Nonnull IgnorePatterns ignored) {
         this.root = root;
         this.filter = filter;
+        this.ignored = ignored;
+    }
+
+    @Nonnull
+    public IgnorePatterns ignorePatterns() {
+        return ignored;
     }
 
     /** The directory that file locations are relative to. */

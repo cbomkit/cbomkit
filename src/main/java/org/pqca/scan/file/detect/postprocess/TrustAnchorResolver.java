@@ -23,6 +23,7 @@ import jakarta.annotation.Nullable;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import org.pqca.scan.file.detect.ArchivePaths;
 import org.pqca.scan.file.detect.ScanContext;
 import org.pqca.scan.file.detect.ScanPostProcessor;
 import org.pqca.scan.file.material.ObservedCertificate;
@@ -97,9 +98,15 @@ public final class TrustAnchorResolver implements ScanPostProcessor {
         // Explicit stores can name either a single file or a directory tree.
         String path = source.filePath();
         for (String store : custom) {
-            if (path.equals(store) || path.startsWith(store + "/")) {
+            if (path.equals(ArchivePaths.escape(store))
+                    || path.startsWith(ArchivePaths.escape(store + "/"))) {
                 return true;
             }
+        }
+
+        // An archive entry is not installed anywhere, so no system trust rule applies to it.
+        if (ArchivePaths.isArchiveEntry(path)) {
+            return false;
         }
 
         // Only PEM certificates qualify for trust through a detector's path declaration.
@@ -109,10 +116,6 @@ public final class TrustAnchorResolver implements ScanPostProcessor {
         }
 
         // Directory scans can start at the system store itself or above it.
-        // An archive entry is not installed at the path its location starts with.
-        if (path.contains("!/")) {
-            return false;
-        }
         return systemStore("/" + path)
                 || (directoryRoot != null && systemStore(directoryRoot.resolve(path).toString()));
     }

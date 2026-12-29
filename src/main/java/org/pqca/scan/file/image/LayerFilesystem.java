@@ -17,6 +17,8 @@
  */
 package org.pqca.scan.file.image;
 
+import static org.pqca.CliLogger.LOG;
+
 import com.github.luben.zstd.ZstdInputStream;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -26,10 +28,13 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.zip.GZIPInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
@@ -66,7 +71,21 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
     @Nonnull private final Path spool = Files.createTempDirectory("cbomkit-image-");
     @Nonnull private final NavigableMap<String, Entry> visible = new TreeMap<>();
 
-    LayerFilesystem() throws IOException {}
+    // Bodies on disk and their sizes, until no surviving entry refers to them.
+    @Nonnull private final Map<Path, Long> spooled = new HashMap<>();
+    private final long maxArchive;
+    private final long maxArchives;
+    private long archiveBytes;
+
+    LayerFilesystem() throws IOException {
+        // Archives over the file size limit are kept for their entries, within these bounds.
+        this(1L << 30, 4L << 30);
+    }
+
+    LayerFilesystem(long maxArchive, long maxArchives) throws IOException {
+        this.maxArchive = maxArchive;
+        this.maxArchives = maxArchives;
+    }
 
     @Nonnull
     Path archive() {
@@ -120,6 +139,30 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
                 visible.put(entry.name, resolveLink(entry));
             }
         }
+
+        reclaim();
+    }
+
+    /** Delete bodies that were replaced or removed. Hard links keep their shared body alive. */
+    private void reclaim() throws IOException {
+        Set<Path> referenced = new HashSet<>();
+        for (Entry entry : visible.values()) {
+            if (entry.body != null) {
+                referenced.add(entry.body);
+            }
+        }
+
+        var bodies = spooled.entrySet().iterator();
+        while (bodies.hasNext()) {
+            var body = bodies.next();
+            if (!referenced.contains(body.getKey())) {
+                Files.delete(body.getKey());
+                if (!FileContent.isScannableSize(body.getValue())) {
+                    archiveBytes -= body.getValue();
+                }
+                bodies.remove();
+            }
+        }
     }
 
     @Nonnull
@@ -165,11 +208,19 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         }
 
         // A skipped file still hides lower entries and can be the target of a hard link.
-        // Archives are kept at any size, since the limit applies to their entries.
-        boolean scannable = FileContent.isScannableSize(header.getRealSize());
+        // Larger archives are kept too, since the file size limit applies to their entries.
+        long size = header.getRealSize();
+        boolean scannable = FileContent.isScannableSize(size);
         byte[] head = scannable ? new byte[0] : tar.readNBytes(ZipFormat.SIGNATURE_LENGTH);
         if (!scannable && !ZipFormat.matches(head)) {
             return new Entry(path, Kind.FILE, null, null);
+        }
+        if (!scannable) {
+            if (size > maxArchive || size > maxArchives - archiveBytes) {
+                LOG.warn("Skipping {}: archive over the temporary storage limit", path);
+                return new Entry(path, Kind.FILE, null, null);
+            }
+            archiveBytes += size;
         }
 
         // Use an opaque local filename, including on case-insensitive hosts.
@@ -178,6 +229,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             out.write(head);
             tar.transferTo(out);
         }
+        spooled.put(body, size);
         return new Entry(path, Kind.FILE, body, null);
     }
 

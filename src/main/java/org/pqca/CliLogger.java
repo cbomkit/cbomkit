@@ -19,7 +19,10 @@ package org.pqca;
 
 import jakarta.annotation.Nonnull;
 import java.io.PrintWriter;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.concurrent.Callable;
+import java.util.regex.Pattern;
 import org.slf4j.event.Level;
 import org.slf4j.helpers.MessageFormatter;
 
@@ -29,6 +32,8 @@ import org.slf4j.helpers.MessageFormatter;
  */
 public final class CliLogger {
     @Nonnull public static final CliLogger LOG = new CliLogger();
+
+    @Nonnull private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
 
     @Nonnull private final ThreadLocal<PrintWriter> writers = new ThreadLocal<>();
 
@@ -57,7 +62,18 @@ public final class CliLogger {
 
     @Nonnull
     private static String format(@Nonnull Level level, @Nonnull String message, Object... args) {
-        return "[" + level + "] " + MessageFormatter.basicArrayFormat(message, args);
+        return "[" + level + "] " + MessageFormatter.basicArrayFormat(message, printable(args));
+    }
+
+    /** Arguments carry names from scanned content, which must not control the terminal. */
+    @Nonnull
+    private static Object[] printable(Object[] args) {
+        return Arrays.stream(args)
+                .map(arg ->
+                        arg instanceof CharSequence || arg instanceof Path
+                                ? CONTROL.matcher(arg.toString()).replaceAll("?")
+                                : arg)
+                .toArray();
     }
 
     /** Use the caller's writer on this thread and restore the previous writer even on failure. */

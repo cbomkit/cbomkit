@@ -23,150 +23,174 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
+import java.nio.channels.FileChannel;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.regex.Pattern;
+import java.util.Optional;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.pqca.files.FileTree;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.files.ScanFile;
 import org.pqca.files.ZipFormat;
+import org.pqca.scan.file.detect.ArchivePaths;
 import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.detect.FileContent;
 
 /**
  * Passes each file to the analyzer and, for ZIP-based archives, each entry as well. Nested archives
- * are followed. An entry is located by the archive's path, {@code !/} and the entry's name.
- *
- * <p>Entry names are only used as labels. Nested archives are copied to temporary files with
- * generated names, so nothing an archive contains decides where the scanner writes.
+ * are followed. An entry is located by the archive's path, {@code !/} and the entry's name, see
+ * {@link ArchivePaths}.
  */
 public final class ArchiveWalker implements FileTree.Visitor {
-    /** Separates an archive's path from the name of one of its entries. */
-    @Nonnull static final String SEPARATOR = "!/";
-
-    /**
-     * Bounds on one archive file and everything nested in it.
-     *
-     * @param depth levels of archives, counting the file itself
-     * @param entries entries across all levels
-     * @param bytes declared uncompressed size across all levels
-     * @param ratio uncompressed to compressed size of one entry
-     * @param ratioFloor entries up to this size may have any ratio
-     */
-    record Limits(int depth, long entries, long bytes, long ratio, long ratioFloor) {
-        @Nonnull static final Limits DEFAULT = new Limits(5, 100_000, 1L << 30, 100, 1L << 20);
+    /** Receives each file and entry that is small enough to analyze. */
+    @FunctionalInterface
+    interface ContentHandler {
+        void accept(@Nonnull FileContent content) throws IOException;
     }
 
-    /** What is left of the limits for the archive file being walked. */
-    private static final class Budget {
-        private long entries;
-        private long bytes;
+    /** One archive being walked. */
+    private record Archive(
+            @Nonnull String location, @Nonnull String ignorePath, int depth, boolean scratch) {}
 
-        private Budget(@Nonnull Limits limits) {
-            entries = limits.entries();
-            bytes = limits.bytes();
-        }
-    }
-
-    @Nonnull private static final Pattern DRIVE = Pattern.compile("^[A-Za-z]:");
-    @Nonnull private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
-
-    @Nonnull private final FileAnalyzer analyzer;
+    @Nonnull private final ContentHandler handler;
     @Nonnull private final IgnorePatterns ignored;
-    @Nonnull private final Limits limits;
+    @Nonnull private final ArchiveLimits limits;
+    @Nonnull private final ArchiveEntryReader reader;
 
     public ArchiveWalker(@Nonnull FileAnalyzer analyzer, @Nonnull IgnorePatterns ignored) {
-        this(analyzer, ignored, Limits.DEFAULT);
+        this(analyzer::analyze, ignored, ArchiveLimits.DEFAULT, null);
     }
 
     ArchiveWalker(
-            @Nonnull FileAnalyzer analyzer,
+            @Nonnull ContentHandler handler,
             @Nonnull IgnorePatterns ignored,
-            @Nonnull Limits limits) {
-        this.analyzer = analyzer;
+            @Nonnull ArchiveLimits limits,
+            @Nullable Path scratch) {
+        this.handler = handler;
         this.ignored = ignored;
         this.limits = limits;
+        this.reader = new ArchiveEntryReader(limits, scratch);
     }
 
     @Override
     public void visit(@Nonnull ScanFile file) throws IOException {
+        String location = ArchivePaths.escape(file.path());
+
         // The file itself is analyzed as before, whether or not it is an archive.
-        analyzer.visit(file);
-        if (isArchive(file.contents())) {
-            walk(file.contents(), file.path(), file.path(), 1, new Budget(limits));
+        Optional<FileContent> content = FileContent.read(new ScanFile(location, file.contents()));
+        if (content.isPresent()) {
+            handler.accept(content.get());
+        }
+
+        // Only files the analyzer did not read need to be opened to recognize them.
+        byte[] head;
+        if (content.isPresent()) {
+            byte[] bytes = content.get().bytes();
+            head = Arrays.copyOf(bytes, Math.min(bytes.length, ZipFormat.SIGNATURE_LENGTH));
+        } else {
+            try (InputStream input = Files.newInputStream(file.contents())) {
+                head = input.readNBytes(ZipFormat.SIGNATURE_LENGTH);
+            } catch (IOException unreadable) {
+                skip(location, "unreadable file");
+                return;
+            }
+        }
+
+        if (ZipFormat.matches(head)) {
+            try {
+                walk(
+                        file.contents(),
+                        new Archive(location, file.path(), 1, false),
+                        new ArchiveBudget(limits));
+            } catch (ScratchChannel.Failure failure) {
+                throw failure.getCause();
+            }
         }
     }
 
-    private static boolean isArchive(@Nonnull Path file) {
-        try (InputStream input = Files.newInputStream(file)) {
-            return ZipFormat.matches(input.readNBytes(ZipFormat.SIGNATURE_LENGTH));
-        } catch (IOException unreadable) {
-            // The analyzer has already reported any failure that matters.
-            return false;
-        }
-    }
-
-    /**
-     * @param location how findings name this archive
-     * @param ignorePath the same path with plain slashes, which ignore patterns match
-     */
-    private void walk(
-            @Nonnull Path archive,
-            @Nonnull String location,
-            @Nonnull String ignorePath,
-            int depth,
-            @Nonnull Budget budget)
+    private void walk(@Nonnull Path file, @Nonnull Archive archive, @Nonnull ArchiveBudget budget)
             throws IOException {
-        ZipFile zip;
+        SeekableByteChannel channel;
         try {
-            zip = ZipFile.builder().setPath(archive).get();
-        } catch (IOException | RuntimeException error) {
-            skip(location, "corrupt or unsupported archive");
+            channel = FileChannel.open(file, StandardOpenOption.READ);
+        } catch (IOException error) {
+            // A scanner-owned copy that cannot be opened stops the scan.
+            if (archive.scratch()) {
+                throw error;
+            }
+            skip(archive.location(), "unreadable file");
             return;
         }
 
-        try (zip) {
-            List<ZipArchiveEntry> entries = Collections.list(zip.getEntries());
+        // The channel is closed here even when the archive cannot be opened.
+        try (channel;
+                ZipFile zip =
+                        index(
+                                archive.scratch() ? new ScratchChannel(channel) : channel,
+                                archive,
+                                budget)) {
+            if (zip != null) {
+                walk(zip, archive, budget);
+            }
+        }
+    }
 
-            // Check the whole directory first, so an oversized archive is not partly inflated.
-            if (entries.size() > budget.entries) {
-                skip(location, "more than " + limits.entries() + " entries, with nested archives");
-                return;
+    /** Opens the archive, or reports why it is skipped and returns nothing. */
+    @Nullable private static ZipFile index(
+            @Nonnull SeekableByteChannel channel,
+            @Nonnull Archive archive,
+            @Nonnull ArchiveBudget budget) {
+        try {
+            @Nullable String rejected =
+                    budget.chargeDirectory(
+                            ZipDirectory.measure(channel, budget.entries(), budget.metadata()));
+            if (rejected != null) {
+                skip(archive.location(), rejected);
+                return null;
             }
-            long bytes = budget.bytes;
-            for (ZipArchiveEntry entry : entries) {
-                long size = Math.max(0, entry.getSize());
-                if (size > bytes) {
-                    skip(
-                            location,
-                            "uncompressed size over "
-                                    + limits.bytes()
-                                    + " bytes, with nested archives");
-                    return;
-                }
-                bytes -= size;
-            }
-            budget.entries -= entries.size();
-            budget.bytes = bytes;
 
-            int oversized = 0;
-            for (ZipArchiveEntry entry : entries) {
-                if (!visitEntry(zip, entry, location, ignorePath, depth, budget)) {
-                    oversized++;
-                }
+            // Local headers repeat the directory and would be kept in memory as well.
+            return ZipFile.builder()
+                    .setSeekableByteChannel(channel)
+                    .setIgnoreLocalFileHeader(true)
+                    .get();
+        } catch (ScratchChannel.Failure failure) {
+            throw failure;
+        } catch (IOException | RuntimeException error) {
+            skip(archive.location(), "corrupt or unsupported archive");
+            return null;
+        }
+    }
+
+    private void walk(@Nonnull ZipFile zip, @Nonnull Archive archive, @Nonnull ArchiveBudget budget)
+            throws IOException {
+        List<ZipArchiveEntry> entries = Collections.list(zip.getEntries());
+
+        // Check all declared sizes first, so an oversized archive is not partly inflated.
+        @Nullable String rejected = budget.chargeContents(entries);
+        if (rejected != null) {
+            skip(archive.location(), rejected);
+            return;
+        }
+
+        int oversized = 0;
+        for (ZipArchiveEntry entry : entries) {
+            if (!visitEntry(zip, entry, archive, budget)) {
+                oversized++;
             }
-            if (oversized > 0) {
-                skip(
-                        location,
-                        oversized == 1
-                                ? "1 entry over the file size limit"
-                                : oversized + " entries over the file size limit");
-            }
+        }
+        if (oversized > 0) {
+            skip(
+                    archive.location(),
+                    oversized == 1
+                            ? "1 entry over the file size limit"
+                            : oversized + " entries over the file size limit");
         }
     }
 
@@ -174,120 +198,39 @@ public final class ArchiveWalker implements FileTree.Visitor {
     private boolean visitEntry(
             @Nonnull ZipFile zip,
             @Nonnull ZipArchiveEntry entry,
-            @Nonnull String archive,
-            @Nonnull String archiveIgnorePath,
-            int depth,
-            @Nonnull Budget budget)
+            @Nonnull Archive archive,
+            @Nonnull ArchiveBudget budget)
             throws IOException {
-        String name = entry.getName();
-        String location = archive + SEPARATOR + name;
         if (entry.isDirectory()) {
             return true;
         }
-        if (unsafe(name)) {
-            skip(location, "unsafe entry name");
-            return true;
-        }
-
-        String ignorePath = archiveIgnorePath + "/" + name;
-        if (ignored.ignoresFile(ignorePath)) {
-            return true;
-        }
-        if (entry.isUnixSymlink()) {
-            skip(location, "symbolic link");
-            return true;
-        }
-        if (!zip.canReadEntryData(entry)) {
-            skip(location, "encrypted or unsupported compression");
-            return true;
-        }
-
-        long size = entry.getSize();
-        if (size > limits.ratioFloor()
-                && size / limits.ratio() >= Math.max(1, entry.getCompressedSize())) {
-            skip(location, "compression ratio over " + limits.ratio());
-            return true;
-        }
-
-        @Nullable byte[] content = null;
-        @Nullable Path nested = null;
+        String location = ArchivePaths.entry(archive.location(), entry.getName());
         try {
-            // Read errors skip this entry. Failures while analyzing it are not caught here.
-            try (InputStream input = zip.getInputStream(entry)) {
-                byte[] head = input.readNBytes(ZipFormat.SIGNATURE_LENGTH);
-                boolean isArchive = ZipFormat.matches(head);
-                boolean scannable = FileContent.isScannableSize(size);
-                if (isArchive && depth >= limits.depth()) {
-                    skip(location, "archives nested more than " + limits.depth() + " deep");
-                    return true;
-                }
-                if (isArchive) {
-                    nested = Files.createTempFile("cbomkit-archive-", "");
-                    try (OutputStream out = Files.newOutputStream(nested)) {
-                        out.write(head);
-                        copy(input, out, size - head.length);
-                    }
-                    if (scannable) {
-                        content = Files.readAllBytes(nested);
-                    }
-                } else if (scannable) {
-                    content = new byte[(int) size];
-                    System.arraycopy(head, 0, content, 0, (int) Math.min(head.length, size));
-                    int rest = Math.max(0, content.length - head.length);
-                    if (head.length > size
-                            || input.readNBytes(content, head.length, rest) != rest
-                            || input.read() >= 0) {
-                        throw new IOException("Entry size differs from the archive directory");
-                    }
-                } else {
-                    return size == 0;
-                }
-            } catch (IOException | RuntimeException error) {
-                skip(location, "corrupt entry");
+            String ignorePath =
+                    ArchiveEntryReader.ignorePath(archive.ignorePath(), entry.getName());
+            if (ignored.ignoresFile(ignorePath)) {
                 return true;
             }
-
-            if (content != null) {
-                analyzer.analyze(FileContent.ofBytes(location, content));
+            try (var read = reader.read(zip, entry, archive.depth() < limits.depth())) {
+                if (read.content() != null) {
+                    handler.accept(FileContent.ofBytes(location, read.content()));
+                }
+                if (read.nested() != null) {
+                    walk(
+                            read.nested(),
+                            new Archive(location, ignorePath, archive.depth() + 1, true),
+                            budget);
+                    return true;
+                }
+                return read.content() != null || entry.getSize() == 0;
             }
-            if (nested != null) {
-                walk(nested, location, ignorePath, depth + 1, budget);
-            }
+        } catch (ArchiveEntryReader.Skipped skipped) {
+            skip(location, skipped.getMessage());
             return true;
-        } finally {
-            if (nested != null) {
-                Files.deleteIfExists(nested);
-            }
         }
-    }
-
-    /** Copies exactly the declared number of bytes, so a false size cannot exceed the limits. */
-    private static void copy(@Nonnull InputStream input, @Nonnull OutputStream out, long size)
-            throws IOException {
-        byte[] buffer = new byte[8192];
-        long left = size;
-        int read;
-        while ((read = input.read(buffer)) >= 0) {
-            left -= read;
-            if (left < 0) {
-                break;
-            }
-            out.write(buffer, 0, read);
-        }
-        if (left != 0) {
-            throw new IOException("Entry size differs from the archive directory");
-        }
-    }
-
-    private static boolean unsafe(@Nonnull String name) {
-        String path = name.replace('\\', '/');
-        return path.startsWith("/")
-                || DRIVE.matcher(path).find()
-                || List.of(path.split("/")).contains("..");
     }
 
     private static void skip(@Nonnull String location, @Nonnull String reason) {
-        // Entry names come from the scanned content, so keep them from controlling the terminal.
-        LOG.warn("Skipping {}: {}", CONTROL.matcher(location).replaceAll("?"), reason);
+        LOG.warn("Skipping {}: {}", location, reason);
     }
 }

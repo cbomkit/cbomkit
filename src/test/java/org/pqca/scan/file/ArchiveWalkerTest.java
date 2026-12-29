@@ -18,15 +18,16 @@
 package org.pqca.scan.file;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ibm.mapper.model.INode;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
@@ -35,8 +36,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.files.ScanFile;
-import org.pqca.scan.file.detect.DetectorChain;
-import org.pqca.scan.file.detect.FileAnalyzer;
 
 class ArchiveWalkerTest {
     @TempDir Path temp;
@@ -51,31 +50,54 @@ class ArchiveWalkerTest {
         return bytes.toByteArray();
     }
 
-    /** The number of files that reach the detectors, counting the archive file itself. */
-    private int analyzed(ArchiveWalker.Limits limits) throws IOException {
+    /** The number of files that reach the handler, counting the archive file itself. */
+    private int analyzed(ArchiveLimits limits) throws IOException {
         var inner = zip("a.txt", "text".getBytes(StandardCharsets.US_ASCII));
         Path file = Files.write(temp.resolve("outer.zip"), zip("inner.zip", inner));
         var seen = new ArrayList<String>();
-        var detectors = new DetectorChain(List.of((content, context) -> seen.add(content.path())));
-        var analyzer =
-                new FileAnalyzer(
-                        detectors,
-                        new DetectorChain(List.of()),
-                        List.of(),
-                        (List<INode> nodes) -> {});
-        new ArchiveWalker(analyzer, IgnorePatterns.NONE, limits)
+        new ArchiveWalker(content -> seen.add(content.path()), IgnorePatterns.NONE, limits, null)
                 .visit(new ScanFile("outer.zip", file));
         return seen.size();
     }
 
     @Test
     void readsEveryLevelWithinTheLimits() throws IOException {
-        assertEquals(3, analyzed(ArchiveWalker.Limits.DEFAULT));
+        assertEquals(3, analyzed(ArchiveLimits.DEFAULT));
     }
 
     @ParameterizedTest
-    @CsvSource({"1, 100, 1000000, 1", "5, 0, 1000000, 1", "5, 1, 1000000, 2", "5, 100, 10, 1"})
-    void stopsAtEachLimit(int depth, long entries, long bytes, int expected) throws IOException {
-        assertEquals(expected, analyzed(new ArchiveWalker.Limits(depth, entries, bytes, 100, 100)));
+    @CsvSource({
+        "1, 100, 1000000, 1000, 1",
+        "5, 0, 1000000, 1000, 1",
+        "5, 1, 1000000, 1000, 2",
+        "5, 100, 10, 1000, 1",
+        "5, 100, 1000000, 10, 1",
+        "5, 100, 1000000, 60, 2"
+    })
+    void stopsAtEachLimit(int depth, long entries, long bytes, long metadata, int expected)
+            throws IOException {
+        assertEquals(
+                expected, analyzed(new ArchiveLimits(depth, entries, bytes, metadata, 100, 100)));
+    }
+
+    @Test
+    void allowsExactlyTheCompressionRatio() {
+        var limits = ArchiveLimits.DEFAULT;
+        assertFalse(limits.exceedsRatio(1_202_700, 12_027));
+        assertTrue(limits.exceedsRatio(1_202_701, 12_027));
+        assertFalse(limits.exceedsRatio(Long.MAX_VALUE, Long.MAX_VALUE / 2));
+    }
+
+    @Test
+    void stopsWhenNestedArchivesCannotBeCopied() throws IOException {
+        var inner = zip("a.txt", "text".getBytes(StandardCharsets.US_ASCII));
+        Path file = Files.write(temp.resolve("outer.zip"), zip("inner.zip", inner));
+        var walker =
+                new ArchiveWalker(
+                        content -> {},
+                        IgnorePatterns.NONE,
+                        ArchiveLimits.DEFAULT,
+                        temp.resolve("missing"));
+        assertThrows(IOException.class, () -> walker.visit(new ScanFile("outer.zip", file)));
     }
 }

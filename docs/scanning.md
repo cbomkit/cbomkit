@@ -60,9 +60,12 @@ The 4 MiB file limit applies to each entry, not to the archive. Each archive fil
 | Levels of archives, counting the outer file | 5 | The deeper archive is not opened |
 | Entries | 100,000 | The archive that crosses the limit is skipped |
 | Total uncompressed size | 1 GiB | The archive that crosses the limit is skipped |
+| Total size of the entry records in the archive directory | 32 MiB | The archive that crosses the limit is skipped |
 | Compression ratio of an entry over 1 MiB | 100 | The entry is skipped |
 
-The scanner also skips entries that are links, encrypted, corrupt or compressed with an unsupported method, and entries whose names are absolute or contain `..`. Each skip is reported on standard error with its reason. Entries over 4 MiB are counted per archive. The scan continues.
+The scanner also skips entries that are links, encrypted, corrupt, fail their checksum or are compressed with an unsupported method, and entries whose names are absolute or contain `..`. Each skip is reported on standard error with its reason. Entries over 4 MiB are counted per archive. The scan continues. It stops, and leaves an earlier report in place, if the scanner cannot use its own temporary files.
+
+A real directory whose name ends in `!` is written as `%21/` in locations, so that `!/` always marks an archive.
 
 Paths inside an archive do not mark a certificate as a system trust anchor. A trusted entry in a key store still does.
 
@@ -78,7 +81,7 @@ cbomkit scan image docker.io/library/nginx:alpine -o image.json
 
 The first pull is anonymous. On HTTP `401`, `403`, `404` or `429`, the scanner retries with credentials configured for [ORAS](https://github.com/oras-project/oras-java). Explicit `http://` references stay anonymous.
 
-The scanner uses temporary disk space to apply plain, gzip or zstd tar layers in order. It handles replacements, whiteouts, opaque directories and regular-file hard links. Only the [final filesystem](https://github.com/opencontainers/image-spec/blob/main/layer.md) is scanned. No Docker daemon is required.
+The scanner uses temporary disk space to apply plain, gzip or zstd tar layers in order. Archives over 4 MiB are kept there for their entries, up to 1 GiB each and 4 GiB in total. Larger ones are skipped with a warning. It handles replacements, whiteouts, opaque directories and regular-file hard links. Only the [final filesystem](https://github.com/opencontainers/image-spec/blob/main/layer.md) is scanned. No Docker daemon is required.
 
 ## Ignoring files and directories
 
