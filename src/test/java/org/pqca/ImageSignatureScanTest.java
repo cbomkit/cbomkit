@@ -204,8 +204,11 @@ class ImageSignatureScanTest {
         assertEquals(4, materials(directory(layout, version), "signature").size());
     }
 
-    @Test
-    void keepsReadableSignaturesWhenOthersAreDamaged() throws Exception {
+    @ParameterizedTest
+    @EnumSource(
+            value = Version.class,
+            names = {"VERSION_16", "VERSION_17"})
+    void keepsReadableSignaturesWhenOthersAreDamaged(Version version) throws Exception {
         Path layout = temp.resolve("layout");
         String image = image(layout);
         var key = signer("publisher", "secp256r1", "SHA256withECDSA", false);
@@ -220,12 +223,26 @@ class ImageSignatureScanTest {
         bundle(layout, image, dsseBundle("https://slsa.dev/provenance/v1", value("slsa")));
         notation(layout, image, "application/jose+json", jws(key, "ES256", value("good")));
 
+        // One cosign layer has an unreadable signature and one has an unreadable certificate.
+        var cosign = manifest(SIMPLE);
+        var layers = cosign.putArray("layers");
+        var badValue = cosignLayer(layout, null, value("unused"));
+        ((ObjectNode) badValue.get("annotations"))
+                .put("dev.cosignproject.cosign/signature", "not base64!");
+        var badCertificate = cosignLayer(layout, null, value("unused"));
+        ((ObjectNode) badCertificate.get("annotations"))
+                .put(
+                        "dev.sigstore.cosign/certificate",
+                        "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n");
+        layers.add(badValue).add(badCertificate);
+        add(layout, cosign, tag(image));
+
         // A blob whose content no longer matches its digest is not read.
         String tampered =
                 notation(layout, image, "application/jose+json", jws(key, "ES384", value("bad")));
         Files.write(path(layout, tampered), jws(key, "ES512", value("changed")));
 
-        for (var report : List.of(directory(layout, Version.VERSION_17), image(layout, "", null))) {
+        for (var report : List.of(directory(layout, version), image(layout, "", version))) {
             assertEquals(Set.of("SHA-256"), hashes(report));
             assertEquals(1, materials(report, "signature").size());
         }
@@ -241,7 +258,7 @@ class ImageSignatureScanTest {
             layers.add(cosignLayer(layout, null, value("signature-" + i)));
         }
         add(layout, manifest, tag(image));
-        assertEquals(64, materials(image(layout, "", null), "signature").size());
+        assertEquals(64, materials(image(layout, "", Version.VERSION_17), "signature").size());
     }
 
     /* Reports. */
@@ -255,9 +272,7 @@ class ImageSignatureScanTest {
     }
 
     private JsonNode scan(ScannerPlugin scanner, String target, Version version) throws Exception {
-        var builder =
-                new CbomBuilder(version == null ? Version.VERSION_17 : version)
-                        .phase(scanner.defaultPhase());
+        var builder = new CbomBuilder(version).phase(scanner.defaultPhase());
         var metadata = scanner.scan(new ScanRequest(target), builder::add);
         Path output = Files.createTempFile(temp, "report-", ".json");
         builder.tools(metadata.tools()).properties(metadata.properties()).write(output);

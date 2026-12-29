@@ -96,6 +96,7 @@ public final class OciLayoutSignatures {
         var layout = new OciLayoutSignatures(files, prefix, analyzer, subjects);
         Optional<FileContent> index = layout.content("index.json");
         if (index.isEmpty()) {
+            LOG.warn("{}index.json: missing, empty or too large to read signatures.", prefix);
             return;
         }
         try {
@@ -114,6 +115,9 @@ public final class OciLayoutSignatures {
             String digest = descriptor.path("digest").asText();
             Optional<FileContent> blob = blob(digest);
             if (blob.isEmpty()) {
+                LOG.warn(
+                        "{}index.json: a listed manifest is missing, damaged or too large.",
+                        prefix);
                 continue;
             }
 
