@@ -23,6 +23,7 @@ import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.material.DigestMaterial;
+import com.ibm.mapper.model.material.SignatureMaterial;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
@@ -70,6 +71,7 @@ public final class FileContext implements Detector.Findings {
     @Nonnull private final List<ObservedOpenPgpKey> openPgpKeys = new ArrayList<>();
     @Nonnull private final List<ObservedOpenPgpSignature> openPgpSignatures = new ArrayList<>();
     @Nonnull private final List<DigestMaterial> jarManifestDigests = new ArrayList<>();
+    @Nonnull private final List<SignatureMaterial> imageSignatures = new ArrayList<>();
     @Nonnull private final List<ObservedCertificate> certificates = new ArrayList<>();
     @Nonnull private final List<TrustAnchor> trustAnchors = new ArrayList<>();
 
@@ -140,6 +142,11 @@ public final class FileContext implements Detector.Findings {
             @Nonnull DigestMaterial digest, @Nonnull FindingLocation location) {
         jarManifestDigests.add(digest);
         coverMaterial(location);
+    }
+
+    /** A container image signature already names its signer, so nothing is left to resolve. */
+    public void addImageSignature(@Nonnull SignatureMaterial signature) {
+        imageSignatures.add(signature);
     }
 
     @Override
@@ -276,6 +283,11 @@ public final class FileContext implements Detector.Findings {
     @Nonnull
     List<ObservedOpenPgpSignature> openPgpSignatures() {
         return openPgpSignatures;
+    }
+
+    @Nonnull
+    List<SignatureMaterial> imageSignatures() {
+        return imageSignatures;
     }
 
     @Nonnull

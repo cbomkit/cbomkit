@@ -43,6 +43,8 @@ Both scans read [OpenPGP signatures](reference/detection.md#openpgp-signatures) 
 
 Both scans also read [RPM header signatures and Debian repository signatures](reference/detection.md#rpm-and-debian-repository-signatures). The 4 MiB limit applies to the whole RPM package. The scanner reads the signature header without opening the payload. For Debian repositories, it reads clear-signed `InRelease` files and detached `Release.gpg` signatures.
 
+For local OCI layouts, both scans read [cosign and Notation image signatures](reference/detection.md#container-image-signatures). `scan image` reports the signatures of the selected image and of the indexes that led to it. `scan dir` reports every signature in each layout it finds. Signatures in remote registries are not read.
+
 The scanner does not verify document, package or repository signatures, time stamps, PE file digests or manifest digests.
 
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.

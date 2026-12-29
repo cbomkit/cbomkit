@@ -23,11 +23,14 @@ import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import land.oras.ContainerRef;
@@ -49,8 +52,10 @@ import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.image.ImageReference.Layout;
 import org.pqca.scan.file.image.ImageReference.Remote;
+import org.pqca.scan.file.oci.OciLayoutSignatures;
 
 public final class ImageScanner implements ScannerPlugin {
     // Registries conceal private repositories with 404 and limit anonymous pulls with 429.
@@ -146,7 +151,8 @@ public final class ImageScanner implements ScannerPlugin {
                         ManifestDescriptor.of(root, rootDigest),
                         id -> registry.getIndex(ref.withDigest(id)));
         ContainerRef pinned = ref.withDigest(digest);
-        return scanLayers(registry, pinned, registry.getManifest(pinned), request, findings);
+        return scanLayers(
+                registry, pinned, registry.getManifest(pinned), request, findings, analyzer -> {});
     }
 
     @Nonnull
@@ -167,14 +173,53 @@ public final class ImageScanner implements ScannerPlugin {
         LayoutRef base = LayoutRef.of(layout);
         ManifestDescriptor top =
                 target.selector() == null
-                        ? ManifestSelector.select(layout.getIndex(base))
+                        ? ManifestSelector.select(
+                                images(
+                                        layout,
+                                        base,
+                                        Files.readString(folder.resolve("index.json"))))
                         : ManifestDescriptor.of(
                                 layout.getDescriptor(base.withTag(target.selector())));
 
         // Nested indexes are content-addressed blobs, distinct from the top-level index.json.
-        String digest = ManifestSelector.resolve(top, id -> Index.fromJson(blob(layout, base, id)));
+        var selected = new HashSet<String>();
+        String digest =
+                ManifestSelector.resolve(
+                        top, id -> images(layout, base, blob(layout, base, id)), selected);
         return scanLayers(
-                layout, base, Manifest.fromJson(blob(layout, base, digest)), request, findings);
+                layout,
+                base,
+                Manifest.fromJson(blob(layout, base, digest)),
+                request,
+                findings,
+                analyzer -> signatures(folder, selected, analyzer));
+    }
+
+    /** An index without its signatures, which are not images to choose between. */
+    @Nonnull
+    private static Index images(
+            @Nonnull OCILayout layout, @Nonnull LayoutRef base, @Nonnull String index) {
+        try {
+            return Index.fromJson(
+                    OciLayoutSignatures.withoutArtifacts(
+                            index, digest -> blob(layout, base, digest)));
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+    }
+
+    /** Signatures are stored beside the image, outside the filesystem its layers build. */
+    private static void signatures(
+            @Nonnull Path folder, @Nonnull Set<String> selected, @Nonnull FileAnalyzer analyzer) {
+        try {
+            OciLayoutSignatures.scan(
+                    relative -> Optional.of(folder.resolve(relative)).filter(Files::isRegularFile),
+                    "",
+                    analyzer,
+                    selected);
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
     }
 
     @Nonnull
@@ -202,7 +247,8 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull T ref,
             @Nonnull Manifest manifest,
             @Nonnull ScanRequest request,
-            @Nonnull Consumer<List<INode>> findings)
+            @Nonnull Consumer<List<INode>> findings,
+            @Nonnull Consumer<FileAnalyzer> attached)
             throws IOException {
         // Apply layers in order, keeping archive paths inside the logical overlay.
         try (LayerFilesystem filesystem = new LayerFilesystem()) {
@@ -221,6 +267,7 @@ public final class ImageScanner implements ScannerPlugin {
             // Apply exclusions to the surviving paths after merging all layers.
             LOG.info("Scanning files in the final image filesystem...");
             request.ignorePatterns().appliedTo(filesystem).forEach(analyzer);
+            attached.accept(analyzer);
             return analyzer.finish();
         }
     }

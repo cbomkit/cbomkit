@@ -116,6 +116,26 @@ The [4 MiB file limit](../scanning.md#directories-and-images) applies to the ent
 
 **Debian repositories.** `InRelease` contains clear-signed release metadata. `Release.gpg` contains detached signatures and can be scanned without `Release`. Evidence points to the signature block in armored files or to the whole file for binary signatures. The reported digest algorithm comes from the signature packet, independently of the package index checksums listed in the release metadata.
 
+## Container image signatures
+
+A signature over a container image is stored beside the image in its [OCI layout](https://github.com/opencontainers/image-spec/blob/main/image-layout.md), outside the image filesystem. A layout is a directory with `oci-layout` and `index.json` files. The scanner reads these local formats:
+
+| Format | How it is found | Declared algorithms |
+| --- | --- | --- |
+| Notation, JWS envelope | Referrer with artifact type `application/vnd.cncf.notary.signature` | `PS256`, `PS384`, `PS512`, `ES256`, `ES384` or `ES512` |
+| Notation, COSE envelope | The same referrer, with an `application/cose` layer | The corresponding COSE algorithm IDs |
+| cosign signature manifest | Layers of type `application/vnd.dev.cosign.simplesigning.v1+json` | None |
+| Sigstore bundle with a message signature | Referrer with an `application/vnd.dev.sigstore.bundle` artifact type | The message digest algorithm only |
+| Sigstore bundle with a DSSE envelope | The same referrer, with predicate `https://sigstore.dev/cosign/sign/v1` | None |
+
+**What the report contains.** Each signature links to the certificate the envelope carries for its signer, which is reported with its chain and separately from the certificate's own signature. Evidence points to the file in the layout that holds the signature: the envelope or bundle, or for cosign the signature manifest. `additionalContext` names the format. A Sigstore bundle's key ID and public key hint appear as `cbomkit:signerKeyId` and `cbomkit:signerPublicKeyHint`.
+
+The algorithm and hash are reported only when the envelope declares them. A `sha256:` descriptor identifies an OCI object and says nothing about the signature hash. The scanner does not verify signatures, certificate chains, time stamps or transparency log entries, so a reported signature may be invalid or may not cover the image it is attached to. Signed payloads, digest values and signature bytes are omitted.
+
+**Which image a signature belongs to.** A referrer names it in `subject`. A cosign manifest without `subject` names it in its `sha256-….sig` tag, or in the signed payload for layouts written by `cosign save`. Signature artifacts are ignored when `scan image` chooses an image.
+
+**Limits.** Only content reachable from `index.json` is read, and each blob must match its digest. Blobs over 4 MiB are skipped. The scanner examines up to 4,096 descriptors and eight levels of nested indexes per layout, 64 signatures per cosign manifest or DSSE envelope, and 16 certificates per signature. An unreadable signature is skipped with a warning and the others are kept. Other attestations, Notation time stamps and remote registry signatures are not read.
+
 ## Encrypted keys
 
 The scanner does not decrypt keys. If encryption hides the algorithm, the report omits it. `securedBy` describes the protection:
