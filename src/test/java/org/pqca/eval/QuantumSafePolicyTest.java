@@ -86,6 +86,10 @@ class QuantumSafePolicyTest {
                                    "cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"signature"}}},
                                   {"type":"cryptographic-asset","bom-ref":"ec","name":"x25519",
                                    "cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"key-agree"}}},
+                                  {"type":"cryptographic-asset","bom-ref":"pss","name":"RSA-PSS-SHA-256-MGF1-256-3072",
+                                   "cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"signature"}}},
+                                  {"type":"cryptographic-asset","bom-ref":"sm2","name":"SM2",
+                                   "cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"signature"}}},
                                   {"type":"cryptographic-asset","bom-ref":"other","name":"ML-KEM-768-extra",
                                    "cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"kem"}}}
                                 ]}
@@ -100,6 +104,10 @@ class QuantumSafePolicyTest {
                         "slh",
                         "quantum-safe",
                         "ec",
+                        "quantum-vulnerable",
+                        "pss",
+                        "quantum-vulnerable",
+                        "sm2",
                         "quantum-vulnerable",
                         "other",
                         "unknown"),

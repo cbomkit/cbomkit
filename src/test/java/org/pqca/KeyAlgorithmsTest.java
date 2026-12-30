@@ -693,7 +693,10 @@ class KeyAlgorithmsTest {
                         .findFirst()
                         .orElseThrow();
         assertEquals(keys.get("subject.crt").get("bom-ref"), properties.get("subjectPublicKeyRef"));
-        assertEquals(pss.get("bom-ref"), properties.get("signatureAlgorithmRef"));
+
+        // The unrestricted key names no hash. The certificate declares its signature parameters.
+        JsonNode signature = algorithm(components, "RSA-PSS-SHA-256-MGF1-256-3072", "signature");
+        assertEquals(signature.get("bom-ref"), properties.get("signatureAlgorithmRef"));
 
         // The JCA call identifies the same scheme, but supplies no issuer key size.
         if (!JAVA_BUNDLED) {

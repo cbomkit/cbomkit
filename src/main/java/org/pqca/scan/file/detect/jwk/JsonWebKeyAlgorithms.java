@@ -155,7 +155,7 @@ final class JsonWebKeyAlgorithms {
         return switch (alg) {
             case "RS256", "RS384", "RS512" ->
                     signature("SHA" + digestBits(alg) + "withRSA", location);
-            // As for a certificate signature, the RSA-PSS identifier does not keep the digest.
+            // RFC 7518 Section 3.5: the digest, the mask and the salt length all follow the name.
             case "PS256", "PS384", "PS512" ->
                     signature("SHA" + digestBits(alg) + "withRSAandMGF1", location);
             // RFC 7518 Section 4.3: RSA-OAEP uses SHA-1 for both the digest and MGF1.

@@ -38,6 +38,22 @@ In a `List`, each Secret or ConfigMap needs `apiVersion: v1` and `kind`. In `Sec
 
 **Key sizes.** RSA and RSA-PSS use the modulus. DSA uses `p` when present. Explicit EC parameters yield a named curve when the curve, generator and order match. Otherwise the report lists `EC`. RSA signature lengths reveal the issuer's modulus length in octets. An ECDSA signature alone cannot identify the curve.
 
+**Signature parameters.** An RSA-PSS signature lists each parameter it declares: hash, mask generation function, salt length in bits and key length. For example, `RSA-PSS-SHA-256-MGF1-256-3072` has a 32-byte salt. Signatures that differ in one of these stay separate. If the parameters are absent or unreadable, the report lists `RSA-PSS` without a hash. A CMS content digest never fills that gap. An RSA-PSS key names a hash only if its own parameters restrict it.
+
+Policies that match exact names need the more specific ones:
+
+| Declared algorithm | Earlier name | Name |
+| --- | --- | --- |
+| RSA-PSS with SHA-256 and a 32-byte salt | `RSA-PSS` | `RSA-PSS-SHA-256-MGF1-256` |
+| RSA with RIPEMD-160 | `RSA-PKCS1-1.5` | `RSA-PKCS1-1.5-RIPEMD-160` |
+| ECDSA with SHA-1 | `ECDSAWITHSHA1` | `ECDSA-SHA-1` |
+| SM2 with SM3 | `SM3WITHSM2` | `SM2`, which depends on `SM3` |
+| SHA-512/256 digest | `2.16.840.1.101.3.4.2.6` | `SHA-512/256` |
+| SHAKE256 digest | `2.16.840.1.101.3.4.2.12` | `SHAKE256` |
+| RIPEMD-160 digest | `RIPEMD160` | `RIPEMD-160` |
+
+RSA signature names also end in the key length when it is known. An algorithm the scanner does not recognize keeps its registered name or OID.
+
 ### JSON Web Keys
 
 The scanner reads [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517) keys written as JSON objects at any depth: alone, in a `keys` set, in a nested setting, on each line of JSON Lines, or as JSON inside YAML, source code or a Kubernetes `Secret`. Keys in YAML block style or inside an escaped JSON string are not detected. An object is a key only if its `kty` is a string, its member names are unique and its key members validate:
@@ -52,7 +68,7 @@ The scanner reads [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517) keys writte
 
 Each valid key has one occurrence at its opening brace. A public key reports its DER `SubjectPublicKeyInfo`. Private and secret keys report format `JWK`, no value and, for `oct`, the size of `k`. Unreadable members, unsupported types and invalid keys are skipped without hiding their siblings. Credential rules skip the characters of private keys, secret keys and `x5c` entries, but still match the rest of the line, such as a `client_secret` beside a `jwks` member.
 
-A matching `alg` refines the algorithm, for example `ES256` to `ECDSA-secp256r1-SHA-256` and `A128KW` on a 128-bit key to `AES-128-WRAP`. Without `alg`, `use` or `key_ops` distinguish an `ECDSA` key from an `ECDH` key. If these members are missing or conflict, the report lists `EC-<curve>`. An RSA key without `alg` stays `RSA`. An `AKP` key without `alg` is skipped.
+A matching `alg` refines the algorithm, for example `ES256` to `ECDSA-secp256r1-SHA-256` and `A128KW` on a 128-bit key to `AES-128-WRAP`. `PS256` becomes `RSA-PSS-SHA-256-MGF1-256`. Without `alg`, `use` or `key_ops` distinguish an `ECDSA` key from an `ECDH` key. If these members are missing or conflict, the report lists `EC-<curve>`. An RSA key without `alg` stays `RSA`. An `AKP` key without `alg` is skipped.
 
 `A128GCMKW`, `A192GCMKW` and `A256GCMKW` identify AES-GCM key wrapping. The key size must match. Both `use` and `key_ops` are optional. If supplied, `use` must be `enc` and `key_ops` must be a nonempty array containing `wrapKey`, `unwrapKey` or both, with no duplicates.
 
