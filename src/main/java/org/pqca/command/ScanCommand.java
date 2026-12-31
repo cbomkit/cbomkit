@@ -25,7 +25,7 @@ import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
 import org.cyclonedx.model.LifecycleChoice.Phase;
-import org.pqca.files.IgnorePatterns;
+import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;

@@ -176,13 +176,6 @@ class DirectoryTreeTest {
                 assertThrows(IOException.class, () -> coverage.check(image, false)).getMessage());
     }
 
-    @Test
-    void aDirectoryNamedLikeTheIgnoreFileHoldsNoPatterns() throws Exception {
-        Path root = root();
-        Files.createDirectory(root.resolve(IgnorePatterns.FILE_NAME));
-        assertTrue(IgnorePatterns.fromFile(root).isEmpty());
-    }
-
     @Nonnull
     private Path root() throws IOException {
         return Files.createDirectory(temp.resolve("root")).toRealPath();

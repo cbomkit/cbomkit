@@ -26,9 +26,10 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import org.pqca.files.DirectoryTree;
-import org.pqca.files.IgnorePatterns;
+import org.pqca.files.FileErrors;
 import org.pqca.files.PathFilter;
-import org.pqca.files.ScanCoverage;
+import org.pqca.files.ignore.IgnoreFile;
+import org.pqca.files.ignore.IgnorePatterns;
 
 /** The original scan target and the files to leave out. */
 public final class ScanRequest {
@@ -93,10 +94,10 @@ public final class ScanRequest {
     public LocalDirectory resolveLocalDirectory() throws IOException {
         // Resolve the root before reading the ignore file or comparing paths.
         Path root = directoryRoot();
-        IgnorePatterns patterns = IgnorePatterns.fromFile(root).and(ignorePatterns);
+        IgnorePatterns patterns = IgnoreFile.read(root).and(ignorePatterns);
 
         // A report outside the root can still have hard links inside it.
-        Path ignoreFile = root.resolve(IgnorePatterns.FILE_NAME);
+        Path ignoreFile = root.resolve(IgnoreFile.FILE_NAME);
         List<Path> excluded =
                 generatedCbom == null
                         ? List.of(ignoreFile)
@@ -113,7 +114,7 @@ public final class ScanRequest {
         } catch (NoSuchFileException missing) {
             throw new IOException(target + ": not found");
         } catch (IOException error) {
-            throw new IOException(target + ": " + ScanCoverage.cause(error));
+            throw FileErrors.readFailure(target, error);
         }
 
         // A single file cannot serve as a local scan root.

@@ -27,10 +27,11 @@ import java.util.List;
 import java.util.function.Predicate;
 import org.pqca.files.DirectoryTree;
 import org.pqca.files.ExcludedFile;
-import org.pqca.files.IgnorePatterns;
+import org.pqca.files.FileErrors;
 import org.pqca.files.PathFilter;
 import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanCoverage.Reason;
+import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.scan.ScanRequest.LocalDirectory;
 
 /** Apply directory scan exclusions and account for entries that never reach the detectors. */
@@ -105,7 +106,7 @@ record DirectoryScanPolicy(
     @Override
     public void listingFailed(@Nonnull String path, @Nonnull IOException error) throws IOException {
         // Keep files examined before a failed listing, unless it was the scan root.
-        if (path.isEmpty()) throw new IOException(".: " + ScanCoverage.cause(error));
+        if (path.isEmpty()) throw FileErrors.readFailure(".", error);
         coverage.unreadable(path, true, error);
     }
 }

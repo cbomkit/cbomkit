@@ -149,7 +149,8 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | --- | --- |
 | `command` | Picocli commands, targets, and options |
 | `eval` | Saved CBOM validation, reference indexing, CEL policy compilation and findings |
-| `files` | File trees, path filters, ignore patterns, and file identity checks |
+| `files` | File trees, path filters, file identity checks, and read errors |
+| `files.ignore` | Reading `.cbomkitignore`, parsing ignore patterns, and matching globs |
 | `scan` | Scanner plugin interface, shared scan options, scan request and metadata |
 | `scan.code` | Git metadata, languages, and module assignment for the upstream analyzers |
 | `scan.file` | Options and detector registration shared by the directory and image scanners |

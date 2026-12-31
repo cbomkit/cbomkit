@@ -19,9 +19,8 @@ package org.pqca.files;
 
 import static org.pqca.CliLogger.LOG;
 
+import jakarta.annotation.Nonnull;
 import java.io.IOException;
-import java.nio.file.AccessDeniedException;
-import java.nio.file.NoSuchFileException;
 import java.util.EnumMap;
 import java.util.StringJoiner;
 
@@ -86,21 +85,12 @@ public final class ScanCoverage {
         if (showSkipped) LOG.info("Skipped {}: {}", path, cause);
     }
 
-    public static String cause(IOException error) {
-        if (error instanceof ScanFileReader.ReplacedException) return "replaced";
-        if (error instanceof AccessDeniedException) return "permission denied";
-        if (error instanceof NoSuchFileException) return "disappeared";
-        return "cannot read";
+    public void unreadable(@Nonnull String path, boolean directory, @Nonnull IOException error) {
+        skip(path, directory ? Reason.DIRECTORY : Reason.UNREADABLE, FileErrors.cause(error));
     }
 
-    public void unreadable(String path, boolean directory, IOException error) {
-        skip(path, directory ? Reason.DIRECTORY : Reason.UNREADABLE, cause(error));
-    }
-
-    public void readFailure(ScanFile file, IOException error) {
-        String why = cause(error);
-        if (why.equals("cannot read") && file.isReplaced()) why = "replaced";
-        skip(file.path(), Reason.UNREADABLE, why);
+    public void readFailure(@Nonnull ScanFile file, @Nonnull IOException error) {
+        skip(file.path(), Reason.UNREADABLE, FileErrors.cause(error, file));
     }
 
     public record Counts(long examined, long ignored, long pruned, long skipped, boolean partial) {

@@ -38,10 +38,10 @@ import org.pqca.CliLogger;
 import org.pqca.files.DirectoryTree;
 import org.pqca.files.ExcludedFile;
 import org.pqca.files.FileTree;
-import org.pqca.files.IgnorePatterns;
 import org.pqca.files.PathFilter;
 import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
+import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.FileAnalyzer;
@@ -186,29 +186,19 @@ class DirectoryScanPolicyTest {
     }
 
     @Test
-    void unreadableRootOrIgnoreFileIsFatal() throws Exception {
-        // Prepare a root with a valid ignore file before changing permissions.
+    void unreadableRootIsFatal() throws Exception {
+        // Build the tree while the root is still accessible.
         Path root = Files.createDirectory(temp.resolve("root")).toRealPath();
-        Path ignore = Files.writeString(root.resolve(IgnorePatterns.FILE_NAME), "*.tmp");
         assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
-        var none = PosixFilePermissions.fromString("---------");
+        var target = new ScanRequest(root.toString()).resolveLocalDirectory();
+        var tree =
+                new DirectoryTree(root, new DirectoryScanPolicy(target, new ScanCoverage(false)));
+
+        // Fail the walk itself, after the ignore file lookup.
         var before = Files.getPosixFilePermissions(root);
-        var request = new ScanRequest(root.toString());
-
-        // The ignore file must be readable when building the tree.
-        Files.setPosixFilePermissions(ignore, none);
-        assumeFalse(Files.isReadable(ignore));
-        assertEquals(
-                ".cbomkitignore: permission denied",
-                assertThrows(IOException.class, request::resolveLocalDirectory).getMessage());
-
-        // Make the root inaccessible after the tree is configured.
-        Files.delete(ignore);
-        var policy =
-                new DirectoryScanPolicy(request.resolveLocalDirectory(), new ScanCoverage(false));
-        var tree = new DirectoryTree(root, policy);
-        Files.setPosixFilePermissions(root, none);
+        Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("---------"));
         try {
+            assumeFalse(Files.isReadable(root));
             assertEquals(
                     ".: permission denied",
                     assertThrows(IOException.class, () -> tree.forEach(file -> {})).getMessage());

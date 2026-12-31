@@ -36,10 +36,10 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.io.file.PathUtils;
 import org.pqca.files.FileTree;
-import org.pqca.files.IgnorePatterns;
 import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanCoverage.Reason;
 import org.pqca.files.ScanFile;
+import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.scan.file.detect.FileContent;
 
 final class LayerFilesystem implements FileTree, AutoCloseable {
