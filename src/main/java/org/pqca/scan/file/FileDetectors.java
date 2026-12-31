@@ -71,19 +71,6 @@ public final class FileDetectors {
         return create(options, null, ReadPolicy.IMAGE, coverage, output);
     }
 
-    /**
-     * Create a standalone analyzer that propagates the first read failure.
-     *
-     * @param directoryRoot the local scan root, or {@code null} for an image filesystem
-     */
-    @Nonnull
-    public static FileAnalyzer create(
-            @Nonnull FileScanOptions options,
-            @Nullable Path directoryRoot,
-            @Nonnull Consumer<List<INode>> output) {
-        return create(options, directoryRoot, ReadPolicy.FAIL_FAST, new ScanCoverage(), output);
-    }
-
     @Nonnull
     private static FileAnalyzer create(
             @Nonnull FileScanOptions options,

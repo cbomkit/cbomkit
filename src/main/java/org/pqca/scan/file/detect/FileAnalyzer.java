@@ -39,20 +39,6 @@ public final class FileAnalyzer implements FileTree.Visitor {
     @Nonnull private final ScanCoverage coverage;
     @Nonnull private final ScanContext scan;
 
-    public FileAnalyzer(
-            @Nonnull DetectorChain detectors,
-            @Nonnull DetectorChain embeddedDetectors,
-            @Nonnull List<ScanPostProcessor> postProcessors,
-            @Nonnull Consumer<List<INode>> output) {
-        this(
-                detectors,
-                embeddedDetectors,
-                postProcessors,
-                ReadPolicy.FAIL_FAST,
-                new ScanCoverage(),
-                output);
-    }
-
     /**
      * @param detectors detector chain for individual files
      * @param embeddedDetectors material detectors for decoded fields within each file

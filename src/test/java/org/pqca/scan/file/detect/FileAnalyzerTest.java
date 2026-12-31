@@ -62,9 +62,20 @@ import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
 import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 
 class FileAnalyzerTest {
+    @Nonnull
+    private static FileAnalyzer failFastAnalyzer(@Nonnull ScanPostProcessor... processors) {
+        return new FileAnalyzer(
+                DetectorChain.EMPTY,
+                DetectorChain.EMPTY,
+                List.of(processors),
+                ReadPolicy.FAIL_FAST,
+                new ScanCoverage(),
+                nodes -> fail("Unexpected findings without detectors"));
+    }
+
     @Test
-    void standaloneAnalyzerPropagatesReadFailures(@Nonnull @TempDir Path root) {
-        var analyzer = newAnalyzer(root, nodes -> {});
+    void failFastPolicyPropagatesReadFailures(@Nonnull @TempDir Path root) {
+        var analyzer = failFastAnalyzer();
         var file = new ScanFile("missing", root.resolve("missing"));
         assertThrows(NoSuchFileException.class, () -> analyzer.visit(file));
     }
@@ -116,13 +127,9 @@ class FileAnalyzerTest {
         // Simulate a parser failure while resolving deferred findings.
         var failure = new IllegalStateException("private data");
         var analyzer =
-                new FileAnalyzer(
-                        DetectorChain.EMPTY,
-                        DetectorChain.EMPTY,
-                        List.of(scan -> {
-                            throw failure;
-                        }),
-                        nodes -> {});
+                failFastAnalyzer(scan -> {
+                    throw failure;
+                });
 
         // Callers can inspect the original error separately from the safe diagnostic.
         var error = assertThrows(IOException.class, analyzer::finish);
@@ -177,6 +184,8 @@ class FileAnalyzerTest {
                 new DetectorChain(List.of(detector)),
                 DetectorChain.EMPTY,
                 List.of(processor),
+                ReadPolicy.FAIL_FAST,
+                new ScanCoverage(),
                 nodes -> {});
     }
 
@@ -218,9 +227,10 @@ class FileAnalyzerTest {
     }
 
     @Nonnull
-    private static FileAnalyzer newAnalyzer(
-            @Nullable Path root, @Nonnull Consumer<List<INode>> findings) {
-        return FileDetectors.create(new FileScanOptions(), root, findings);
+    private static FileAnalyzer directoryAnalyzer(
+            @Nonnull Path root, @Nonnull Consumer<List<INode>> findings) {
+        return FileDetectors.forDirectory(
+                new FileScanOptions(), root, new ScanCoverage(), findings);
     }
 
     private record ReportingProcessor(String name) implements ScanPostProcessor {
@@ -236,17 +246,11 @@ class FileAnalyzerTest {
     @Test
     void runsAllPostProcessorsInOrderEvenForAnEmptyTree() throws Exception {
         // Two post-processors contribute their own properties and tools.
-        var batches = new ArrayList<List<INode>>();
         var analyzer =
-                new FileAnalyzer(
-                        DetectorChain.EMPTY,
-                        DetectorChain.EMPTY,
-                        List.of(new ReportingProcessor("first"), new ReportingProcessor("second")),
-                        batches::add);
+                failFastAnalyzer(new ReportingProcessor("first"), new ReportingProcessor("second"));
 
         // Finishing preserves registration order and the last value of a shared property.
         var metadata = analyzer.finish();
-        assertTrue(batches.isEmpty());
         assertEquals(
                 List.of("first", "second"),
                 metadata.tools().stream().map(CBOMOptions.Tool::name).toList());
@@ -261,7 +265,7 @@ class FileAnalyzerTest {
         // Visit the same configuration at two distinct paths.
         Path config = Files.writeString(root.resolve("openssl.cnf"), "MinProtocol = TLSv1.2\n");
         var batches = new ArrayList<List<INode>>();
-        var analyzer = newAnalyzer(root, batches::add);
+        var analyzer = directoryAnalyzer(root, batches::add);
 
         // Each visit publishes its own batch before the next file arrives.
         analyzer.visit(new ScanFile("a/openssl.cnf", config));
@@ -286,7 +290,7 @@ class FileAnalyzerTest {
 
         // The second file reuses the line number claimed by the credential in the first.
         var batches = new ArrayList<List<INode>>();
-        var analyzer = newAnalyzer(root, batches::add);
+        var analyzer = directoryAnalyzer(root, batches::add);
         analyzer.visit(new ScanFile("a/openssl.cnf", mixed));
         analyzer.visit(new ScanFile("b/openssl.cnf", clean));
         analyzer.finish();
@@ -318,7 +322,7 @@ class FileAnalyzerTest {
                         List.of(certificate, selection),
                         List.of(unrelated, certificate))) {
             var nodes = new ArrayList<INode>();
-            var analyzer = newAnalyzer(root, nodes::addAll);
+            var analyzer = directoryAnalyzer(root, nodes::addAll);
             for (var file : order) {
                 analyzer.visit(file);
             }
@@ -338,7 +342,8 @@ class FileAnalyzerTest {
     void debianTrustRequiresPemEvenForEnabledCrtFiles() throws Exception {
         // Both paths contain DER certificates despite their .crt extensions.
         var nodes = new ArrayList<INode>();
-        var analyzer = newAnalyzer(null, nodes::addAll);
+        var analyzer =
+                FileDetectors.forImage(new FileScanOptions(), new ScanCoverage(), nodes::addAll);
         analyzer.analyze(FileContent.ofText("etc/ca-certificates.conf", "packaged.crt\n"));
         analyzer.analyze(
                 FileContent.ofBytes(
@@ -365,11 +370,16 @@ class FileAnalyzerTest {
         "/usr/local/share, ca-certificates/team/ca.crt",
         "/usr/local/share/ca-certificates/team, ca.crt"
     })
-    void debianLocalTrustUsesTheScanRelativePath(Path root, String path) throws Exception {
+    void debianLocalTrustUsesTheScanRelativePath(@Nullable Path root, @Nonnull String path)
+            throws Exception {
         // Scan the same local CA in an image and from different directory roots.
         byte[] der = Pkcs7Bundles.certificate("local").getEncoded();
         var nodes = new ArrayList<INode>();
-        var analyzer = newAnalyzer(root, nodes::addAll);
+        var analyzer =
+                root == null
+                        ? FileDetectors.forImage(
+                                new FileScanOptions(), new ScanCoverage(), nodes::addAll)
+                        : directoryAnalyzer(root, nodes::addAll);
         var file = analyzer.analyze(FileContent.ofText(path, Pkcs7Bundles.pem("CERTIFICATE", der)));
 
         // The declaration must match the certificate's path even inside the store.
@@ -412,6 +422,8 @@ class FileAnalyzerTest {
                                 new CertificateIssuerResolver(),
                                 new TrustAnchorResolver(List.of(), null),
                                 checkCopies),
+                        ReadPolicy.FAIL_FAST,
+                        new ScanCoverage(),
                         nodes::addAll);
 
         // The scan groups both copies, but each file still owns just its discovery.
@@ -450,7 +462,7 @@ class FileAnalyzerTest {
         for (var order : List.of(copies, copies.reversed())) {
             // Hold certificates until the complete set of issuers is known.
             var batches = new ArrayList<List<INode>>();
-            var analyzer = newAnalyzer(root, batches::add);
+            var analyzer = directoryAnalyzer(root, batches::add);
             for (ScanFile file : order) {
                 analyzer.visit(file);
             }
