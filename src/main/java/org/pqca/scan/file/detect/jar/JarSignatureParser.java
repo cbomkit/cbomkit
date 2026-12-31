@@ -30,7 +30,6 @@ import java.util.regex.Pattern;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.MaterialContext;
-import org.pqca.scan.file.material.KeyMapper;
 
 /** Reads whole-manifest digest declarations in the main section of a JAR signature file. */
 final class JarSignatureParser {
@@ -80,7 +79,7 @@ final class JarSignatureParser {
 
             // Skip unreadable declarations independently. Only the algorithm leaves the parser.
             var span = FindingLocation.lines(first + 1, i + 1);
-            var source = KeyMapper.withRole(file.location(span), "JAR manifest digest");
+            var source = file.location(span).withAdditionalContext("JAR manifest digest");
             var hash = DIGESTS.parse(header.group(1), source).orElse(null);
             if (!(hash instanceof Algorithm algorithm)) {
                 continue;

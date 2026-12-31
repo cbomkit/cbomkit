@@ -72,7 +72,7 @@ public record ObservedOpenPgpSignature(
             @Nonnull DetectionLocation source,
             @Nonnull SignerRole role) {
         // The packet hash is separate from any hash intrinsic to the signature scheme.
-        var digestLocation = KeyMapper.withRole(source, role.digest);
+        var digestLocation = source.withAdditionalContext(role.digest);
         var hash = digestAlgorithm(packet.getHashAlgorithm(), digestLocation);
         var digest =
                 DigestMaterial.builder(digestLocation)
@@ -82,7 +82,7 @@ public record ObservedOpenPgpSignature(
                         .build();
 
         // Keep the scheme and hash even when the signer is missing from this scan.
-        var location = KeyMapper.withRole(source, role.signature);
+        var location = source.withAdditionalContext(role.signature);
         var algorithm = signatureAlgorithm(packet.getKeyAlgorithm(), location);
         if (algorithm instanceof RSA || algorithm instanceof DSA || algorithm instanceof ECDSA) {
             algorithm.put(hash);

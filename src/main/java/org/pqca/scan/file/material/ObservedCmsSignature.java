@@ -87,7 +87,7 @@ public record ObservedCmsSignature(
         String identity = Sha256Fingerprint.of(info.getEncoded(ASN1Encoding.DER)).hex();
 
         // The content digest is a separate field, even for schemes that also name a hash.
-        var digestLocation = KeyMapper.withRole(source, role.label + " content digest");
+        var digestLocation = source.withAdditionalContext(role.label + " content digest");
         var hash = Asn1AlgorithmMapper.digestAlgorithm(info.getDigestAlgorithm(), digestLocation);
         var digest =
                 DigestMaterial.builder(digestLocation)
@@ -97,7 +97,7 @@ public record ObservedCmsSignature(
                         .build();
 
         // Attach the declared scheme and digest to the same signature occurrence.
-        var location = KeyMapper.withRole(source, role.label + " signature");
+        var location = source.withAdditionalContext(role.label + " signature");
         var algorithm =
                 Asn1AlgorithmMapper.cmsSignatureAlgorithm(
                         info.getDigestEncryptionAlgorithm(), info.getDigestAlgorithm(), location);
@@ -132,13 +132,13 @@ public record ObservedCmsSignature(
         var source = signature.getDetectionContext();
         String identity = Sha256Fingerprint.of(token.getEncoded(ASN1Encoding.DER)).hex();
         var timestamp =
-                TokenMaterial.builder(KeyMapper.withRole(source, "RFC 3161 time stamp"))
+                TokenMaterial.builder(source.withAdditionalContext("RFC 3161 time stamp"))
                         .identity(identity)
                         .format("RFC 3161")
                         .build();
 
         // Keep the imprint separate from both the document digest and the token signer's digest.
-        var location = KeyMapper.withRole(source, "RFC 3161 message imprint");
+        var location = source.withAdditionalContext("RFC 3161 message imprint");
         timestamp.addMessageImprint(
                 DigestMaterial.builder(location)
                         .identity(identity)

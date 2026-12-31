@@ -122,10 +122,9 @@ final class JsonWebKeyAlgorithms {
                             aesBits(alg) == bits
                                     ? new AES(bits, new GCM(location), location)
                                     : null;
-                    // TODO(sonar-cryptography) Map A128GCMKW once AES-GCM key wrapping has a name
-                    // of its own. As AES-128-GCM, the report would merge it with content
-                    // encryption and drop the primitive both state. The shared mappers have no
-                    // model for A128CBC-HS256 or dir.
+                    // TODO(sonar-cryptography) Map A*GCMKW to KeyWrap (#485). The report now
+                    // distinguishes wrapping from encryption even when the AES-GCM names match.
+                    // The shared mappers have no model for A128CBC-HS256 or dir.
                     default -> null;
                 });
     }
@@ -144,8 +143,6 @@ final class JsonWebKeyAlgorithms {
             case "PS256", "PS384", "PS512" ->
                     signature("SHA" + digestBits(alg) + "withRSAandMGF1", location);
             // RFC 7518 Section 4.3: RSA-OAEP uses SHA-1 for both the digest and MGF1.
-            // TODO(sonar-cryptography) The mapper names every OAEP variant RSA-OAEP, so the report
-            // merges them and only the digest dependencies tell them apart.
             case "RSA-OAEP" -> Optional.of(oaep(SHA::new, location));
             case "RSA-OAEP-256", "RSA-OAEP-384", "RSA-OAEP-512" ->
                     Optional.of(oaep(l -> new SHA2(digestBits(alg), l), location));
