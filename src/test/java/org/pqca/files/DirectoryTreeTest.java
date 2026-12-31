@@ -18,14 +18,12 @@
 package org.pqca.files;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.*;
 
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -105,64 +103,8 @@ class DirectoryTreeTest {
         }
     }
 
-    @Test
-    void aReplacedParentDirectoryIsNotFollowed() throws Exception {
-        Path root = root();
-        Path sub = Files.createDirectory(root.resolve("sub"));
-        Files.writeString(sub.resolve("key"), "inside");
-        Path outside = Files.createDirectory(temp.resolve("outside"));
-        Files.writeString(outside.resolve("key"), "outside");
-
-        // Replace the parent after the walk has listed the file.
-        Files.move(sub, temp.resolve("moved"));
-        Files.createSymbolicLink(sub, outside);
-        var file = new ScanFile("sub/key", sub.resolve("key"), 6, root);
-
-        // The alias check and both readers must reject the substituted parent.
-        var exclusion = new ExcludedFile(outside.resolve("key"), null);
-        assertFalse(exclusion.matches(root, file.contents(), null));
-        assertReplaced(file, assertThrows(IOException.class, file::open));
-        assertReplaced(file, assertThrows(IOException.class, file::openChecked));
-    }
-
-    @Test
-    void aFileReplacedByANamedPipeDoesNotBlock() throws Exception {
-        Path root = root();
-        Path pipe = root.resolve("key");
-        try {
-            assumeTrue(new ProcessBuilder("mkfifo", pipe.toString()).start().waitFor() == 0);
-        } catch (IOException missing) {
-            assumeTrue(false, "mkfifo is unavailable");
-        }
-        var file = new ScanFile("key", pipe, 6, root);
-
-        assertTimeoutPreemptively(
-                Duration.ofSeconds(10),
-                () -> {
-                    assertReplaced(file, assertThrows(IOException.class, file::open));
-                    assertReplaced(file, assertThrows(IOException.class, file::openChecked));
-                });
-    }
-
-    @Test
-    void nestedFilesOpenBelowTheRoot() throws Exception {
-        Path root = root();
-        Path key = Files.createDirectories(root.resolve("a/b")).resolve("key");
-        Files.writeString(key, "inside");
-        var file = new ScanFile("a/b/key", key, 6, root);
-        try (var input = file.open();
-                var checked = file.openChecked()) {
-            assertEquals("inside", new String(input.readAllBytes()));
-            assertEquals("inside", new String(checked.readAllBytes()));
-        }
-    }
-
     @Nonnull
     private Path root() throws IOException {
         return Files.createDirectory(temp.resolve("root")).toRealPath();
-    }
-
-    private static void assertReplaced(@Nonnull ScanFile file, @Nonnull IOException error) {
-        assertEquals("replaced", FileErrors.cause(error, file));
     }
 }

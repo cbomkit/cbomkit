@@ -33,7 +33,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Set;
 
 /** Platform-specific checks for opening a scanned file. */
-record ScanFileReader(Path contents, @Nullable Path root) {
+record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
     /** The path no longer leads to a regular file through real directories. */
     static final class ReplacedException extends IOException {
         private ReplacedException() {
@@ -43,26 +43,34 @@ record ScanFileReader(Path contents, @Nullable Path root) {
 
     /** Open the file without following a link in any path component below the root. */
     @Nonnull
-    public InputStream open() throws IOException {
+    InputStream open() throws IOException {
+        // Extracted image files have no scan root to walk.
         if (root == null) {
             return openChecked();
         }
 
+        // Use directory handles when the filesystem supports them.
+        Path relative = root.relativize(contents);
         DirectoryStream<Path> directory = Files.newDirectoryStream(root);
-        if (!(directory instanceof SecureDirectoryStream<Path>)) {
-            directory.close();
-            return openChecked();
+        if (directory instanceof SecureDirectoryStream<Path> secure) {
+            return openSecurely(secure, relative);
         }
+        directory.close();
+        return openChecked();
+    }
 
-        // Resolve each name against an open directory, so replacing a parent cannot redirect it.
-        var parent = (SecureDirectoryStream<Path>) directory;
+    /** Takes ownership of the root stream and closes each directory after opening its child. */
+    @Nonnull
+    private static InputStream openSecurely(
+            @Nonnull SecureDirectoryStream<Path> parent, @Nonnull Path relative)
+            throws IOException {
         try {
-            Path relative = root.relativize(contents);
+            // Resolve each name against an open directory so a replaced parent cannot redirect it.
             for (int i = 0; i < relative.getNameCount() - 1; i++) {
-                var child =
-                        parent.newDirectoryStream(relative.getName(i), LinkOption.NOFOLLOW_LINKS);
-                parent.close();
-                parent = child;
+                var previous = parent;
+                parent =
+                        previous.newDirectoryStream(relative.getName(i), LinkOption.NOFOLLOW_LINKS);
+                previous.close();
             }
 
             // Opening a named pipe can block, so check the type first.
@@ -87,8 +95,11 @@ record ScanFileReader(Path contents, @Nullable Path root) {
      */
     @Nonnull
     InputStream openChecked() throws IOException {
+        // Reject special files before opening them and refuse links at the final name.
         requireRegular();
         InputStream input = Files.newInputStream(contents, LinkOption.NOFOLLOW_LINKS);
+
+        // Discard the stream if a second check finds that the path has changed type.
         try {
             requireRegular();
             return input;
@@ -98,17 +109,18 @@ record ScanFileReader(Path contents, @Nullable Path root) {
         }
     }
 
-    /** Whether a second look, without following links, finds no regular file. */
-    boolean isReplaced() {
+    /** Checks the current path and file type without comparing file identities. */
+    boolean isRegularFile() {
         try {
             requireRegular();
-            return false;
-        } catch (IOException changed) {
             return true;
+        } catch (IOException unavailable) {
+            return false;
         }
     }
 
     private void requireRegular() throws IOException {
+        // Check each directory below the root without following symbolic links.
         if (root != null) {
             Path directory = root;
             Path relative = root.relativize(contents);
@@ -119,6 +131,8 @@ record ScanFileReader(Path contents, @Nullable Path root) {
                 }
             }
         }
+
+        // The final entry must itself be a regular file.
         if (!attributes(contents).isRegularFile()) {
             throw new ReplacedException();
         }

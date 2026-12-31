@@ -47,11 +47,7 @@ public record ScanFile(
         return new ScanFileReader(contents, root).open();
     }
 
-    boolean isReplaced() {
-        return new ScanFileReader(contents, root).isReplaced();
-    }
-
-    InputStream openChecked() throws IOException {
-        return new ScanFileReader(contents, root).openChecked();
+    boolean isRegularFile() {
+        return new ScanFileReader(contents, root).isRegularFile();
     }
 }

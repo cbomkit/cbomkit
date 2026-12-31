@@ -58,6 +58,6 @@ public record ExcludedFile(@Nonnull Path path, @Nullable Object key) {
     }
 
     private boolean bothRegular(@Nonnull ScanFileReader input) {
-        return Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && !input.isReplaced();
+        return Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && input.isRegularFile();
     }
 }

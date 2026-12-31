@@ -45,7 +45,7 @@ public final class FileErrors {
 
         // Some platforms report a replaced file as a generic I/O failure.
         if (error instanceof ScanFileReader.ReplacedException
-                || (file != null && file.isReplaced())) {
+                || (file != null && !file.isRegularFile())) {
             return "replaced";
         }
         return "cannot read";
