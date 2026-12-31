@@ -19,9 +19,9 @@ package org.pqca;
 
 import jakarta.annotation.Nonnull;
 import java.io.PrintWriter;
-import java.nio.file.AccessDeniedException;
-import java.util.Locale;
 import java.util.concurrent.Callable;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.event.Level;
 import org.slf4j.helpers.MessageFormatter;
 
@@ -32,38 +32,21 @@ import org.slf4j.helpers.MessageFormatter;
 public final class CliLogger {
     @Nonnull public static final CliLogger LOG = new CliLogger();
 
+    // Unicode controls, formatting marks, line separators and the first # of a CI command.
+    private static final Pattern UNSAFE_TEXT =
+            Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]|#(?=#(?:vso)?\\[)");
+
     @Nonnull private final ThreadLocal<PrintWriter> writers = new ThreadLocal<>();
 
     private CliLogger() {}
 
-    /** Quote untrusted path text once, at the diagnostic boundary. */
-    public static String escape(String path) {
-        var result = new StringBuilder();
-        for (int i = 0; i < path.length(); ) {
-            int cp = path.codePointAt(i);
-            switch (Character.getType(cp)) {
-                case Character.CONTROL,
-                        Character.FORMAT,
-                        Character.LINE_SEPARATOR,
-                        Character.PARAGRAPH_SEPARATOR ->
-                        result.append(String.format(Locale.ROOT, "\\u{%04X}", cp));
-                default -> {
-                    if (cp == '\\') result.append("\\\\");
-                    else if (path.startsWith("##[", i) || path.startsWith("##vso[", i))
-                        result.append("\\u{0023}");
-                    else result.appendCodePoint(cp);
-                }
-            }
-            i += Character.charCount(cp);
-        }
-        return result.toString();
-    }
-
-    /** A safe reason for a failed write or download, or an empty string if none is known. */
-    public static String storageCause(Throwable error) {
-        if (error instanceof AccessDeniedException) return "permission denied";
-        String message = error.getMessage();
-        return message != null && message.endsWith("No space left on device") ? "disk full" : "";
+    private static String escape(String text) {
+        // Double literal backslashes before inserting Unicode escapes.
+        return UNSAFE_TEXT
+                .matcher(text.replace("\\", "\\\\"))
+                .replaceAll(match ->
+                        Matcher.quoteReplacement(
+                                "\\u{%04X}".formatted(match.group().codePointAt(0))));
     }
 
     public void info(@Nonnull String message, Object... args) {
@@ -81,7 +64,7 @@ public final class CliLogger {
         }
     }
 
-    /** Startup and command failures are reported outside the scan's writer binding. */
+    /** Startup, usage and command failures are reported outside the scan's writer binding. */
     @Nonnull
     static String errorMessage(@Nonnull Throwable error) {
         return format(Level.ERROR, "{}", error.getMessage());
@@ -89,7 +72,8 @@ public final class CliLogger {
 
     @Nonnull
     private static String format(@Nonnull Level level, @Nonnull String message, Object... args) {
-        return "[" + level + "] " + MessageFormatter.basicArrayFormat(message, args);
+        // Escape once after substitution, including workflow commands split across arguments.
+        return "[" + level + "] " + escape(MessageFormatter.basicArrayFormat(message, args));
     }
 
     /** Use the caller's writer on this thread and restore the previous writer even on failure. */

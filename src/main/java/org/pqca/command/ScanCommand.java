@@ -25,7 +25,6 @@ import java.nio.file.Path;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
 import org.cyclonedx.model.LifecycleChoice.Phase;
-import org.pqca.CliLogger;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanMetadata;
@@ -105,9 +104,7 @@ public final class ScanCommand implements Callable<Integer> {
 
             // Publish only after the scanner has supplied all findings and metadata.
             builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
-            LOG.info(
-                    "Wrote CBOM to {}",
-                    CliLogger.escape(output.toAbsolutePath().normalize().toString()));
+            LOG.info("Wrote CBOM to {}", output.toAbsolutePath().normalize());
             return CommandLine.ExitCode.OK;
         } catch (IgnorePatterns.InvalidPatternException invalid) {
             throw new ParameterException(command, invalid.getMessage());

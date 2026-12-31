@@ -23,7 +23,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
-import org.pqca.CliLogger;
 import org.pqca.files.FileTree;
 import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
@@ -34,7 +33,7 @@ import org.pqca.scan.ScanMetadata;
  * once after the walk succeeds.
  */
 public final class FileAnalyzer implements FileTree.Visitor {
-    /** A file named on the command line is invalid. The message is safe to print. */
+    /** Identifies an invalid input file without including the parser's message. */
     public static final class InputException extends IOException {
         public InputException(@Nonnull String message, @Nonnull Throwable cause) {
             super(message, cause);
@@ -86,8 +85,7 @@ public final class FileAnalyzer implements FileTree.Visitor {
         } catch (IOException error) {
             if (policy == ReadPolicy.FAIL_FAST) throw error;
             if (policy == ReadPolicy.IMAGE)
-                throw new IOException(
-                        CliLogger.escape(file.path()) + ": cannot read the extracted file");
+                throw new IOException(file.path() + ": cannot read the extracted file");
             coverage.readFailure(file, error);
             return;
         }
@@ -96,7 +94,7 @@ public final class FileAnalyzer implements FileTree.Visitor {
             analyze(content.get());
         } catch (IOException | RuntimeException | Error failure) {
             // Crafted input can also exhaust the stack.
-            throw new IOException(CliLogger.escape(file.path()) + ": detection failed");
+            throw new IOException(file.path() + ": detection failed");
         }
         coverage.examined();
     }

@@ -24,7 +24,6 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.NoSuchFileException;
 import java.util.EnumMap;
 import java.util.StringJoiner;
-import org.pqca.CliLogger;
 
 /** Per-scan counts. Only unreadable paths indicate partial coverage. */
 public final class ScanCoverage {
@@ -84,7 +83,7 @@ public final class ScanCoverage {
     private void skip(String path, Reason reason, String cause) {
         skipped++;
         reasons.merge(reason, 1L, Long::sum);
-        if (showSkipped) LOG.info("Skipped {}: {}", CliLogger.escape(path), cause);
+        if (showSkipped) LOG.info("Skipped {}: {}", path, cause);
     }
 
     public static String cause(IOException error) {

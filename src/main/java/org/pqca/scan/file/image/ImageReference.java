@@ -26,7 +26,6 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import land.oras.ContainerRef;
 import land.oras.LayoutRef;
-import org.pqca.CliLogger;
 
 /** What an image target names: a local OCI layout or a registry image. */
 sealed interface ImageReference {
@@ -75,8 +74,7 @@ sealed interface ImageReference {
                 || path.startsWith("/")
                 || path.startsWith("./")
                 || path.startsWith("../")) {
-            throw new IOException(
-                    "OCI layout directory does not exist: " + CliLogger.escape(target));
+            throw new IOException("OCI layout directory does not exist: " + target);
         }
 
         return new Remote(ContainerRef.parse(target), false);

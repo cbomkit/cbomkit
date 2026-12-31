@@ -31,7 +31,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import org.pqca.CliLogger;
 
 /**
  * Ignore patterns, with the meaning cbomkit-theia gives them.
@@ -134,12 +133,10 @@ public final class IgnorePatterns {
             if (!Glob.isValid(glob)) {
                 throw new InvalidPatternException(
                         "Invalid ignore pattern"
-                                + (source.equals(FILE_NAME)
-                                        ? ""
-                                        : " '" + CliLogger.escape(pattern) + "'")
+                                + (source.equals(FILE_NAME) ? "" : " '" + pattern + "'")
                                 + " in "
                                 + source
-                                + ". Escape a literal [ ] { } * ? or \\ with a backslash.");
+                                + ". Use a backslash to escape [ ] { } * ? or another backslash.");
             }
             if (!glob.isEmpty()) {
                 compiled.add(new Pattern(glob, pattern.contains("/")));

@@ -50,13 +50,6 @@ class ScanCommandTest {
     @TempDir Path temp;
 
     @Test
-    void diagnosticsEscapeControlsAndWorkflowCommands() {
-        assertEquals(
-                "a\\\\b\\u{000A}\\u{0085}\\u{202E}\\u{2028}\\u{2029}\\u{0023}#[x]\\u{0023}#vso[y]",
-                CliLogger.escape("a\\b\n\u0085\u202E\u2028\u2029##[x]##vso[y]"));
-    }
-
-    @Test
     void hardLinksToReportAndIgnoreFileAreExcluded(@TempDir Path root) throws Exception {
         Path output = Files.writeString(temp.resolve("report.json"), "before");
         Files.createLink(root.resolve("report-alias"), output);
@@ -76,12 +69,12 @@ class ScanCommandTest {
 
         // A bidirectional control is valid in file names on every platform.
         String missing = temp.resolve("missing\u202E").toString();
+        String displayed = missing.replace("\\", "\\\\").replace("\u202E", "\\u{202E}");
         var result = run(1, "scan", command, missing, "-o", output);
         assertEquals(
                 command.equals("image")
-                        ? "[ERROR] OCI layout directory does not exist: "
-                                + CliLogger.escape(missing)
-                        : "[ERROR] " + CliLogger.escape(missing) + ": not found",
+                        ? "[ERROR] OCI layout directory does not exist: " + displayed
+                        : "[ERROR] " + displayed + ": not found",
                 result.err().strip());
 
         String file = Files.writeString(temp.resolve("file\u202E"), "text").toString();
@@ -110,12 +103,17 @@ class ScanCommandTest {
 
     @Test
     void failedReportReplacementDoesNotPrintTemporaryName() throws Exception {
+        // Force a write failure at a destination whose name needs escaping.
         Path root = Files.createDirectory(temp.resolve("source"));
         Files.writeString(root.resolve("plain"), "hello");
-        Path output = Files.createDirectory(temp.resolve("existing"));
+        Path output = Files.createDirectory(temp.resolve("existing\u202E"));
         Files.writeString(output.resolve("child"), "preserved");
+
+        // The CLI should escape the requested path once and omit the temporary name.
         var result = run(1, "scan", "dir", root.toString(), "-o", output.toString());
-        assertTrue(result.err().contains("cannot write report"), result::err);
+        assertTrue(
+                result.err().contains("existing\\u{202E}: cannot write report (is a directory)"),
+                result::err);
         assertFalse(result.err().contains(".cbomkit-"), result::err);
         assertEquals("preserved", Files.readString(output.resolve("child")));
     }
@@ -176,12 +174,12 @@ class ScanCommandTest {
         assertEquals(0, cli.execute("--help"));
         assertEquals(0, cli.execute("scan", "--help"));
 
-        Path output = temp.resolve("report.json");
+        Path output = temp.resolve("report\u202E.json");
         assertEquals(0, cli.execute("scan", "dir", temp.toString(), "-o", output.toString()));
+        assertTrue(Files.isRegularFile(output));
+        String displayed = output.toString().replace("\\", "\\\\").replace("\u202E", "\\u{202E}");
         assertEquals(
-                List.of(
-                        "[INFO] Examined 1 file.",
-                        "[INFO] Wrote CBOM to " + CliLogger.escape(output.toString())),
+                List.of("[INFO] Examined 1 file.", "[INFO] Wrote CBOM to " + displayed),
                 err.toString().lines().toList());
     }
 
@@ -189,7 +187,7 @@ class ScanCommandTest {
     void progressWarningsAndCompletionUseTheCommandErrorWriter() throws Exception {
         // Use an encrypted store to trigger a warning in both scanners.
         Path root = Files.createDirectory(temp.resolve("files"));
-        Path file = root.resolve("store.p12");
+        Path file = root.resolve("store\u202E.p12");
         var store = KeyStore.getInstance("PKCS12");
         store.load(null, null);
         var certificate =
@@ -200,14 +198,14 @@ class ScanCommandTest {
         }
 
         Path image = temp.resolve("layout");
-        OciImages.write(image, Map.of("store.p12", Files.readAllBytes(file)));
+        OciImages.write(image, Map.of(file.getFileName().toString(), Files.readAllBytes(file)));
 
         // Check the warning and completion messages from the root command.
         Path output = temp.resolve("report.json");
         String warning =
-                "[WARN] store.p12: skipped encrypted PKCS#12 contents. "
+                "[WARN] store\\u{202E}.p12: skipped encrypted PKCS#12 contents. "
                         + "Some certificates may be missing.";
-        String completion = "[INFO] Wrote CBOM to " + CliLogger.escape(output.toString());
+        String completion = "[INFO] Wrote CBOM to " + output.toString().replace("\\", "\\\\");
 
         var directory = run(0, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(directory.out().isEmpty());
@@ -335,6 +333,26 @@ class ScanCommandTest {
                 run(2, "scan", scanner, temp.toString(), option, value, "-o", output.toString());
         assertTrue(result.out().isEmpty());
         assertTrue(result.err().contains(message), result::err);
+    }
+
+    @Test
+    void usageErrorsEscapeInputAndKeepPicocliHelpAndSuggestions() {
+        // ScanCommand reports malformed patterns after argument parsing.
+        String output = temp.resolve("report.json").toString();
+        var invalid = run(2, "scan", "dir", temp.toString(), "-o", output, "--ignore", "[a\u202E");
+        assertTrue(invalid.out().isEmpty());
+        assertTrue(
+                invalid.err()
+                        .startsWith("[ERROR] Invalid ignore pattern '[a\\u{202E}' in --ignore"),
+                invalid::err);
+        assertTrue(invalid.err().contains("Usage: cbomkit scan dir"), invalid::err);
+
+        // Picocli itself reports unknown options and suggests matching names.
+        var typo = run(2, "scan", "dir", temp.toString(), "-o", output, "--outpt\u202E");
+        assertTrue(typo.out().isEmpty());
+        assertTrue(typo.err().contains("--outpt\\u{202E}"), typo::err);
+        assertTrue(typo.err().contains("Possible solutions: --output"), typo::err);
+        assertFalse(typo.err().contains("Usage:"), typo::err);
     }
 
     @Test

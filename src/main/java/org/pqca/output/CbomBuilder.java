@@ -25,6 +25,7 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -46,7 +47,6 @@ import org.cyclonedx.model.OrganizationalEntity;
 import org.cyclonedx.model.Property;
 import org.cyclonedx.model.Service;
 import org.cyclonedx.model.metadata.ToolInformation;
-import org.pqca.CliLogger;
 
 /** Configure the report, add batches of findings as they arrive, then write the CBOM. */
 public final class CbomBuilder {
@@ -105,7 +105,7 @@ public final class CbomBuilder {
             // Show the caller's path because library messages can expose temporary paths.
             String cause = writeCause(file, failure);
             throw new IOException(
-                    CliLogger.escape(destination.toString())
+                    destination
                             + ": cannot write report"
                             + (cause.isEmpty() ? "" : " (" + cause + ")"));
         }
@@ -113,10 +113,9 @@ public final class CbomBuilder {
 
     @Nonnull
     static String writeCause(@Nonnull Path file, @Nonnull Exception failure) {
-        // Serialization can wrap the original storage error.
+        // Serialization can wrap a permission error from the output stream.
         for (Throwable error = failure; error != null; error = error.getCause()) {
-            String cause = CliLogger.storageCause(error);
-            if (!cause.isEmpty()) return cause;
+            if (error instanceof AccessDeniedException) return "permission denied";
         }
 
         // Replacement acts on the directory entry itself, even when it is a symlink.

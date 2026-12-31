@@ -20,7 +20,6 @@ package org.pqca.scan.file.detect.pkcs7;
 import static org.pqca.CliLogger.LOG;
 
 import jakarta.annotation.Nonnull;
-import org.pqca.CliLogger;
 
 /** One CMS block or PE image shares these counters, including unreadable entries. */
 final class CmsLimits {
@@ -55,8 +54,7 @@ final class CmsLimits {
     private boolean allow(int count, @Nonnull String kind) {
         // Warn once even if several signers exceed the same limit.
         if (count == MAX_ENTRIES + 1) {
-            LOG.warn(
-                    "{}: reading only the first {} {}.", CliLogger.escape(path), MAX_ENTRIES, kind);
+            LOG.warn("{}: reading only the first {} {}.", path, MAX_ENTRIES, kind);
         }
         return count <= MAX_ENTRIES;
     }

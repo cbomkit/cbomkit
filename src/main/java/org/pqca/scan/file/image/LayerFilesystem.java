@@ -35,7 +35,6 @@ import java.util.zip.GZIPInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.io.file.PathUtils;
-import org.pqca.CliLogger;
 import org.pqca.files.FileTree;
 import org.pqca.files.IgnorePatterns;
 import org.pqca.files.ScanCoverage;
@@ -44,7 +43,7 @@ import org.pqca.files.ScanFile;
 import org.pqca.scan.file.detect.FileContent;
 
 final class LayerFilesystem implements FileTree, AutoCloseable {
-    /** Only these diagnostics contain validated or escaped layer data. */
+    /** Only these layer errors can be passed to the CLI without exposing library messages. */
     static final class InvalidLayer extends IOException {
         InvalidLayer(String message) {
             super(message);
@@ -151,9 +150,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             case "application/vnd.oci.image.layer.v1.tar+zstd",
                     "application/vnd.oci.image.layer.nondistributable.v1.tar+zstd" ->
                     new ZstdInputStream(blob);
-            default ->
-                    throw new InvalidLayer(
-                            "Unsupported image layer media type: " + CliLogger.escape(mediaType));
+            default -> throw new InvalidLayer("Unsupported image layer media type: " + mediaType);
         };
     }
 
@@ -221,8 +218,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             String parent = entry.name.substring(0, slash);
             @Nullable Entry ancestor = visible.get(parent);
             if (ancestor != null && ancestor.kind != Kind.DIRECTORY) {
-                throw new InvalidLayer(
-                        "Layer entry has a non-directory ancestor: " + CliLogger.escape(parent));
+                throw new InvalidLayer("Layer entry has a non-directory ancestor: " + parent);
             }
         }
 
@@ -252,8 +248,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
 
         // An alias of a symlink or device stays special. Never follow it to a file.
         if (target == null || !target.canLink()) {
-            throw new InvalidLayer(
-                    "Unresolvable file hard link in layer: " + CliLogger.escape(link.name));
+            throw new InvalidLayer("Unresolvable file hard link in layer: " + link.name);
         }
 
         return target.alias(link.name);

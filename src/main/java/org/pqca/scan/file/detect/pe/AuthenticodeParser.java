@@ -30,7 +30,6 @@ import java.util.List;
 import org.bouncycastle.asn1.ASN1InputStream;
 import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.cms.ContentInfo;
-import org.pqca.CliLogger;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.MaterialContext;
 import org.pqca.scan.file.detect.pkcs7.Pkcs7Parser;
@@ -64,9 +63,7 @@ final class AuthenticodeParser {
         for (int i = 0; table.remaining() >= CERTIFICATE_HEADER; i++) {
             if (i == MAX_ENTRIES) {
                 LOG.warn(
-                        "{}: reading only the first {} PE certificate entries.",
-                        CliLogger.escape(path),
-                        MAX_ENTRIES);
+                        "{}: reading only the first {} PE certificate entries.", path, MAX_ENTRIES);
                 break;
             }
 

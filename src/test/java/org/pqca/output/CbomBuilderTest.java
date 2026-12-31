@@ -38,7 +38,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.pqca.CliLogger;
 
 class CbomBuilderTest {
     @TempDir Path root;
@@ -149,9 +148,7 @@ class CbomBuilderTest {
 
         // Explain the failure using the path supplied by the caller.
         var failure = assertThrows(IOException.class, () -> builder.write(output));
-        assertEquals(
-                CliLogger.escape(output.toString()) + ": cannot write report (is a directory)",
-                failure.getMessage());
+        assertEquals(output + ": cannot write report (is a directory)", failure.getMessage());
 
         // Keep the destination intact and remove the temporary file beside it.
         assertEquals("previous", Files.readString(existing));
@@ -161,19 +158,17 @@ class CbomBuilderTest {
     }
 
     @Test
-    void generatorFailuresOnlyExposeKnownStorageCauses() {
+    void generatorFailuresIdentifyPermissionErrorsByType() {
         // The generator can wrap an error from the temporary output stream.
         Path output = root.resolve("report.json");
-        var full = new IOException("/private/path: No space left on device");
         var denied = new AccessDeniedException("/private/path");
-        assertEquals(
-                "disk full",
-                CbomBuilder.writeCause(output, new GeneratorException("private data", full)));
         assertEquals(
                 "permission denied",
                 CbomBuilder.writeCause(output, new GeneratorException("private data", denied)));
 
-        // Unknown library messages can contain private data.
+        // Filesystem messages depend on the platform and can contain private paths.
+        var full = new IOException("/private/path: No space left on device");
+        assertEquals("", CbomBuilder.writeCause(output, new GeneratorException("private", full)));
         assertEquals("", CbomBuilder.writeCause(output, new GeneratorException("private data")));
     }
 }

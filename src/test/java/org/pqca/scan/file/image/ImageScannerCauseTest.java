@@ -29,23 +29,28 @@ import org.junit.jupiter.api.Test;
 class ImageScannerCauseTest {
     @Test
     void layerCausesAreSpecificWithoutRepeatingLibraryMessages() {
+        // A registry failure without a status or a known cause gets a generic description.
         assertEquals(" (HTTP 500)", ImageScanner.layerCause(new OrasException(500, "private")));
         assertEquals(
                 " (download or digest check failed)",
                 ImageScanner.layerCause(new OrasException("private")));
+        var full = new IOException("/private/path: No space left on device");
         assertEquals(
-                " (disk full)",
-                ImageScanner.layerCause(
-                        new OrasException("private", new IOException("No space left on device"))));
+                " (download or digest check failed)",
+                ImageScanner.layerCause(new OrasException("private", full)));
+        assertEquals("", ImageScanner.layerCause(full));
+
+        // Recognize typed failures even when the registry client wraps them.
         assertEquals(
                 " (corrupt or truncated data)",
                 ImageScanner.layerCause(new ZipException("private")));
         assertEquals(
                 " (corrupt or truncated data)",
                 ImageScanner.layerCause(new EOFException("private")));
+        var denied = new AccessDeniedException("/private/path");
+        assertEquals(" (permission denied)", ImageScanner.layerCause(denied));
         assertEquals(
                 " (permission denied)",
-                ImageScanner.layerCause(new AccessDeniedException("/private/path")));
-        assertEquals("", ImageScanner.layerCause(new IOException("/private/path")));
+                ImageScanner.layerCause(new OrasException("private", denied)));
     }
 }

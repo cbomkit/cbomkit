@@ -85,7 +85,7 @@ class FileAnalyzerTest {
         var visitor = analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
         var file = new ScanFile("bad\nname", Files.writeString(root.resolve("input"), "hello"));
         assertEquals(
-                "bad\\u{000A}name: detection failed",
+                "bad\nname: detection failed",
                 assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
     }
 

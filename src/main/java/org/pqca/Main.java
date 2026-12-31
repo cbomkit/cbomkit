@@ -25,6 +25,7 @@ import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Model.OptionSpec;
 import picocli.CommandLine.ScopeType;
+import picocli.CommandLine.UnmatchedArgumentException;
 
 public final class Main {
     private Main() {}
@@ -57,10 +58,22 @@ public final class Main {
                         .description("Show help for this command.")
                         .build());
 
-        // Report command failures through the failing command's error writer.
+        // Route both usage and execution errors through the failing command's writer.
         return new CommandLine(spec)
                 .addSubcommand(ScanCommand.create())
                 .addSubcommand(EvalCommand.create())
+                .setParameterExceptionHandler((error, args) -> {
+                    // The diagnostic can contain user input, including invalid option values.
+                    var command = error.getCommandLine();
+                    var err = command.getErr();
+                    err.println(CliLogger.errorMessage(error));
+
+                    // Let Picocli suggest corrections or show the command's usage.
+                    if (!UnmatchedArgumentException.printSuggestions(error, err)) {
+                        command.usage(err);
+                    }
+                    return command.getCommandSpec().exitCodeOnInvalidInput();
+                })
                 .setExecutionExceptionHandler((error, command, parsed) -> {
                     command.getErr().println(CliLogger.errorMessage(error));
                     return CommandLine.ExitCode.SOFTWARE;

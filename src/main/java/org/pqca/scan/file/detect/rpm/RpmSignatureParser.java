@@ -28,7 +28,6 @@ import java.nio.ByteBuffer;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.TreeSet;
-import org.pqca.CliLogger;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.MaterialContext;
@@ -121,7 +120,7 @@ final class RpmSignatureParser {
                 if (++packets > MAX_PACKETS) {
                     LOG.warn(
                             "{}: reading only the first {} RPM signature values.",
-                            CliLogger.escape(source.filePath()),
+                            source.filePath(),
                             MAX_PACKETS);
                     return;
                 }

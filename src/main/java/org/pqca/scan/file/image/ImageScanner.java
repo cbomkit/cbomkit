@@ -25,6 +25,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -45,7 +46,6 @@ import land.oras.Ref;
 import land.oras.Registry;
 import land.oras.exception.OrasException;
 import org.cyclonedx.model.LifecycleChoice.Phase;
-import org.pqca.CliLogger;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
@@ -166,8 +166,7 @@ public final class ImageScanner implements ScannerPlugin {
         Path folder = target.folder();
         if (!Files.isRegularFile(folder.resolve("oci-layout"))
                 || !Files.isRegularFile(folder.resolve("index.json"))) {
-            throw new IOException(
-                    "Expected an OCI image layout at " + CliLogger.escape(folder.toString()));
+            throw new IOException("Expected an OCI image layout at " + folder);
         }
 
         // Select the requested tag or digest from the layout's top-level index.
@@ -212,17 +211,17 @@ public final class ImageScanner implements ScannerPlugin {
     /** Describe a layer failure without repeating library messages, which can contain paths. */
     @Nonnull
     static String layerCause(@Nonnull Exception error) {
+        // Prefer the registry's HTTP status when available.
         if (error instanceof OrasException remote && remote.getStatusCode() >= 400) {
             return " (HTTP " + remote.getStatusCode() + ")";
         }
+
+        // ORAS can wrap errors from reading or unpacking a layer.
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof ZipException || cause instanceof EOFException) {
                 return " (corrupt or truncated data)";
             }
-            String storage = CliLogger.storageCause(cause);
-            if (!storage.isEmpty()) {
-                return " (" + storage + ")";
-            }
+            if (cause instanceof AccessDeniedException) return " (permission denied)";
         }
         return error instanceof OrasException ? " (download or digest check failed)" : "";
     }

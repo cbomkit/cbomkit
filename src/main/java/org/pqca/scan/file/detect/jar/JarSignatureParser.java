@@ -27,7 +27,6 @@ import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
-import org.pqca.CliLogger;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
 import org.pqca.scan.file.detect.MaterialContext;
@@ -60,7 +59,7 @@ final class JarSignatureParser {
         if (lines.size() > MAX_MAIN_LINES) {
             LOG.warn(
                     "{}: reading only the first {} JAR signature file header lines.",
-                    CliLogger.escape(file.path()),
+                    file.path(),
                     MAX_MAIN_LINES);
         }
 
