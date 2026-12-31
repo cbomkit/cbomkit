@@ -17,25 +17,32 @@
  */
 package org.pqca.scan.file.material;
 
+import com.ibm.mapper.mapper.asn1.Asn1DigestMapper;
+import com.ibm.mapper.mapper.asn1.Asn1KeyMapper;
+import com.ibm.mapper.mapper.asn1.Asn1SignatureMapper;
 import com.ibm.mapper.mapper.jca.JcaAlgorithmMapper;
-import com.ibm.mapper.mapper.jca.JcaCurveMapper;
 import com.ibm.mapper.mapper.jca.JcaMessageDigestMapper;
 import com.ibm.mapper.mapper.jca.JcaSignatureMapper;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.IAlgorithm;
 import com.ibm.mapper.model.MessageDigest;
 import com.ibm.mapper.model.Oid;
+import com.ibm.mapper.model.SaltLength;
 import com.ibm.mapper.model.Signature;
 import com.ibm.mapper.model.algorithms.DSA;
+import com.ibm.mapper.model.algorithms.ECDH;
 import com.ibm.mapper.model.algorithms.RSA;
+import com.ibm.mapper.model.algorithms.RSAssaPSS;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
+import java.math.BigInteger;
 import java.util.Optional;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
+import org.bouncycastle.asn1.pkcs.RSASSAPSSparams;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.asn1.x9.ECNamedCurveTable;
 import org.bouncycastle.asn1.x9.X9ECParameters;
@@ -43,39 +50,54 @@ import org.bouncycastle.asn1.x9.X9ECParametersHolder;
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.bouncycastle.operator.DefaultAlgorithmNameFinder;
 
-/** Decodes ASN.1 parameters for the shared JCA mappers and preserves the encoded algorithm OID. */
+/** Decodes ASN.1 parameters for the shared mappers and preserves the encoded algorithm OID. */
 public final class Asn1AlgorithmMapper {
+    @Nonnull private static final Asn1KeyMapper KEYS = new Asn1KeyMapper();
+    @Nonnull private static final Asn1DigestMapper DIGESTS = new Asn1DigestMapper();
+    @Nonnull private static final Asn1SignatureMapper SIGNATURES = new Asn1SignatureMapper();
+
+    // Provider names keep identifiers readable when the ASN.1 mappers do not know them.
     @Nonnull
     private static final DefaultAlgorithmNameFinder NAMES = new DefaultAlgorithmNameFinder();
 
-    @Nonnull private static final JcaAlgorithmMapper ALGORITHMS = new JcaAlgorithmMapper();
-    @Nonnull private static final JcaCurveMapper CURVES = new JcaCurveMapper();
-    @Nonnull private static final JcaMessageDigestMapper DIGESTS = new JcaMessageDigestMapper();
-    @Nonnull private static final JcaSignatureMapper SIGNATURES = new JcaSignatureMapper();
+    @Nonnull private static final JcaAlgorithmMapper NAMED_KEYS = new JcaAlgorithmMapper();
+
+    @Nonnull
+    private static final JcaMessageDigestMapper NAMED_DIGESTS = new JcaMessageDigestMapper();
+
+    @Nonnull private static final JcaSignatureMapper NAMED_SIGNATURES = new JcaSignatureMapper();
 
     private Asn1AlgorithmMapper() {}
 
-    /** The algorithm of a key, including its curve when the parameters identify one. */
+    /** The algorithm of a key, including the curve or PSS hash its parameters identify. */
     @Nonnull
     public static Optional<IAlgorithm> keyAlgorithm(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
         // EC keys share one algorithm OID. Their parameters identify the curve.
-        boolean ec = X9ObjectIdentifiers.id_ecPublicKey.equals(id.getAlgorithm());
+        var oid = id.getAlgorithm();
+        boolean ec = X9ObjectIdentifiers.id_ecPublicKey.equals(oid) || ECDH.OID.equals(oid.getId());
         @Nullable ASN1ObjectIdentifier curve = ec ? curveOid(id.getParameters()) : null;
-        Optional<IAlgorithm> algorithm =
-                Optional.ofNullable(curve).flatMap(oid -> CURVES.parse(oid.getId(), location));
+        @Nullable RSASSAPSSparams pss = pssParameters(id);
+        @Nullable String parameter =
+                curve != null
+                        ? curve.getId()
+                        : pss != null ? pss.getHashAlgorithm().getAlgorithm().getId() : null;
 
-        // Keep the generic EC type when the parameters do not identify a known curve.
-        if (algorithm.isEmpty()) {
-            String name = ec ? "EC" : NAMES.getAlgorithmName(id);
-            algorithm =
-                    ALGORITHMS
-                            .parse(name, location)
-                            .filter(IAlgorithm.class::isInstance)
-                            .map(IAlgorithm.class::cast);
-        }
-
-        return algorithm.map(key -> withOid(key, id, location));
+        // A PSS key restricts the hash, but its salt length is only a minimum (RFC 4055 3.1).
+        return KEYS.map(oid.getId(), parameter, location)
+                .node()
+                .map(key -> {
+                    if (pss != null) {
+                        putHash(key, pss, location);
+                    }
+                    return (IAlgorithm) key;
+                })
+                .or(() ->
+                        NAMED_KEYS
+                                .parse(NAMES.getAlgorithmName(id), location)
+                                .filter(IAlgorithm.class::isInstance)
+                                .map(IAlgorithm.class::cast))
+                .map(key -> withOid(key, id, location));
     }
 
     /** A digest explicitly identified by its ASN.1 field, even for an unregistered OID. */
@@ -84,9 +106,12 @@ public final class Asn1AlgorithmMapper {
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
         String name = NAMES.getAlgorithmName(id);
         Algorithm digest =
-                DIGESTS.parse(name, location)
-                        .filter(Algorithm.class::isInstance)
-                        .map(Algorithm.class::cast)
+                DIGESTS.parse(id.getAlgorithm().getId(), location)
+                        .or(() ->
+                                NAMED_DIGESTS
+                                        .parse(name, location)
+                                        .filter(Algorithm.class::isInstance)
+                                        .map(Algorithm.class::cast))
                         .orElseGet(() -> new Algorithm(name, MessageDigest.class, location));
         return withOid(digest, id, location);
     }
@@ -118,20 +143,95 @@ public final class Asn1AlgorithmMapper {
                                 location));
     }
 
-    /** A signature scheme the shared mappers do not know keeps its registered name. */
+    /**
+     * A signature scheme with the parameters it declares. One the shared mappers do not know keeps
+     * its registered name.
+     */
     @Nonnull
     public static Optional<Algorithm> signatureAlgorithm(
             @Nonnull AlgorithmIdentifier id, @Nonnull DetectionLocation location) {
+        String oid = id.getAlgorithm().getId();
+        @Nullable RSASSAPSSparams pss = pssParameters(id);
+        if (pss != null) {
+            String hash = pss.getHashAlgorithm().getAlgorithm().getId();
+            return SIGNATURES
+                    .map(oid, hash, location)
+                    .node()
+                    .map(signature -> withPssParameters(signature, pss, location));
+        }
+
         String name = NAMES.getAlgorithmName(id);
         return SIGNATURES
-                .parse(name, location)
-                .filter(Algorithm.class::isInstance)
-                .map(Algorithm.class::cast)
+                .parse(oid, location)
                 .or(() ->
-                        name.equals(id.getAlgorithm().getId())
+                        NAMED_SIGNATURES
+                                .parse(name, location)
+                                .filter(Algorithm.class::isInstance)
+                                .map(Algorithm.class::cast))
+                .or(() ->
+                        name.equals(oid)
                                 ? Optional.empty()
                                 : Optional.of(new Algorithm(name, Signature.class, location)))
                 .map(algorithm -> withOid(algorithm, id, location));
+    }
+
+    /**
+     * The parameters of an RSASSA-PSS identifier. RFC 4055 defaults apply only to fields omitted
+     * from a readable sequence, so absent or malformed parameters leave the hash unknown.
+     */
+    @Nullable private static RSASSAPSSparams pssParameters(@Nonnull AlgorithmIdentifier id) {
+        if (!PKCSObjectIdentifiers.id_RSASSA_PSS.equals(id.getAlgorithm())
+                || id.getParameters() == null
+                || !(id.getParameters().toASN1Primitive() instanceof ASN1Sequence sequence)) {
+            return null;
+        }
+
+        try {
+            return RSASSAPSSparams.getInstance(sequence);
+        } catch (RuntimeException malformed) {
+            return null;
+        }
+    }
+
+    @Nonnull
+    private static Algorithm withPssParameters(
+            @Nonnull Algorithm signature,
+            @Nonnull RSASSAPSSparams pss,
+            @Nonnull DetectionLocation location) {
+        putHash(signature, pss, location);
+
+        // The mask declares its own hash. An unreadable one still identifies the function.
+        AlgorithmIdentifier mask = pss.getMaskGenAlgorithm();
+        SIGNATURES
+                .mapMaskGenAlgorithm(mask.getAlgorithm().getId(), maskHash(mask), location)
+                .node()
+                .ifPresent(signature::put);
+
+        // ASN.1 counts the salt in octets, the model in bits.
+        BigInteger salt = pss.getSaltLength().multiply(BigInteger.valueOf(Byte.SIZE));
+        if (salt.signum() >= 0 && salt.bitLength() < Integer.SIZE) {
+            signature.put(new SaltLength(salt.intValue(), location));
+        }
+        return signature;
+    }
+
+    /** A declared hash without a typed model still appears under its registered name or OID. */
+    private static void putHash(
+            @Nonnull Algorithm algorithm,
+            @Nonnull RSASSAPSSparams pss,
+            @Nonnull DetectionLocation location) {
+        if (algorithm instanceof RSAssaPSS scheme && scheme.getDigest().isEmpty()) {
+            scheme.put(digestAlgorithm(pss.getHashAlgorithm(), location));
+        }
+    }
+
+    @Nullable private static String maskHash(@Nonnull AlgorithmIdentifier mask) {
+        try {
+            return AlgorithmIdentifier.getInstance(mask.getParameters()).getAlgorithm().getId();
+        } catch (RuntimeException unreadable) {
+            // This also covers missing parameters.
+            return null;
+        }
     }
 
     @Nullable private static ASN1ObjectIdentifier curveOid(@Nullable ASN1Encodable parameters) {
