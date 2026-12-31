@@ -55,8 +55,8 @@ public interface ScannerPlugin {
     /**
      * Apply the request's exclusions and pass batches of nodes to {@code findings} during the scan.
      * Supply file locations relative to the scanned target, including any module directories.
-     * Return the report properties and tools, or {@link ScanMetadata#EMPTY} when there are none.
-     * The CLI builds and publishes the CBOM only after a successful scan.
+     * Return the report properties, tools and any measured file coverage, or {@link
+     * ScanMetadata#EMPTY} when there are none. The CLI checks coverage before publishing the CBOM.
      *
      * <p>Send progress and warnings through {@link org.pqca.CliLogger#LOG} and throw on failure so
      * the CLI reports it once. Keep credentials and scanned content out of messages.

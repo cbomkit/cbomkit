@@ -38,6 +38,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.zip.GZIPInputStream;
 import org.bouncycastle.cert.X509CertificateHolder;
+import org.pqca.scan.file.detect.ScanPostProcessor;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -129,7 +130,7 @@ final class CertificateAuthorityIndex {
                 var gzip = new GZIPInputStream(Objects.requireNonNull(input))) {
             return new CertificateAuthorityIndex(JsonMapper.shared().readValue(gzip, Report.class));
         } catch (IOException | RuntimeException invalid) {
-            throw new IOException(
+            throw new ScanPostProcessor.InputException(
                     "Cannot read CCADB snapshot: " + (file == null ? "ccadb.json.gz" : file),
                     invalid);
         }

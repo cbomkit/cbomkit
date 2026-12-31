@@ -21,8 +21,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.pqca.ScanReports.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.sun.net.httpserver.HttpServer;
 import jakarta.annotation.Nonnull;
 import java.io.ByteArrayOutputStream;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -396,6 +398,10 @@ class ImageScannerTest {
         var failed =
                 CommandResult.run(1, "scan", "image", path.toString(), "-o", report.toString());
         assertTrue(failed.err().contains(digest), failed::err);
+        assertFalse(failed.err().contains(blob.toString()), failed::err);
+        assertTrue(
+                failed.err().contains("cannot read image layer (download or digest check failed)"),
+                failed::err);
         assertEquals("previous report", Files.readString(report));
     }
 
@@ -510,5 +516,54 @@ class ImageScannerTest {
                             .asText());
         }
         assertFalse(actual.toString().contains("certificateProperties"));
+    }
+
+    @Test
+    void missingRegistryLayerNamesItsDigestAndStatus() throws Exception {
+        String digest = "sha256:" + "a".repeat(64);
+        byte[] manifest =
+                """
+                {"schemaVersion":2,
+                 "mediaType":"application/vnd.oci.image.manifest.v1+json",
+                 "config":{"mediaType":"application/vnd.oci.image.config.v1+json",
+                           "digest":"%s","size":2},
+                 "layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip",
+                            "digest":"%s","size":10}]}
+                """
+                        .formatted(digest, digest)
+                        .getBytes(StandardCharsets.UTF_8);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext(
+                "/",
+                exchange -> {
+                    // Serve the manifest and report every layer as missing.
+                    try (exchange) {
+                        if (!exchange.getRequestURI().getPath().contains("/manifests/")) {
+                            exchange.sendResponseHeaders(404, -1);
+                            return;
+                        }
+                        exchange.getResponseHeaders()
+                                .set("Content-Type", "application/vnd.oci.image.manifest.v1+json");
+                        boolean head = exchange.getRequestMethod().equals("HEAD");
+                        if (head) {
+                            exchange.getResponseHeaders()
+                                    .set("Content-Length", String.valueOf(manifest.length));
+                        }
+                        exchange.sendResponseHeaders(200, head ? -1 : manifest.length);
+                        if (!head) exchange.getResponseBody().write(manifest);
+                    }
+                });
+        server.start();
+        try {
+            String image = "http://localhost:" + server.getAddress().getPort() + "/test:1";
+            var failed =
+                    CommandResult.run(
+                            1, "scan", "image", image, "-o", temp.resolve("r.json").toString());
+            assertTrue(
+                    failed.err().contains(digest + ": cannot read image layer (HTTP 404)"),
+                    failed::err);
+        } finally {
+            server.stop(0);
+        }
     }
 }

@@ -82,8 +82,9 @@ public final class ExampleScanner implements ScannerPlugin {
         // Report the matching rule and its location without including a credential value.
         String label = prefix.getValue();
         findings.accept(List.of(new Credential(label + "token", request.target(), 1)));
-        return ScanMetadata.of(
+        return new ScanMetadata(
                 Map.of("example:rulesVersion", "1"),
-                List.of(new CBOMOptions.Tool("Example Scanner", "Example", "2.0")));
+                List.of(new CBOMOptions.Tool("Example Scanner", "Example", "2.0")),
+                null);
     }
 }

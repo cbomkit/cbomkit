@@ -23,6 +23,12 @@ import java.io.IOException;
 /** Processes scan-wide findings before deferred results are published. */
 @FunctionalInterface
 public interface ScanPostProcessor {
+    final class InputException extends IOException {
+        public InputException(@Nonnull String message, @Nonnull Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     /** Called once after a successful walk, including an empty one, in registration order. */
     void process(@Nonnull ScanContext context) throws IOException;
 }

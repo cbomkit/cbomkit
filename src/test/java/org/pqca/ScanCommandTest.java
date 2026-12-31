@@ -19,11 +19,13 @@ package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.pqca.CliLogger.LOG;
 import static org.pqca.CommandResult.run;
 import static org.pqca.CommandResult.scan;
 import static org.pqca.ScanReports.JSON;
 import static org.pqca.ScanReports.locations;
 
+import jakarta.annotation.Nonnull;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.io.Writer;
@@ -31,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
@@ -40,13 +43,158 @@ import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.pqca.command.ScanCommand;
+import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.fixture.Pkcs7Bundles;
+import org.pqca.scan.ScanRequest;
+import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.file.ScanCoverage.Reason;
+import org.pqca.scan.file.ScanCoverage.Target;
+import org.pqca.scan.file.directory.DirectoryScanner;
+import org.pqca.scan.file.image.ImageScanner;
 
 class ScanCommandTest {
     private static final Path FILES = Path.of("src/test/resources/fixtures");
     @TempDir Path temp;
+
+    @ParameterizedTest
+    @EnumSource(Target.class)
+    void directFileScansReturnCoverageWithoutEnforcingCliPolicy(@Nonnull Target target)
+            throws Exception {
+        // Neither entry will reach a detector.
+        Path root = temp.resolve("root");
+        ScannerPlugin scanner;
+        if (target == Target.DIRECTORY) {
+            Files.createDirectory(root);
+            Files.createFile(root.resolve("empty"));
+            Files.writeString(root.resolve("ignored"), "text");
+            scanner = new DirectoryScanner();
+        } else {
+            OciImages.write(root, Map.of("empty", new byte[0], "ignored", "text".getBytes()));
+            scanner = new ImageScanner();
+        }
+
+        // Bind a writer to distinguish scanner progress from CLI coverage diagnostics.
+        var skipped = new HashMap<String, String>();
+        var patterns = IgnorePatterns.of(List.of("ignored"));
+        var request = new ScanRequest(root.toString(), patterns, null, skipped::put);
+        var log = new StringWriter();
+        var metadata =
+                LOG.withWriter(new PrintWriter(log), () -> scanner.scan(request, nodes -> fail()));
+
+        // A direct caller receives the counts and can decide whether to publish.
+        var coverage = metadata.coverage();
+        assertNotNull(coverage);
+        assertEquals(target, coverage.target());
+        assertEquals(0, coverage.examined());
+        assertEquals(1, coverage.ignored());
+        assertEquals(Map.of(Reason.EMPTY, 1L), coverage.reasons());
+        assertEquals(Map.of("empty", "empty"), skipped);
+        assertFalse(log.toString().contains("Skipped "));
+        assertFalse(log.toString().contains("No files examined"));
+    }
+
+    @Test
+    void skippedPathsAreOnlyPrintedForTheInvocationThatRequestedThem() throws Exception {
+        // Reuse the same command and writer for a verbose scan and a default scan.
+        var err = new StringWriter();
+        var cli = Main.commandLine().setErr(new PrintWriter(err));
+        Path root = Files.createDirectory(temp.resolve("root"));
+        Files.createFile(root.resolve("private.txt"));
+        String output = temp.resolve("report.json").toString();
+        String error = "[ERROR] No files examined: skipped 1 (1 empty).";
+
+        // The first invocation prints the path once, before the failure.
+        assertEquals(
+                1, cli.execute("scan", "dir", root.toString(), "-o", output, "--show-skipped"));
+        assertEquals(
+                List.of("[INFO] Skipped private.txt: empty", error),
+                err.toString().lines().toList());
+
+        // The next invocation has fresh counts and only suggests how to see the paths.
+        err.getBuffer().setLength(0);
+        assertEquals(1, cli.execute("scan", "dir", root.toString(), "-o", output));
+        assertEquals(error + " Use --show-skipped for paths.", err.toString().strip());
+
+        // Explicitly disabling the flag must also keep paths private.
+        err.getBuffer().setLength(0);
+        assertEquals(
+                1,
+                cli.execute("scan", "dir", root.toString(), "-o", output, "--show-skipped=false"));
+        assertEquals(error + " Use --show-skipped for paths.", err.toString().strip());
+    }
+
+    @Test
+    void hardLinksToReportAndIgnoreFileAreExcluded(@TempDir Path root) throws Exception {
+        Path output = Files.writeString(temp.resolve("report.json"), "before");
+        Files.createLink(root.resolve("report-alias"), output);
+        Files.createLink(
+                root.resolve("rules-alias"),
+                Files.writeString(root.resolve(".cbomkitignore"), "*.tmp"));
+        Path destination = temp.resolve("unused/../report.json");
+        var result = run(1, "scan", "dir", root.toString(), "-o", destination.toString());
+        assertTrue(result.err().contains("No files examined: ignored 3."), result::err);
+        assertEquals("before", Files.readString(output));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dir", "code", "image"})
+    void invalidTargetsNameTheProblemAndEscapeThePath(String command) throws Exception {
+        String output = temp.resolve("report.json").toString();
+
+        // A bidirectional control is valid in file names on every platform.
+        String missing = temp.resolve("missing\u202E").toString();
+        String displayed = missing.replace("\\", "\\\\").replace("\u202E", "\\u{202E}");
+        var result = run(1, "scan", command, missing, "-o", output);
+        assertEquals(
+                command.equals("image")
+                        ? "[ERROR] OCI layout directory does not exist: " + displayed
+                        : "[ERROR] " + displayed + ": not found",
+                result.err().strip());
+
+        String file = Files.writeString(temp.resolve("file\u202E"), "text").toString();
+        result = run(1, "scan", command, file, "-o", output);
+        assertFalse(result.err().contains("\u202E"), result::err);
+    }
+
+    @Test
+    void linkedIgnoreFileIsAUsageError() throws Exception {
+        Path root = Files.createDirectory(temp.resolve("target"));
+        Files.createSymbolicLink(root.resolve(".cbomkitignore"), temp.resolve("missing"));
+        for (String command : List.of("dir", "code")) {
+            var result =
+                    run(
+                            2,
+                            "scan",
+                            command,
+                            root.toString(),
+                            "-o",
+                            temp.resolve("report").toString());
+            assertTrue(
+                    result.err().contains(".cbomkitignore must not be a symbolic link"),
+                    result::err);
+        }
+    }
+
+    @Test
+    void failedReportReplacementDoesNotPrintTemporaryName() throws Exception {
+        // Force a write failure at a destination whose name needs escaping.
+        Path root = Files.createDirectory(temp.resolve("source"));
+        Files.writeString(root.resolve("plain"), "hello");
+        Path output = Files.createDirectory(temp.resolve("existing\u202E"));
+        Files.writeString(output.resolve("child"), "preserved");
+
+        // The CLI should escape the requested path once and omit the temporary name.
+        var result = run(1, "scan", "dir", root.toString(), "-o", output.toString());
+        assertTrue(
+                result.err().contains("existing\\u{202E}: cannot write report (is a directory)"),
+                result::err);
+        assertFalse(result.err().contains(".cbomkit-"), result::err);
+        assertEquals("preserved", Files.readString(output.resolve("child")));
+    }
 
     @Test
     void helpListsOnlyTheOptionsEachScannerAccepts() {
@@ -79,14 +227,21 @@ class ScanCommandTest {
                                         + String.join(", ", Checkout.bundledLanguages())),
                         help);
             }
-            for (String option : List.of("--confidence", "--ccadb", "--trust-store")) {
+            for (String option :
+                    List.of(
+                            "--confidence",
+                            "--ccadb",
+                            "--trust-store",
+                            "--show-skipped",
+                            "--fail-on-partial")) {
                 assertEquals(!scanner.equals("code"), help.contains(option), help);
             }
         }
     }
 
     @Test
-    void parentHelpPreservesTheScannerErrorWriter() {
+    void parentHelpPreservesTheScannerErrorWriter() throws Exception {
+        Files.writeString(temp.resolve("plain"), "hello");
         // Install a writer directly on the directory subcommand.
         var cli = Main.commandLine().setOut(new PrintWriter(Writer.nullWriter()));
         var dir = cli.getSubcommands().get("scan").getSubcommands().get("dir");
@@ -97,16 +252,20 @@ class ScanCommandTest {
         assertEquals(0, cli.execute("--help"));
         assertEquals(0, cli.execute("scan", "--help"));
 
-        Path output = temp.resolve("report.json");
+        Path output = temp.resolve("report\u202E.json");
         assertEquals(0, cli.execute("scan", "dir", temp.toString(), "-o", output.toString()));
-        assertEquals(List.of("[INFO] Wrote CBOM to " + output), err.toString().lines().toList());
+        assertTrue(Files.isRegularFile(output));
+        String displayed = output.toString().replace("\\", "\\\\").replace("\u202E", "\\u{202E}");
+        assertEquals(
+                List.of("[INFO] Examined 1 file.", "[INFO] Wrote CBOM to " + displayed),
+                err.toString().lines().toList());
     }
 
     @Test
     void progressWarningsAndCompletionUseTheCommandErrorWriter() throws Exception {
         // Use an encrypted store to trigger a warning in both scanners.
         Path root = Files.createDirectory(temp.resolve("files"));
-        Path file = root.resolve("store.p12");
+        Path file = root.resolve("store\u202E.p12");
         var store = KeyStore.getInstance("PKCS12");
         store.load(null, null);
         var certificate =
@@ -117,24 +276,28 @@ class ScanCommandTest {
         }
 
         Path image = temp.resolve("layout");
-        OciImages.write(image, Map.of("store.p12", Files.readAllBytes(file)));
+        OciImages.write(image, Map.of(file.getFileName().toString(), Files.readAllBytes(file)));
 
         // Check the warning and completion messages from the root command.
         Path output = temp.resolve("report.json");
         String warning =
-                "[WARN] store.p12: skipped encrypted PKCS#12 contents. "
+                "[WARN] store\\u{202E}.p12: skipped encrypted PKCS#12 contents. "
                         + "Some certificates may be missing.";
-        String completion = "[INFO] Wrote CBOM to " + output;
+        String completion = "[INFO] Wrote CBOM to " + output.toString().replace("\\", "\\\\");
 
         var directory = run(0, "scan", "dir", root.toString(), "-o", output.toString());
         assertTrue(directory.out().isEmpty());
-        assertEquals(List.of(warning, completion), directory.err().lines().toList());
+        assertEquals(
+                List.of(warning, "[INFO] Examined 1 file.", completion),
+                directory.err().lines().toList());
 
         // Exercise the same writer binding without the root command.
         var err = new StringWriter();
         var standalone = ScanCommand.create().setErr(new PrintWriter(err));
         assertEquals(0, standalone.execute("dir", root.toString(), "-o", output.toString()));
-        assertEquals(List.of(warning, completion), err.toString().lines().toList());
+        assertEquals(
+                List.of(warning, "[INFO] Examined 1 file.", completion),
+                err.toString().lines().toList());
 
         // The image scanner also sends layer progress to the error writer.
         var result = run(0, "scan", "image", image.toString(), "-o", output.toString());
@@ -144,6 +307,7 @@ class ScanCommandTest {
                         "[INFO] Reading 1 image layer...",
                         "[INFO] Scanning files in the final image filesystem...",
                         warning,
+                        "[INFO] Examined 1 file.",
                         completion),
                 result.err().lines().toList());
     }
@@ -250,12 +414,33 @@ class ScanCommandTest {
     }
 
     @Test
+    void usageErrorsEscapeInputAndKeepPicocliHelpAndSuggestions() {
+        // ScanCommand reports malformed patterns after argument parsing.
+        String output = temp.resolve("report.json").toString();
+        var invalid = run(2, "scan", "dir", temp.toString(), "-o", output, "--ignore", "[a\u202E");
+        assertTrue(invalid.out().isEmpty());
+        assertTrue(
+                invalid.err()
+                        .startsWith("[ERROR] Invalid ignore pattern '[a\\u{202E}' in --ignore"),
+                invalid::err);
+        assertTrue(invalid.err().contains("Usage: cbomkit scan dir"), invalid::err);
+
+        // Picocli itself reports unknown options and suggests matching names.
+        var typo = run(2, "scan", "dir", temp.toString(), "-o", output, "--outpt\u202E");
+        assertTrue(typo.out().isEmpty());
+        assertTrue(typo.err().contains("--outpt\\u{202E}"), typo::err);
+        assertTrue(typo.err().contains("Possible solutions: --output"), typo::err);
+        assertFalse(typo.err().contains("Usage:"), typo::err);
+    }
+
+    @Test
     void explicitPhaseOverridesOnlyTheCurrentScan() throws Exception {
         // Reuse a single command tree to catch state leaking between parses.
         var cli = Main.commandLine().setErr(new PrintWriter(Writer.nullWriter()));
         Path root = Files.createDirectory(temp.resolve("root"));
         Path image = temp.resolve("image");
-        OciImages.write(image, Map.of("file.txt", new byte[0]));
+        Files.writeString(root.resolve("file.txt"), "hello");
+        OciImages.write(image, Map.of("file.txt", "hello".getBytes()));
         Path output = temp.resolve("report.json");
 
         for (String scanner : List.of("code", "image", "dir")) {
@@ -495,7 +680,12 @@ class ScanCommandTest {
         assertTrue(scan("code", root, output).path("components").isEmpty());
 
         Files.writeString(output, Files.readString(FILES.resolve("ec-certificate.pem")));
-        assertTrue(scan("dir", root, output).path("components").isEmpty());
+        assertTrue(
+                run(1, "scan", "dir", root.toString(), "-o", output.toString())
+                        .err()
+                        .contains("No files examined: ignored 1."));
+        assertEquals(
+                Files.readString(FILES.resolve("ec-certificate.pem")), Files.readString(output));
 
         // Both a usage error and a missing target must leave the previous report intact.
         String before = Files.readString(output);

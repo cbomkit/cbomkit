@@ -37,13 +37,25 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.io.file.PathUtils;
 import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
+import org.pqca.files.ignore.IgnorePatterns;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Reason;
 import org.pqca.scan.file.detect.FileContent;
 
 final class LayerFilesystem implements FileTree, AutoCloseable {
+    static final class InvalidLayer extends IOException {
+        InvalidLayer(String message) {
+            super(message);
+        }
+    }
+
     private enum Kind {
         FILE,
         DIRECTORY,
         HARD_LINK,
+        SYMLINK,
+        EMPTY,
+        LARGE,
         SPECIAL
     }
 
@@ -53,7 +65,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             @Nullable Path body,
             @Nullable String target) {
         boolean canLink() {
-            return kind == Kind.FILE || kind == Kind.SPECIAL;
+            return kind != Kind.DIRECTORY && kind != Kind.HARD_LINK;
         }
 
         @Nonnull
@@ -62,10 +74,16 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         }
     }
 
+    @Nonnull private final IgnorePatterns patterns;
+    @Nonnull private final ScanCoverage coverage;
     @Nonnull private final Path spool = Files.createTempDirectory("cbomkit-image-");
     @Nonnull private final NavigableMap<String, Entry> visible = new TreeMap<>();
 
-    LayerFilesystem() throws IOException {}
+    LayerFilesystem(@Nonnull IgnorePatterns patterns, @Nonnull ScanCoverage coverage)
+            throws IOException {
+        this.patterns = patterns;
+        this.coverage = coverage;
+    }
 
     @Nonnull
     Path archive() {
@@ -85,7 +103,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
                     continue;
                 }
                 if (path.isEmpty()) {
-                    throw new IOException("Unnamed non-directory entry in OCI layer");
+                    throw new InvalidLayer("Unnamed non-directory entry in OCI layer");
                 }
 
                 // Apply whiteouts immediately while keeping this layer's additions separate.
@@ -96,7 +114,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
                 } else if (name.startsWith(".wh.")) {
                     String target = memberName(parent + name.substring(4));
                     if (name.length() == 4 || name.substring(4).equals(".") || target.isEmpty()) {
-                        throw new IOException("Invalid OCI whiteout");
+                        throw new InvalidLayer("Invalid OCI whiteout");
                     }
                     remove(target);
                 } else {
@@ -137,7 +155,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             case "application/vnd.oci.image.layer.v1.tar+zstd",
                     "application/vnd.oci.image.layer.nondistributable.v1.tar+zstd" ->
                     new ZstdInputStream(blob);
-            default -> throw new IOException("Unsupported image layer media type: " + mediaType);
+            default -> throw new InvalidLayer("Unsupported image layer media type: " + mediaType);
         };
     }
 
@@ -155,8 +173,8 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         if (header.isLink()) {
             return new Entry(path, Kind.HARD_LINK, null, memberName(header.getLinkName()));
         }
-        if (header.isSymbolicLink()
-                || header.isBlockDevice()
+        if (header.isSymbolicLink()) return new Entry(path, Kind.SYMLINK, null, null);
+        if (header.isBlockDevice()
                 || header.isCharacterDevice()
                 || header.isFIFO()
                 || !header.isFile()) {
@@ -165,7 +183,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
 
         // A skipped file still hides lower entries and can be the target of a hard link.
         if (!FileContent.isScannableSize(header.getRealSize())) {
-            return new Entry(path, Kind.FILE, null, null);
+            return new Entry(path, header.getRealSize() == 0 ? Kind.EMPTY : Kind.LARGE, null, null);
         }
 
         // Use an opaque local filename, including on case-insensitive hosts.
@@ -180,14 +198,14 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
     private static String memberName(@Nonnull String name) throws IOException {
         // OCI archives use slash-separated paths regardless of the scanning host's filesystem.
         if (name.startsWith("/")) {
-            throw new IOException("Absolute path in OCI image layer");
+            throw new InvalidLayer("Absolute path in OCI image layer");
         }
 
         // Drop redundant separators and dots while rejecting parent traversal.
         List<String> parts = new ArrayList<>();
         for (String part : name.split("/")) {
             if (part.equals("..")) {
-                throw new IOException("Parent path in OCI image layer");
+                throw new InvalidLayer("Parent path in OCI image layer");
             }
             if (!part.isEmpty() && !part.equals(".")) {
                 parts.add(part);
@@ -205,7 +223,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
             String parent = entry.name.substring(0, slash);
             @Nullable Entry ancestor = visible.get(parent);
             if (ancestor != null && ancestor.kind != Kind.DIRECTORY) {
-                throw new IOException("Layer entry has a non-directory ancestor: " + parent);
+                throw new InvalidLayer("Layer entry has a non-directory ancestor: " + parent);
             }
         }
 
@@ -235,7 +253,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
 
         // An alias of a symlink or device stays special. Never follow it to a file.
         if (target == null || !target.canLink()) {
-            throw new IOException("Unresolvable file hard link in layer: " + link.name);
+            throw new InvalidLayer("Unresolvable file hard link in layer: " + link.name);
         }
 
         return target.alias(link.name);
@@ -258,8 +276,22 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
     @Override
     public void forEach(@Nonnull Visitor visitor) throws IOException {
         for (Entry entry : visible.values()) {
-            if (entry.body != null) {
-                visitor.visit(new ScanFile(entry.name, entry.body));
+            // Apply ignore patterns to each surviving path before counting routine skips.
+            if (entry.kind == Kind.DIRECTORY) continue;
+            if (patterns.ignoresFile(entry.name)) {
+                coverage.ignoredByPattern();
+                continue;
+            }
+
+            // Only extracted regular files reach the analyzer.
+            switch (entry.kind) {
+                case FILE ->
+                        visitor.visit(new ScanFile(entry.name, Objects.requireNonNull(entry.body)));
+                case SYMLINK -> coverage.skip(entry.name, Reason.SYMLINK);
+                case SPECIAL -> coverage.skip(entry.name, Reason.SPECIAL);
+                case EMPTY -> coverage.skip(entry.name, Reason.EMPTY);
+                case LARGE -> coverage.skip(entry.name, Reason.LARGE);
+                default -> throw new InvalidLayer("Unexpected unresolved image entry");
             }
         }
     }

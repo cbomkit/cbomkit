@@ -45,6 +45,8 @@ cbomkit scan image docker.io/library/nginx:alpine -o image.cbom.json
 
 Use `code` to find cryptography in application logic and `dir` to find material stored in files. Add `--help` to any command for options and defaults.
 
+Directory and image scans fail if no files were examined. Use [scan coverage and CI](docs/scanning.md#scan-coverage-and-ci) to interpret skips and reject partial scans.
+
 **Try it** from the repository root with the [sample project](src/test/fixtures/checkout):
 
 ```sh

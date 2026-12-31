@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.files;
+package org.pqca.files.ignore;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.pqca.files.DirectoryTree;
+import org.pqca.files.PathFilter;
 
 class IgnorePatternsTest {
     @TempDir Path temp;
@@ -166,27 +168,6 @@ class IgnorePatternsTest {
     }
 
     @Test
-    void theIgnoreFileIsReadFromTheRootAndCombinedWithTheOptions() throws Exception {
-        // Combine the root file with the caller's exclusion patterns.
-        assertTrue(IgnorePatterns.fromFile(temp).isEmpty());
-        Files.writeString(temp.resolve(IgnorePatterns.FILE_NAME), "# keys\nfixtures/\n");
-        IgnorePatterns combined =
-                IgnorePatterns.fromFile(temp).and(IgnorePatterns.of(List.of("*.tmp")));
-
-        assertTrue(combined.ignoresFile("fixtures/key.pem"));
-        assertTrue(combined.ignoresFile("a.tmp"));
-        assertFalse(combined.ignoresFile("src/key.pem"));
-
-        // Invalid file patterns should identify the source of the error.
-        Files.writeString(temp.resolve(IgnorePatterns.FILE_NAME), "a{\n");
-        var invalid =
-                assertThrows(
-                        IgnorePatterns.InvalidPatternException.class,
-                        () -> IgnorePatterns.fromFile(temp));
-        assertTrue(invalid.getMessage().contains(IgnorePatterns.FILE_NAME));
-    }
-
-    @Test
     void aWalkSkipsIgnoredDirectoriesAndFiles() throws Exception {
         // Create paths that exercise directory pruning and individual file exclusions.
         for (String file :
@@ -208,11 +189,5 @@ class IgnorePatternsTest {
                 .forEach(file -> walked.add(file.path()));
 
         assertEquals(List.of("README.md", "src/main.go"), walked.stream().sorted().toList());
-
-        // A tree without directories, such as an image, gives the same result.
-        List<String> flat = new ArrayList<>();
-        patterns.appliedTo(new DirectoryTree(temp, PathFilter.ALL))
-                .forEach(file -> flat.add(file.path()));
-        assertEquals(walked.stream().sorted().toList(), flat.stream().sorted().toList());
     }
 }

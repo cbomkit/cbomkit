@@ -40,7 +40,17 @@ final class PackagedCli {
         return runLauncher(CLI, cwd, env, args);
     }
 
+    static String fail(Path cwd, Map<String, String> env, String... args) throws Exception {
+        return runLauncher(1, CLI, cwd, env, args);
+    }
+
     static String runLauncher(Path launcher, Path cwd, Map<String, String> env, String... args)
+            throws Exception {
+        return runLauncher(0, launcher, cwd, env, args);
+    }
+
+    private static String runLauncher(
+            int expectedExit, Path launcher, Path cwd, Map<String, String> env, String... args)
             throws Exception {
         // Capture both process streams in the test's working directory.
         var command = new ArrayList<>(List.of(launcher.toString()));
@@ -63,11 +73,11 @@ final class PackagedCli {
         Process process = builder.start();
         if (!process.waitFor(90, TimeUnit.SECONDS)) {
             process.destroyForcibly();
-            fail("Packaged CLI timed out");
+            throw new AssertionError("Packaged CLI timed out");
         }
 
         String output = Files.readString(log);
-        assertEquals(0, process.exitValue(), output);
+        assertEquals(expectedExit, process.exitValue(), output);
         return output;
     }
 
