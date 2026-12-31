@@ -78,6 +78,14 @@ final class JsonWebKeyDecoder {
 
     private JsonWebKeyDecoder() {}
 
+    /** Only a missing {@code use} is unspecified. Unrecognized values map to {@code OTHER}. */
+    enum Purpose {
+        UNSPECIFIED,
+        SIGNATURE,
+        ENCRYPTION,
+        OTHER
+    }
+
     /**
      * A validated key and the members that state its intended use.
      *
@@ -86,8 +94,9 @@ final class JsonWebKeyDecoder {
      * @param publicKey the key, or the public half of a private key; {@code null} for {@code oct}
      * @param secretBits the size of an {@code oct} key, otherwise 0
      * @param algorithm the {@code alg}, if it is a string
-     * @param use the {@code use}, if it is a string
-     * @param operations the {@code key_ops}, if they are distinct strings
+     * @param use the declared {@code use}, including unrecognized or malformed values
+     * @param operations {@code null} if {@code key_ops} is absent, an empty list if it is empty or
+     *     malformed, otherwise the declared operations
      */
     record JsonWebKey(
             @Nonnull String type,
@@ -96,8 +105,8 @@ final class JsonWebKeyDecoder {
             boolean privateKey,
             int secretBits,
             @Nullable String algorithm,
-            @Nullable String use,
-            @Nonnull List<String> operations) {}
+            @Nonnull Purpose use,
+            @Nullable List<String> operations) {}
 
     /** A readable {@code x5c} certificate, its position and the base64 string it came from. */
     record ChainCertificate(
@@ -368,7 +377,7 @@ final class JsonWebKeyDecoder {
     private static JsonWebKey secret(@Nonnull JsonObject jwk) {
         int bits = octets(jwk, "k").length * Byte.SIZE;
         return new JsonWebKey(
-                "oct", null, null, true, bits, hint(jwk, "alg"), hint(jwk, "use"), operations(jwk));
+                "oct", null, null, true, bits, hint(jwk, "alg"), use(jwk), operations(jwk));
     }
 
     @Nonnull
@@ -385,7 +394,7 @@ final class JsonWebKeyDecoder {
                 secret,
                 0,
                 hint(jwk, "alg"),
-                hint(jwk, "use"),
+                use(jwk),
                 operations(jwk));
     }
 
@@ -400,12 +409,32 @@ final class JsonWebKeyDecoder {
         return jwk.members().get(name) instanceof JsonString value ? value.value() : null;
     }
 
-    /** RFC 7517 Section 4.3: distinct strings, or nothing if the member is malformed. */
     @Nonnull
-    private static List<String> operations(@Nonnull JsonObject jwk) {
+    private static Purpose use(@Nonnull JsonObject jwk) {
+        // JSON null is a supplied value, so check presence before reading the string.
+        if (!jwk.members().containsKey("use")) {
+            return Purpose.UNSPECIFIED;
+        }
+
+        // Unknown and non-string values cannot establish a standard key use.
+        return switch (hint(jwk, "use")) {
+            case "sig" -> Purpose.SIGNATURE;
+            case "enc" -> Purpose.ENCRYPTION;
+            case null, default -> Purpose.OTHER;
+        };
+    }
+
+    /** RFC 7517 Section 4.3: a declared list must contain distinct strings. */
+    @Nullable private static List<String> operations(@Nonnull JsonObject jwk) {
+        // Keep an omitted key_ops distinct from a declaration with no usable operations.
+        if (!jwk.members().containsKey("key_ops")) {
+            return null;
+        }
         if (!(jwk.members().get("key_ops") instanceof List<?> entries)) {
             return List.of();
         }
+
+        // Reject the entire list if any entry is malformed or repeated.
         List<String> operations = new ArrayList<>();
         var seen = new HashSet<String>();
         for (Object entry : entries) {

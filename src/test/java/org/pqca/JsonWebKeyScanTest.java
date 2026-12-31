@@ -22,11 +22,14 @@ import static org.pqca.ScanReports.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Nonnull;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -59,7 +62,7 @@ class JsonWebKeyScanTest {
         var edKey = JsonWebKeys.jwk(ed, false);
         edKey.put("kid", "ed-1");
         byte[] hmac = new byte[32];
-        new java.security.SecureRandom().nextBytes(hmac);
+        new SecureRandom().nextBytes(hmac);
         var secret = JsonWebKeys.secret(hmac);
         secret.put("alg", "HS256");
         secret.put("kid", "shared");
@@ -141,6 +144,91 @@ class JsonWebKeyScanTest {
             assertEquals(
                     "key-agree",
                     ecdh.at("/cryptoProperties/algorithmProperties/primitive").asText());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "VERSION_16, 128", "VERSION_16, 192", "VERSION_16, 256",
+        "VERSION_17, 128", "VERSION_17, 192", "VERSION_17, 256",
+    })
+    void gcmEncryptionAndWrappingKeepSeparateReferences(Version version, int bits)
+            throws Exception {
+        // Identify each secret by its source file, since its value must never reach the report.
+        String gcm = "A" + bits + "GCM";
+        String wrapping = gcm + "KW";
+        var operations = List.of("wrapKey", "unwrapKey");
+        var hints = new LinkedHashMap<String, Map<String, Object>>();
+        hints.put(gcm + ".jwk", Map.of("alg", gcm));
+        hints.put(wrapping + ".jwk", Map.of("alg", wrapping, "use", "enc", "key_ops", operations));
+        hints.put("empty-operations.jwk", Map.of("alg", wrapping, "key_ops", List.of()));
+        hints.put("dir.jwk", Map.of("alg", "dir"));
+
+        // Give each declaration a fresh key so we can check redaction across both scans.
+        var files = new LinkedHashMap<String, byte[]>();
+        var secrets = new ArrayList<String>();
+        var random = new SecureRandom();
+        for (var file : hints.entrySet()) {
+            byte[] value = new byte[bits / Byte.SIZE];
+            random.nextBytes(value);
+            var jwk = JsonWebKeys.secret(value);
+            jwk.putAll(file.getValue());
+            secrets.add((String) jwk.get("k"));
+            files.put(file.getKey(), JSON.writeValueAsBytes(jwk));
+        }
+
+        // Check the same files in both scan modes, including their diagnostics.
+        var log = new StringWriter();
+        var report =
+                CliLogger.LOG.withWriter(
+                        new PrintWriter(log), () -> directoryAndImage(temp, version, files));
+        String output = report.toString() + log;
+        assertFalse(output.contains("credential@"));
+        for (String secret : secrets) {
+            assertFalse(output.contains(secret));
+        }
+
+        // Every key retains its original length, format and location.
+        var keys =
+                materials(report, "secret-key").stream()
+                        .collect(Collectors.toMap(ScanReports::location, key -> key));
+        assertEquals(files.keySet(), keys.keySet());
+        for (var key : keys.values()) {
+            var material = key.at(MATERIAL);
+            assertEquals("JWK", material.path("format").asText());
+            assertEquals(bits, material.path("size").asInt());
+            assertFalse(material.has("value"));
+            assertEquals(1, key.at("/evidence/occurrences/0/line").asInt());
+        }
+
+        // Neither direct use nor an empty list of operations identifies a usable algorithm.
+        for (String file : List.of("dir.jwk", "empty-operations.jwk")) {
+            var key = keys.get(file);
+            assertFalse(key.at(MATERIAL).has("algorithmRef"), file);
+            assertTrue(links(key).isEmpty(), file);
+            assertTrue(dependsOn(report, key).isEmpty(), file);
+        }
+
+        // Both algorithms have the same name. Follow each key's links to its own primitive.
+        var components = byReference(report);
+        String wrapPrimitive = version == Version.VERSION_17 ? "key-wrap" : "other";
+        var primitives = Map.of(gcm + ".jwk", "block-cipher", wrapping + ".jwk", wrapPrimitive);
+        assertNotEquals(
+                keys.get(gcm + ".jwk").at(MATERIAL + "/algorithmRef"),
+                keys.get(wrapping + ".jwk").at(MATERIAL + "/algorithmRef"));
+        for (var entry : primitives.entrySet()) {
+            var key = keys.get(entry.getKey());
+            var algorithm = algorithmOf(components, key);
+            assertNotNull(algorithm, entry.getKey());
+            assertEquals("AES-" + bits + "-GCM", algorithm.path("name").asText());
+            assertEquals(
+                    entry.getValue(),
+                    algorithm.at("/cryptoProperties/algorithmProperties/primitive").asText());
+            assertEquals(location(key), location(algorithm));
+            assertEquals(List.of(ref(algorithm)), dependsOn(report, key));
+            if (version == Version.VERSION_17) {
+                assertEquals(Map.of("algorithm", ref(algorithm)), links(key));
+            }
         }
     }
 

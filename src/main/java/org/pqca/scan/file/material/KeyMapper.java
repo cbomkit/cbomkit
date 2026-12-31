@@ -89,8 +89,7 @@ public final class KeyMapper {
             int bits,
             @Nullable IAlgorithm algorithm,
             @Nonnull DetectionLocation location) {
-        // TODO(sonar-cryptography) Switch to the SecretKey constructor added in 2.2.0 (#485).
-        var secret = new SecretKey(new Key(location, format, algorithm, Key.class) {});
+        var secret = new SecretKey(location, format, algorithm);
         secret.put(new KeyLength(bits, location));
         return secret;
     }
