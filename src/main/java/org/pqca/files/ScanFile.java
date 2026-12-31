@@ -34,12 +34,8 @@ import java.nio.file.Path;
  */
 public record ScanFile(
         @Nonnull String path, @Nonnull Path contents, long size, @Nullable Path root) {
-    public ScanFile(@Nonnull String path, @Nonnull Path contents, long size) {
-        this(path, contents, size, null);
-    }
-
     public ScanFile(@Nonnull String path, @Nonnull Path contents) {
-        this(path, contents, -1);
+        this(path, contents, -1, null);
     }
 
     @Nonnull

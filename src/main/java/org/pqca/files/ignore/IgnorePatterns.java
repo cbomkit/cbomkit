@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import org.pqca.files.FileTree;
 import org.pqca.files.PathFilter;
 
 /**
@@ -168,24 +167,6 @@ public final class IgnorePatterns {
         return new PathFilter(
                 filter.directories().and(directory -> !ignoresDirectory(directory)),
                 filter.files().and(file -> !ignoresFile(file)));
-    }
-
-    /**
-     * The files of a tree these patterns do not ignore. A tree without directories, e.g. an image.
-     */
-    @Nonnull
-    public FileTree appliedTo(@Nonnull FileTree tree) {
-        if (patterns.isEmpty()) {
-            return tree;
-        }
-
-        // A directory pattern also matches every file below the directory.
-        return visitor ->
-                tree.forEach(file -> {
-                    if (!ignoresFile(file.path())) {
-                        visitor.visit(file);
-                    }
-                });
     }
 
     private static boolean ignoresTree(@Nonnull String glob, @Nonnull String path) {

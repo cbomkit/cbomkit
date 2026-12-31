@@ -63,21 +63,34 @@ import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 
 class FileAnalyzerTest {
     @Nonnull
-    private static FileAnalyzer failFastAnalyzer(@Nonnull ScanPostProcessor... processors) {
+    private static FileAnalyzer analyzerWithoutDetectors(@Nonnull ScanPostProcessor... processors) {
         return new FileAnalyzer(
                 DetectorChain.EMPTY,
                 DetectorChain.EMPTY,
                 List.of(processors),
-                ReadPolicy.FAIL_FAST,
+                ReadPolicy.DIRECTORY,
                 new ScanCoverage(),
                 nodes -> fail("Unexpected findings without detectors"));
     }
 
     @Test
-    void failFastPolicyPropagatesReadFailures(@Nonnull @TempDir Path root) {
-        var analyzer = failFastAnalyzer();
-        var file = new ScanFile("missing", root.resolve("missing"));
-        assertThrows(NoSuchFileException.class, () -> analyzer.visit(file));
+    void directoryScanContinuesAfterAFileDisappears(@Nonnull @TempDir Path root)
+            throws IOException {
+        // The walk recorded a size before the first file disappeared.
+        var skipped = new HashMap<String, String>();
+        var coverage = new ScanCoverage(skipped::put);
+        var analyzer =
+                FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
+        var next = Files.writeString(root.resolve("next"), "hello");
+        analyzer.visit(new ScanFile("missing", root.resolve("missing"), 1, root));
+        analyzer.visit(new ScanFile("next", next, Files.size(next), root));
+
+        // Only the missing file makes the scan partial.
+        assertEquals(Map.of("missing", "disappeared"), skipped);
+        var counts = coverage.counts();
+        assertEquals(1, counts.examined());
+        assertEquals(Map.of(Reason.UNREADABLE, 1L), counts.reasons());
+        assertTrue(counts.partial());
     }
 
     @Test
@@ -127,7 +140,7 @@ class FileAnalyzerTest {
         // Simulate a parser failure while resolving deferred findings.
         var failure = new IllegalStateException("private data");
         var analyzer =
-                failFastAnalyzer(scan -> {
+                analyzerWithoutDetectors(scan -> {
                     throw failure;
                 });
 
@@ -184,7 +197,7 @@ class FileAnalyzerTest {
                 new DetectorChain(List.of(detector)),
                 DetectorChain.EMPTY,
                 List.of(processor),
-                ReadPolicy.FAIL_FAST,
+                ReadPolicy.DIRECTORY,
                 new ScanCoverage(),
                 nodes -> {});
     }
@@ -197,9 +210,9 @@ class FileAnalyzerTest {
         var analyzer =
                 FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
         var target = Files.writeString(root.resolve("target"), "text");
-        analyzer.visit(new ScanFile("good", target));
+        analyzer.visit(new ScanFile("good", target, Files.size(target), root));
         var alias = Files.createSymbolicLink(root.resolve("alias"), target);
-        analyzer.visit(new ScanFile("alias", alias, 4));
+        analyzer.visit(new ScanFile("alias", alias, 4, root));
 
         // The target was examined once, and the alias counted as unreadable.
         assertEquals(Map.of("alias", "replaced"), skipped);
@@ -215,9 +228,10 @@ class FileAnalyzerTest {
         var coverage = new ScanCoverage();
         var analyzer =
                 FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
-        analyzer.visit(new ScanFile("shrunk", Files.createFile(root.resolve("zero")), 1));
+        analyzer.visit(new ScanFile("shrunk", Files.createFile(root.resolve("zero")), 1, root));
         analyzer.visit(
-                new ScanFile("grew", Files.write(root.resolve("large"), new byte[4194305]), 1));
+                new ScanFile(
+                        "grew", Files.write(root.resolve("large"), new byte[4194305]), 1, root));
 
         // Classify skips using the bytes actually read.
         var counts = coverage.counts();
@@ -247,7 +261,8 @@ class FileAnalyzerTest {
     void runsAllPostProcessorsInOrderEvenForAnEmptyTree() throws Exception {
         // Two post-processors contribute their own properties and tools.
         var analyzer =
-                failFastAnalyzer(new ReportingProcessor("first"), new ReportingProcessor("second"));
+                analyzerWithoutDetectors(
+                        new ReportingProcessor("first"), new ReportingProcessor("second"));
 
         // Finishing preserves registration order and the last value of a shared property.
         var metadata = analyzer.finish();
@@ -422,7 +437,7 @@ class FileAnalyzerTest {
                                 new CertificateIssuerResolver(),
                                 new TrustAnchorResolver(List.of(), null),
                                 checkCopies),
-                        ReadPolicy.FAIL_FAST,
+                        ReadPolicy.IMAGE,
                         new ScanCoverage(),
                         nodes::addAll);
 

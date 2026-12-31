@@ -74,10 +74,16 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         }
     }
 
+    @Nonnull private final IgnorePatterns patterns;
+    @Nonnull private final ScanCoverage coverage;
     @Nonnull private final Path spool = Files.createTempDirectory("cbomkit-image-");
     @Nonnull private final NavigableMap<String, Entry> visible = new TreeMap<>();
 
-    LayerFilesystem() throws IOException {}
+    LayerFilesystem(@Nonnull IgnorePatterns patterns, @Nonnull ScanCoverage coverage)
+            throws IOException {
+        this.patterns = patterns;
+        this.coverage = coverage;
+    }
 
     @Nonnull
     Path archive() {
@@ -269,14 +275,6 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
     /** Visits scannable regular files that survive every layer, by their path in the image. */
     @Override
     public void forEach(@Nonnull Visitor visitor) throws IOException {
-        forEach(visitor, IgnorePatterns.NONE, new ScanCoverage());
-    }
-
-    void forEach(
-            @Nonnull Visitor visitor,
-            @Nonnull IgnorePatterns patterns,
-            @Nonnull ScanCoverage coverage)
-            throws IOException {
         for (Entry entry : visible.values()) {
             // Apply ignore patterns to each surviving path before counting routine skips.
             if (entry.kind == Kind.DIRECTORY) continue;

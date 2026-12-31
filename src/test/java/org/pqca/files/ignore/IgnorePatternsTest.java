@@ -189,11 +189,5 @@ class IgnorePatternsTest {
                 .forEach(file -> walked.add(file.path()));
 
         assertEquals(List.of("README.md", "src/main.go"), walked.stream().sorted().toList());
-
-        // A tree without directories, such as an image, gives the same result.
-        List<String> flat = new ArrayList<>();
-        patterns.appliedTo(new DirectoryTree(temp, PathFilter.ALL))
-                .forEach(file -> flat.add(file.path()));
-        assertEquals(walked.stream().sorted().toList(), flat.stream().sorted().toList());
     }
 }

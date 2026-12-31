@@ -235,8 +235,12 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull Consumer<List<INode>> findings,
             boolean retryAllowed)
             throws IOException {
+        // Share coverage between the merged filesystem and the analyzer.
+        var reporter = CoverageReporter.forImage(files.showSkipped());
+        var coverage = new ScanCoverage(reporter::skipped);
+
         // Apply layers in order, keeping archive paths inside the logical overlay.
-        try (LayerFilesystem filesystem = new LayerFilesystem()) {
+        try (var filesystem = new LayerFilesystem(request.ignorePatterns(), coverage)) {
             int layers = manifest.getLayers().size();
             LOG.info("Reading {} image layer{}...", layers, layers == 1 ? "" : "s");
             for (Layer layer : manifest.getLayers()) {
@@ -257,14 +261,10 @@ public final class ImageScanner implements ScannerPlugin {
                 }
             }
 
-            // Share coverage between the merged filesystem and the analyzer.
-            var reporter = CoverageReporter.forImage(files.showSkipped());
-            var coverage = new ScanCoverage(reporter::skipped);
-            var analyzer = FileDetectors.forImage(files, coverage, findings);
-
             // Apply exclusions to the surviving paths after merging all layers.
+            var analyzer = FileDetectors.forImage(files, coverage, findings);
             LOG.info("Scanning files in the final image filesystem...");
-            filesystem.forEach(analyzer, request.ignorePatterns(), coverage);
+            filesystem.forEach(analyzer);
             ScanMetadata metadata = analyzer.finish();
             reporter.report(coverage.counts(), files.failOnPartial());
             return metadata;

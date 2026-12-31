@@ -24,7 +24,6 @@ import org.pqca.files.ScanFile;
 import org.pqca.scan.file.ScanCoverage;
 
 public enum ReadPolicy {
-    FAIL_FAST,
     DIRECTORY,
     IMAGE;
 
@@ -36,16 +35,13 @@ public enum ReadPolicy {
             return FileContent.read(file, coverage);
         } catch (IOException error) {
             // Only directory scans can continue after a read failure.
-            return switch (this) {
-                case FAIL_FAST -> throw error;
-                case DIRECTORY -> {
-                    coverage.unreadableFile(file, error);
-                    yield Optional.empty();
-                }
-                case IMAGE ->
-                        throw new IOException(
-                                file.path() + ": cannot read the extracted file", error);
-            };
+            if (this == DIRECTORY) {
+                coverage.unreadableFile(file, error);
+                return Optional.empty();
+            }
+
+            // Report the image path without exposing the temporary storage location.
+            throw new IOException(file.path() + ": cannot read the extracted file", error);
         }
     }
 }

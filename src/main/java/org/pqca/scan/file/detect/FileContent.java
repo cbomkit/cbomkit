@@ -71,12 +71,6 @@ public final class FileContent {
         return size > 0 && size <= MAX_SIZE;
     }
 
-    /** Reads a file that a detector can analyze, or nothing for empty and oversized files. */
-    @Nonnull
-    public static Optional<FileContent> read(@Nonnull ScanFile file) throws IOException {
-        return read(file, new ScanCoverage());
-    }
-
     @Nonnull
     static Optional<FileContent> read(@Nonnull ScanFile file, @Nonnull ScanCoverage coverage)
             throws IOException {
