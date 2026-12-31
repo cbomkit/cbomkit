@@ -21,7 +21,6 @@ import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Consumer;
 import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
@@ -29,91 +28,82 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.ScanCoverage;
 
 /**
- * Streams findings from one file tree. Create a visitor for each scan and call {@link #finish()}
+ * Streams findings from one file tree. Create an analyzer for each scan and call {@link #finish()}
  * once after the walk succeeds.
  */
 public final class FileAnalyzer implements FileTree.Visitor {
-    /** Identifies an invalid input file without including the parser's message. */
-    public static final class InputException extends IOException {
-        public InputException(@Nonnull String message, @Nonnull Throwable cause) {
-            super(message, cause);
-        }
-    }
-
     @Nonnull private final DetectorChain detectors;
     @Nonnull private final DetectorChain embeddedDetectors;
     @Nonnull private final List<ScanPostProcessor> postProcessors;
+    @Nonnull private final ReadPolicy readPolicy;
+    @Nonnull private final ScanCoverage coverage;
     @Nonnull private final ScanContext scan;
+
+    public FileAnalyzer(
+            @Nonnull DetectorChain detectors,
+            @Nonnull DetectorChain embeddedDetectors,
+            @Nonnull List<ScanPostProcessor> postProcessors,
+            @Nonnull Consumer<List<INode>> output) {
+        this(
+                detectors,
+                embeddedDetectors,
+                postProcessors,
+                ReadPolicy.FAIL_FAST,
+                new ScanCoverage(),
+                output);
+    }
 
     /**
      * @param detectors detector chain for individual files
      * @param embeddedDetectors material detectors for decoded fields within each file
      * @param postProcessors steps to run after the file walk, in dependency order
+     * @param readPolicy how to handle unreadable files during traversal
+     * @param coverage counts shared with the file tree for this scan
      * @param output receives batches of nodes as they become available
      */
     public FileAnalyzer(
             @Nonnull DetectorChain detectors,
             @Nonnull DetectorChain embeddedDetectors,
             @Nonnull List<ScanPostProcessor> postProcessors,
+            @Nonnull ReadPolicy readPolicy,
+            @Nonnull ScanCoverage coverage,
             @Nonnull Consumer<List<INode>> output) {
         this.detectors = detectors;
         this.embeddedDetectors = embeddedDetectors;
         this.postProcessors = List.copyOf(postProcessors);
+        this.readPolicy = readPolicy;
+        this.coverage = coverage;
         this.scan = new ScanContext(output);
     }
 
     @Override
     public void visit(@Nonnull ScanFile file) throws IOException {
-        readAndAnalyze(file, new ScanCoverage(), ReadPolicy.FAIL_FAST);
-    }
-
-    public enum ReadPolicy {
-        FAIL_FAST,
-        DIRECTORY,
-        IMAGE
-    }
-
-    @Nonnull
-    public FileTree.Visitor visitor(@Nonnull ScanCoverage coverage, @Nonnull ReadPolicy policy) {
-        return file -> readAndAnalyze(file, coverage, policy);
-    }
-
-    private void readAndAnalyze(
-            @Nonnull ScanFile file, @Nonnull ScanCoverage coverage, @Nonnull ReadPolicy policy)
-            throws IOException {
-        // Only directory scans can continue after an included file becomes unreadable.
-        Optional<FileContent> content;
-        try {
-            content = FileContent.read(file, coverage);
-        } catch (IOException error) {
-            if (policy == ReadPolicy.FAIL_FAST) throw error;
-            if (policy == ReadPolicy.IMAGE)
-                throw new IOException(file.path() + ": cannot read the extracted file");
-            coverage.unreadableFile(file, error);
+        // Skipped files have already been counted by the reader.
+        var content = readPolicy.read(file, coverage);
+        if (content.isEmpty()) {
             return;
         }
-        if (content.isEmpty()) return;
 
         // Count the file only after every applicable detector has finished.
-        try {
-            analyze(content.get());
-        } catch (IOException | RuntimeException | Error failure) {
-            // Crafted input can also exhaust the stack.
-            throw new IOException(file.path() + ": detection failed");
-        }
+        analyze(content.get());
         coverage.examined();
     }
 
     /** Evaluate one in-memory input and pass its contributions to the scan. */
     @Nonnull
     public FileContext analyze(@Nonnull FileContent file) throws IOException {
-        // Let all applicable detectors contribute before evaluating overlaps.
-        var context = new FileContext(file, embeddedDetectors);
-        detectors.detect(context);
+        try {
+            // Let all applicable detectors contribute before evaluating overlaps.
+            var context = new FileContext(file, embeddedDetectors);
+            detectors.detect(context);
 
-        // The scan retains only discoveries needed for post-processing.
-        scan.accept(context);
-        return context;
+            // The scan retains only discoveries needed for post-processing.
+            scan.accept(context);
+            return context;
+        } catch (IOException | RuntimeException | StackOverflowError failure) {
+            // Deeply nested input can exhaust the stack. Keep parser details out of the message.
+            throw new IOException(file.path() + ": detection failed", failure);
+        }
     }
 
     /** Run all post-processors before publishing deferred findings. */
@@ -125,11 +115,11 @@ public final class FileAnalyzer implements FileTree.Visitor {
                 processor.process(scan);
             }
             return scan.publish();
-        } catch (InputException invalid) {
+        } catch (ScanPostProcessor.InputException invalid) {
             throw invalid;
-        } catch (IOException | RuntimeException | Error failure) {
+        } catch (IOException | RuntimeException | StackOverflowError failure) {
             // Parser messages can quote scanned content.
-            throw new IOException("Cannot resolve findings: detection failed");
+            throw new IOException("Cannot resolve findings: detection failed", failure);
         }
     }
 }

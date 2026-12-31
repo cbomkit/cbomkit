@@ -44,6 +44,7 @@ import org.pqca.scan.file.ScanCoverage;
 import org.pqca.scan.file.ScanCoverage.Reason;
 import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.FileAnalyzer;
+import org.pqca.scan.file.detect.ReadPolicy;
 
 class DirectoryScanPolicyTest {
     @Nonnull @TempDir Path temp;
@@ -137,11 +138,11 @@ class DirectoryScanPolicyTest {
     }
 
     @Nonnull
-    private static FileTree.Visitor analyzer(@Nonnull ScanCoverage coverage) {
+    private static FileAnalyzer analyzer(@Nonnull ScanCoverage coverage) {
         // Exercise the real read policy without loading any detectors.
         var empty = new DetectorChain(List.of());
-        return new FileAnalyzer(empty, empty, List.of(), nodes -> {})
-                .visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
+        return new FileAnalyzer(
+                empty, empty, List.of(), ReadPolicy.DIRECTORY, coverage, nodes -> {});
     }
 
     @Test

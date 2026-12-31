@@ -54,7 +54,6 @@ import org.pqca.scan.file.CoverageReporter;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.ScanCoverage;
-import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.image.ImageReference.Layout;
 import org.pqca.scan.file.image.ImageReference.Remote;
 
@@ -259,17 +258,14 @@ public final class ImageScanner implements ScannerPlugin {
                 }
             }
 
-            // Image paths have no corresponding directory on the host.
-            var analyzer = FileDetectors.create(files, null, findings);
+            // Share coverage between the merged filesystem and the analyzer.
+            var reporter = CoverageReporter.forImage(files.showSkipped());
+            var coverage = new ScanCoverage(reporter::skipped);
+            var analyzer = FileDetectors.forImage(files, coverage, findings);
 
             // Apply exclusions to the surviving paths after merging all layers.
             LOG.info("Scanning files in the final image filesystem...");
-            var reporter = CoverageReporter.forImage(files.showSkipped());
-            var coverage = new ScanCoverage(reporter::skipped);
-            filesystem.forEach(
-                    analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.IMAGE),
-                    request.ignorePatterns(),
-                    coverage);
+            filesystem.forEach(analyzer, request.ignorePatterns(), coverage);
             ScanMetadata metadata = analyzer.finish();
             reporter.report(coverage.counts(), files.failOnPartial());
             return metadata;

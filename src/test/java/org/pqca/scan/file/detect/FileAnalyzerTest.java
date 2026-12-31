@@ -27,9 +27,12 @@ import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.output.cyclondx.CBOMOptions;
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.ArrayList;
@@ -40,7 +43,6 @@ import java.util.function.Consumer;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
-import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -61,37 +63,49 @@ import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 
 class FileAnalyzerTest {
     @Test
-    void missingExtractedFileIsFatalAndDoesNotExposeSpool(@TempDir Path root) {
-        var visitor =
-                newAnalyzer(root, nodes -> {})
-                        .visitor(new ScanCoverage(), FileAnalyzer.ReadPolicy.IMAGE);
-        var file = new ScanFile("etc/key", root.resolve("spool-123"));
-        assertEquals(
-                "etc/key: cannot read the extracted file",
-                assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
+    void standaloneAnalyzerPropagatesReadFailures(@Nonnull @TempDir Path root) {
+        var analyzer = newAnalyzer(root, nodes -> {});
+        var file = new ScanFile("missing", root.resolve("missing"));
+        assertThrows(NoSuchFileException.class, () -> analyzer.visit(file));
     }
 
     @Test
-    void detectorErrorsDoNotCountAsReadFailures(@TempDir Path root) throws Exception {
+    void missingExtractedFileIsFatalAndDoesNotExposeSpool(@Nonnull @TempDir Path root) {
+        // Image paths and temporary storage paths differ.
+        var coverage = new ScanCoverage();
+        var analyzer = FileDetectors.forImage(new FileScanOptions(), coverage, nodes -> {});
+        var file = new ScanFile("etc/key", root.resolve("spool-123"));
+
+        // Keep the storage failure available to callers without printing its path.
+        var error = assertThrows(IOException.class, () -> analyzer.visit(file));
+        assertEquals("etc/key: cannot read the extracted file", error.getMessage());
+        assertInstanceOf(NoSuchFileException.class, error.getCause());
+        assertEquals(0, coverage.counts().skipped());
+    }
+
+    @Test
+    void detectorErrorsDoNotCountAsReadFailures(@Nonnull @TempDir Path root) throws Exception {
         // The file can be read, but detection fails before the scan can count it.
+        var failure = new IOException("private data");
         Detector<Detector.Findings> broken =
                 (file, context) -> {
-                    throw new IOException("private data");
+                    throw failure;
                 };
+        var coverage = new ScanCoverage();
         var analyzer =
                 new FileAnalyzer(
                         new DetectorChain(List.of(broken)),
                         DetectorChain.EMPTY,
                         List.of(),
+                        ReadPolicy.DIRECTORY,
+                        coverage,
                         nodes -> {});
-        var coverage = new ScanCoverage();
-        var visitor = analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
         var file = new ScanFile("bad\nname", Files.writeString(root.resolve("input"), "hello"));
 
         // Fatal errors leave the coverage totals unchanged.
-        assertEquals(
-                "bad\nname: detection failed",
-                assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
+        var error = assertThrows(IOException.class, () -> analyzer.visit(file));
+        assertEquals("bad\nname: detection failed", error.getMessage());
+        assertSame(failure, error.getCause());
         var counts = coverage.counts();
         assertEquals(0, counts.examined());
         assertEquals(0, counts.skipped());
@@ -99,55 +113,84 @@ class FileAnalyzerTest {
 
     @Test
     void postProcessingErrorsDoNotPrintTheirMessages() {
+        // Simulate a parser failure while resolving deferred findings.
+        var failure = new IllegalStateException("private data");
         var analyzer =
                 new FileAnalyzer(
                         DetectorChain.EMPTY,
                         DetectorChain.EMPTY,
                         List.of(scan -> {
-                            throw new IllegalStateException("private data");
+                            throw failure;
                         }),
                         nodes -> {});
-        assertEquals(
-                "Cannot resolve findings: detection failed",
-                assertThrows(IOException.class, analyzer::finish).getMessage());
+
+        // Callers can inspect the original error separately from the safe diagnostic.
+        var error = assertThrows(IOException.class, analyzer::finish);
+        assertEquals("Cannot resolve findings: detection failed", error.getMessage());
+        assertSame(failure, error.getCause());
     }
 
     @Test
-    void detectorCrashesNameTheFileInsteadOfPrintingAStackTrace(@TempDir Path root)
-            throws Exception {
-        Detector<Detector.Findings> overflow =
-                (file, context) -> {
-                    throw new StackOverflowError("private data");
-                };
-        var analyzer =
-                new FileAnalyzer(
-                        new DetectorChain(List.of(overflow)),
-                        DetectorChain.EMPTY,
-                        List.of(scan -> {
-                            throw new StackOverflowError("private data");
-                        }),
-                        nodes -> {});
+    void stackOverflowsKeepTheirCauseAndIdentifyTheFailingStage(@Nonnull @TempDir Path root)
+            throws IOException {
+        // During detection the current file is known.
+        var overflow = new StackOverflowError("private data");
+        var analyzer = analyzerThrowing(overflow);
         var file = new ScanFile("crafted.der", Files.writeString(root.resolve("input"), "hello"));
-        var visitor = analyzer.visitor(new ScanCoverage(), FileAnalyzer.ReadPolicy.DIRECTORY);
-        assertEquals(
-                "crafted.der: detection failed",
-                assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
-        assertEquals(
-                "Cannot resolve findings: detection failed",
-                assertThrows(IOException.class, analyzer::finish).getMessage());
+        var detection = assertThrows(IOException.class, () -> analyzer.visit(file));
+        assertEquals("crafted.der: detection failed", detection.getMessage());
+        assertSame(overflow, detection.getCause());
+
+        // A separate scan can fail during post-processing without a current file.
+        var processing = assertThrows(IOException.class, analyzerThrowing(overflow)::finish);
+        assertEquals("Cannot resolve findings: detection failed", processing.getMessage());
+        assertSame(overflow, processing.getCause());
     }
 
     @Test
-    void replacedFileIsNeverFollowed(@TempDir Path root) throws Exception {
+    void unrelatedErrorsPropagateUnchanged() {
+        // A failed assertion in a detector should retain its original type.
+        var assertion = new AssertionError("detector invariant");
+        var analyzer = analyzerThrowing(assertion);
+        var content = FileContent.ofText("input", "hello");
+        assertSame(assertion, assertThrows(AssertionError.class, () -> analyzer.analyze(content)));
+
+        // A missing dependency during post-processing must also reach the caller.
+        var missing = new NoClassDefFoundError("missing dependency");
+        assertSame(
+                missing,
+                assertThrows(NoClassDefFoundError.class, analyzerThrowing(missing)::finish));
+    }
+
+    @Nonnull
+    private static FileAnalyzer analyzerThrowing(@Nonnull Error failure) {
+        // Exercise the same failure through either entry point.
+        Detector<Detector.Findings> detector =
+                (file, context) -> {
+                    throw failure;
+                };
+        ScanPostProcessor processor =
+                scan -> {
+                    throw failure;
+                };
+        return new FileAnalyzer(
+                new DetectorChain(List.of(detector)),
+                DetectorChain.EMPTY,
+                List.of(processor),
+                nodes -> {});
+    }
+
+    @Test
+    void replacedFileIsNeverFollowed(@Nonnull @TempDir Path root) throws Exception {
         // Visit a readable file and then a link pointing to the same file.
         var skipped = new HashMap<String, String>();
         var coverage = new ScanCoverage(skipped::put);
-        var visitor =
-                newAnalyzer(root, nodes -> {}).visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
+        var analyzer =
+                FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
         var target = Files.writeString(root.resolve("target"), "text");
-        visitor.visit(new ScanFile("good", target));
+        analyzer.visit(new ScanFile("good", target));
         var alias = Files.createSymbolicLink(root.resolve("alias"), target);
-        visitor.visit(new ScanFile("alias", alias, 4));
+        analyzer.visit(new ScanFile("alias", alias, 4));
 
         // The target was examined once, and the alias counted as unreadable.
         assertEquals(Map.of("alias", "replaced"), skipped);
@@ -158,13 +201,13 @@ class FileAnalyzerTest {
     }
 
     @Test
-    void secondSizeCheckHandlesGrowthAndTruncation(@TempDir Path root) throws Exception {
+    void secondSizeCheckHandlesGrowthAndTruncation(@Nonnull @TempDir Path root) throws Exception {
         // The listing gave both files an eligible size.
         var coverage = new ScanCoverage();
-        var visitor =
-                newAnalyzer(root, nodes -> {}).visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
-        visitor.visit(new ScanFile("shrunk", Files.createFile(root.resolve("zero")), 1));
-        visitor.visit(
+        var analyzer =
+                FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
+        analyzer.visit(new ScanFile("shrunk", Files.createFile(root.resolve("zero")), 1));
+        analyzer.visit(
                 new ScanFile("grew", Files.write(root.resolve("large"), new byte[4194305]), 1));
 
         // Classify skips using the bytes actually read.
@@ -174,13 +217,15 @@ class FileAnalyzerTest {
         assertFalse(counts.partial());
     }
 
-    private static FileAnalyzer newAnalyzer(Path root, Consumer<List<INode>> findings) {
+    @Nonnull
+    private static FileAnalyzer newAnalyzer(
+            @Nullable Path root, @Nonnull Consumer<List<INode>> findings) {
         return FileDetectors.create(new FileScanOptions(), root, findings);
     }
 
     private record ReportingProcessor(String name) implements ScanPostProcessor {
         @Override
-        public void process(@NonNull ScanContext context) {
+        public void process(@Nonnull ScanContext context) {
             context.addMetadata(
                     ScanMetadata.of(
                             Map.of(name, "enabled", "last", name),

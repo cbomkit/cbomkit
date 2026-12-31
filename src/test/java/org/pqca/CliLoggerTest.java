@@ -49,9 +49,10 @@ class CliLoggerTest {
                         "[INFO] a\\\\b\\u{000A}\\u{0085}\\u{202E}\\u{2028}\\u{2029}\\u{0023}#[x]",
                         "[WARN] \\u{0023}#vso[y] café💡\\u{E0001}"),
                 err.toString().lines().toList());
-        assertEquals(
-                "[ERROR] bad\\u{000A}name: detection failed",
-                CliLogger.errorMessage(new IOException("bad\nname: detection failed")));
+
+        // Detector failures retain their original cause, which can contain scanned data.
+        var error = new IOException("bad\nname: detection failed", new IOException("private data"));
+        assertEquals("[ERROR] bad\\u{000A}name: detection failed", CliLogger.errorMessage(error));
     }
 
     @Test
