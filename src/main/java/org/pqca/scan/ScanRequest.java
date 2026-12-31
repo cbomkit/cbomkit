@@ -25,6 +25,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import org.pqca.files.DirectoryTree;
 import org.pqca.files.FileErrors;
 import org.pqca.files.PathFilter;
@@ -36,20 +37,27 @@ public final class ScanRequest {
     @Nonnull private final String target;
     @Nonnull private final IgnorePatterns ignorePatterns;
     @Nullable private final Path generatedCbom;
+    @Nonnull private final BiConsumer<String, String> onSkip;
 
-    /** A local scan skips the generated CBOM if it already exists inside the target. */
+    /**
+     * A local scan skips the generated CBOM if it already exists inside the target. File scanners
+     * send each skipped path and its cause to {@code onSkip} as it occurs. The path is relative to
+     * the scan root.
+     */
     public ScanRequest(
             @Nonnull String target,
             @Nonnull IgnorePatterns ignorePatterns,
-            @Nullable Path generatedCbom) {
+            @Nullable Path generatedCbom,
+            @Nonnull BiConsumer<String, String> onSkip) {
         this.target = Objects.requireNonNull(target, "target");
         this.ignorePatterns = Objects.requireNonNull(ignorePatterns, "ignorePatterns");
         this.generatedCbom =
                 generatedCbom == null ? null : generatedCbom.toAbsolutePath().normalize();
+        this.onSkip = Objects.requireNonNull(onSkip, "onSkip");
     }
 
     public ScanRequest(@Nonnull String target) {
-        this(target, IgnorePatterns.NONE, null);
+        this(target, IgnorePatterns.NONE, null, (path, cause) -> {});
     }
 
     @Nonnull
@@ -61,6 +69,11 @@ public final class ScanRequest {
     @Nonnull
     public IgnorePatterns ignorePatterns() {
         return ignorePatterns;
+    }
+
+    @Nonnull
+    public BiConsumer<String, String> onSkip() {
+        return onSkip;
     }
 
     /** Resolve the local target and combine the scanner's filter with the request's exclusions. */

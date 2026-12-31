@@ -100,7 +100,9 @@ public final class FileAnalyzer implements FileTree.Visitor {
             for (ScanPostProcessor processor : postProcessors) {
                 processor.process(scan);
             }
-            return scan.publish();
+
+            // Publish deferred findings with the completed walk's coverage.
+            return scan.publish(coverage.counts());
         } catch (ScanPostProcessor.InputException invalid) {
             throw invalid;
         } catch (IOException | RuntimeException | StackOverflowError failure) {

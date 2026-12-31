@@ -23,12 +23,13 @@ import java.io.IOException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.pqca.scan.file.ScanCoverage.Reason;
+import org.pqca.scan.file.ScanCoverage.Target;
 
 class ScanCoverageTest {
     @Test
     void countsAreIndependentOfLaterEvents() {
         // Take a snapshot before a new skip reason makes the scan partial.
-        var coverage = new ScanCoverage();
+        var coverage = new ScanCoverage(Target.DIRECTORY);
         coverage.examined();
         coverage.skip("empty", Reason.EMPTY);
         var first = coverage.counts();
@@ -50,7 +51,7 @@ class ScanCoverageTest {
     @Test
     void automaticExclusionsAndPatternMatchesShareOnlyTheIgnoredCount() {
         // The report and ignore file are excluded independently of the user's patterns.
-        var coverage = new ScanCoverage();
+        var coverage = new ScanCoverage(Target.DIRECTORY);
         coverage.excludedScanFile();
         assertEquals(1, coverage.counts().ignored());
         assertFalse(coverage.counts().matchedIgnorePattern());
@@ -66,7 +67,7 @@ class ScanCoverageTest {
     @Test
     void prunedDirectoriesMatchAPatternWithoutCountingUnseenFiles() {
         // No files in the subtree reach the scan.
-        var coverage = new ScanCoverage();
+        var coverage = new ScanCoverage(Target.DIRECTORY);
         coverage.pruned();
 
         // Only the directory and the pattern match are known.
@@ -80,7 +81,7 @@ class ScanCoverageTest {
     @Test
     void routineSkipsNeverMakeAScanPartial() {
         // With no examined file, even a scan with only routine skips fails.
-        var coverage = new ScanCoverage();
+        var coverage = new ScanCoverage(Target.IMAGE);
         coverage.skip("link", Reason.SYMLINK);
         coverage.skip("pipe", Reason.SPECIAL);
         coverage.skip("zero", Reason.EMPTY);
@@ -101,7 +102,7 @@ class ScanCoverageTest {
     @Test
     void partialCoverageCanOnlyPassWithAnExaminedFileAndStrictModeOff() {
         // An unreadable subtree alone always fails.
-        var coverage = new ScanCoverage();
+        var coverage = new ScanCoverage(Target.DIRECTORY);
         coverage.unreadableDirectory("private", new IOException());
         var empty = coverage.counts();
         assertTrue(empty.partial());

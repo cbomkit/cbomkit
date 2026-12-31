@@ -51,11 +51,11 @@ import org.pqca.files.ScanFile;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.output.CbomBuilder;
-import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.ScanCoverage;
 import org.pqca.scan.file.ScanCoverage.Reason;
+import org.pqca.scan.file.ScanCoverage.Target;
 import org.pqca.scan.file.detect.der.DerDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
@@ -69,7 +69,7 @@ class FileAnalyzerTest {
                 DetectorChain.EMPTY,
                 List.of(processors),
                 ReadPolicy.DIRECTORY,
-                new ScanCoverage(),
+                new ScanCoverage(Target.DIRECTORY),
                 nodes -> fail("Unexpected findings without detectors"));
     }
 
@@ -78,7 +78,7 @@ class FileAnalyzerTest {
             throws IOException {
         // The walk recorded a size before the first file disappeared.
         var skipped = new HashMap<String, String>();
-        var coverage = new ScanCoverage(skipped::put);
+        var coverage = new ScanCoverage(Target.DIRECTORY, skipped::put);
         var analyzer =
                 FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
         var next = Files.writeString(root.resolve("next"), "hello");
@@ -87,7 +87,9 @@ class FileAnalyzerTest {
 
         // Only the missing file makes the scan partial.
         assertEquals(Map.of("missing", "disappeared"), skipped);
-        var counts = coverage.counts();
+        var counts = analyzer.finish().coverage();
+        assertNotNull(counts);
+        assertEquals(Target.DIRECTORY, counts.target());
         assertEquals(1, counts.examined());
         assertEquals(Map.of(Reason.UNREADABLE, 1L), counts.reasons());
         assertTrue(counts.partial());
@@ -96,7 +98,7 @@ class FileAnalyzerTest {
     @Test
     void missingExtractedFileIsFatalAndDoesNotExposeSpool(@Nonnull @TempDir Path root) {
         // Image paths and temporary storage paths differ.
-        var coverage = new ScanCoverage();
+        var coverage = new ScanCoverage(Target.IMAGE);
         var analyzer = FileDetectors.forImage(new FileScanOptions(), coverage, nodes -> {});
         var file = new ScanFile("etc/key", root.resolve("spool-123"));
 
@@ -115,7 +117,7 @@ class FileAnalyzerTest {
                 (file, context) -> {
                     throw failure;
                 };
-        var coverage = new ScanCoverage();
+        var coverage = new ScanCoverage(Target.DIRECTORY);
         var analyzer =
                 new FileAnalyzer(
                         new DetectorChain(List.of(broken)),
@@ -198,7 +200,7 @@ class FileAnalyzerTest {
                 DetectorChain.EMPTY,
                 List.of(processor),
                 ReadPolicy.DIRECTORY,
-                new ScanCoverage(),
+                new ScanCoverage(Target.DIRECTORY),
                 nodes -> {});
     }
 
@@ -206,7 +208,7 @@ class FileAnalyzerTest {
     void replacedFileIsNeverFollowed(@Nonnull @TempDir Path root) throws Exception {
         // Visit a readable file and then a link pointing to the same file.
         var skipped = new HashMap<String, String>();
-        var coverage = new ScanCoverage(skipped::put);
+        var coverage = new ScanCoverage(Target.DIRECTORY, skipped::put);
         var analyzer =
                 FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
         var target = Files.writeString(root.resolve("target"), "text");
@@ -225,7 +227,7 @@ class FileAnalyzerTest {
     @Test
     void secondSizeCheckHandlesGrowthAndTruncation(@Nonnull @TempDir Path root) throws Exception {
         // The listing gave both files an eligible size.
-        var coverage = new ScanCoverage();
+        var coverage = new ScanCoverage(Target.DIRECTORY);
         var analyzer =
                 FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
         analyzer.visit(new ScanFile("shrunk", Files.createFile(root.resolve("zero")), 1, root));
@@ -244,16 +246,15 @@ class FileAnalyzerTest {
     private static FileAnalyzer directoryAnalyzer(
             @Nonnull Path root, @Nonnull Consumer<List<INode>> findings) {
         return FileDetectors.forDirectory(
-                new FileScanOptions(), root, new ScanCoverage(), findings);
+                new FileScanOptions(), root, new ScanCoverage(Target.DIRECTORY), findings);
     }
 
     private record ReportingProcessor(String name) implements ScanPostProcessor {
         @Override
         public void process(@Nonnull ScanContext context) {
-            context.addMetadata(
-                    ScanMetadata.of(
-                            Map.of(name, "enabled", "last", name),
-                            List.of(new CBOMOptions.Tool(name, "Example", null))));
+            context.addProperty(name, "enabled");
+            context.addProperty("last", name);
+            context.addTool(new CBOMOptions.Tool(name, "Example", null));
         }
     }
 
@@ -272,6 +273,10 @@ class FileAnalyzerTest {
         assertEquals(
                 Map.of("first", "enabled", "second", "enabled", "last", "second"),
                 metadata.properties());
+
+        // A measured empty tree still has coverage.
+        assertNotNull(metadata.coverage());
+        assertEquals(0, metadata.coverage().examined());
     }
 
     @Test
@@ -358,7 +363,8 @@ class FileAnalyzerTest {
         // Both paths contain DER certificates despite their .crt extensions.
         var nodes = new ArrayList<INode>();
         var analyzer =
-                FileDetectors.forImage(new FileScanOptions(), new ScanCoverage(), nodes::addAll);
+                FileDetectors.forImage(
+                        new FileScanOptions(), new ScanCoverage(Target.IMAGE), nodes::addAll);
         analyzer.analyze(FileContent.ofText("etc/ca-certificates.conf", "packaged.crt\n"));
         analyzer.analyze(
                 FileContent.ofBytes(
@@ -393,7 +399,9 @@ class FileAnalyzerTest {
         var analyzer =
                 root == null
                         ? FileDetectors.forImage(
-                                new FileScanOptions(), new ScanCoverage(), nodes::addAll)
+                                new FileScanOptions(),
+                                new ScanCoverage(Target.IMAGE),
+                                nodes::addAll)
                         : directoryAnalyzer(root, nodes::addAll);
         var file = analyzer.analyze(FileContent.ofText(path, Pkcs7Bundles.pem("CERTIFICATE", der)));
 
@@ -438,7 +446,7 @@ class FileAnalyzerTest {
                                 new TrustAnchorResolver(List.of(), null),
                                 checkCopies),
                         ReadPolicy.IMAGE,
-                        new ScanCoverage(),
+                        new ScanCoverage(Target.IMAGE),
                         nodes::addAll);
 
         // The scan groups both copies, but each file still owns just its discovery.

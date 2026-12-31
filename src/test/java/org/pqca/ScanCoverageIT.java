@@ -48,7 +48,9 @@ class ScanCoverageIT {
     void fullyFilteredTargetFails(String kind) throws Exception {
         Path root = target(kind, Map.of("skip.txt", "text".getBytes()));
         String err = scan(kind, root, 1, "--ignore", "*.txt");
-        assertTrue(err.contains("ignored 1"), err);
+        String hint = kind.equals("dir") ? "Check --ignore and .cbomkitignore." : "Check --ignore.";
+        assertTrue(
+                err.stripTrailing().endsWith("[ERROR] No files examined: ignored 1. " + hint), err);
     }
 
     @Test
@@ -102,8 +104,11 @@ class ScanCoverageIT {
                     warning);
             Path report = Files.writeString(temp.resolve("report.json"), "previous");
             String strict = scan("dir", root, 1, "--fail-on-partial", "--show-skipped");
-            assertTrue(strict.contains("[INFO] Skipped private: permission denied"), strict);
-            assertTrue(strict.contains("[ERROR] Partial scan:"), strict);
+            assertEquals(
+                    List.of(
+                            "[INFO] Skipped private: permission denied",
+                            "[ERROR] Partial scan: examined 1 file; skipped 1 (1 unreadable directory)."),
+                    strict.lines().toList());
             assertEquals("previous", Files.readString(report));
             String pruned = scan("dir", root, 0, "--ignore", "private/", "--fail-on-partial");
             assertTrue(pruned.contains("Examined 1 file; pruned 1 directory."), pruned);
@@ -251,7 +256,12 @@ class ScanCoverageIT {
     @ParameterizedTest
     @ValueSource(strings = {"dir", "image"})
     void emptyTargetFails(String kind) throws Exception {
-        assertTrue(scan(kind, target(kind, Map.of()), 1).contains("No files examined"));
+        String err = scan(kind, target(kind, Map.of()), 1);
+        String input = kind.equals("dir") ? "directory" : "image";
+        assertTrue(
+                err.stripTrailing()
+                        .endsWith("[ERROR] No files examined: the " + input + " has no files."),
+                err);
         assertFalse(Files.exists(temp.resolve("report.json")));
     }
 

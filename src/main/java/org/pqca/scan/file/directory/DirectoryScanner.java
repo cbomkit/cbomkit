@@ -27,10 +27,10 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
-import org.pqca.scan.file.CoverageReporter;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Target;
 
 public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull private final FileScanOptions files = new FileScanOptions();
@@ -64,16 +64,13 @@ public final class DirectoryScanner implements ScannerPlugin {
             throws IOException {
         // Use the same root and coverage counts for traversal and file analysis.
         var target = request.resolveLocalDirectory();
-        var reporter = CoverageReporter.forDirectory(files.showSkipped());
-        var coverage = new ScanCoverage(reporter::skipped);
+        var coverage = new ScanCoverage(Target.DIRECTORY, request.onSkip());
         var policy = new DirectoryScanPolicy(target, coverage);
         var directory = new DirectoryTree(target.root(), policy);
         var analyzer = FileDetectors.forDirectory(files, target.root(), coverage, findings);
 
         // Finish only after every included file has been visited.
         directory.forEach(analyzer);
-        ScanMetadata metadata = analyzer.finish();
-        reporter.report(coverage.counts(), files.failOnPartial());
-        return metadata;
+        return analyzer.finish();
     }
 }

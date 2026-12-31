@@ -31,6 +31,7 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.file.CoverageReporter;
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Model.PositionalParamSpec;
@@ -94,7 +95,15 @@ public final class ScanCommand implements Callable<Integer> {
             final Path output = spec.findOption("--output").getValue();
             final IgnorePatterns patterns =
                     IgnorePatterns.of(spec.findOption("--ignore").getValue());
-            final var request = new ScanRequest(target, patterns, output);
+
+            // Scanners that omit the coverage options use the same defaults.
+            final var args = command.getParseResult();
+            final boolean showSkipped = args.matchedOptionValue("--show-skipped", false);
+            final boolean failOnPartial = args.matchedOptionValue("--fail-on-partial", false);
+
+            // Stream skipped paths in traversal order without retaining them in the result.
+            final var reporter = new CoverageReporter(showSkipped);
+            final var request = new ScanRequest(target, patterns, output, reporter::skipped);
 
             // Configure the report before the scanner sends its first batch of findings.
             final var builder =
@@ -102,7 +111,12 @@ public final class ScanCommand implements Callable<Integer> {
                             .phase(spec.findOption("--phase").getValue());
             final ScanMetadata metadata = plugin.scan(request, builder::add);
 
-            // Publish only after the scanner has supplied all findings and metadata.
+            // Only file scanners supply coverage. Check it before replacing an existing report.
+            if (metadata.coverage() != null) {
+                reporter.report(metadata.coverage(), failOnPartial);
+            }
+
+            // Coverage is a CLI diagnostic and stays out of the CBOM properties.
             builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
             LOG.info("Wrote CBOM to {}", output.toAbsolutePath().normalize());
             return CommandLine.ExitCode.OK;

@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.scan.file.ScanCoverage;
 import org.pqca.scan.file.ScanCoverage.Reason;
+import org.pqca.scan.file.ScanCoverage.Target;
 
 class LayerFilesystemTest {
     private static final String TAR = Const.DEFAULT_BLOB_MEDIA_TYPE;
@@ -44,7 +45,7 @@ class LayerFilesystemTest {
     void appliesIgnorePatternsBeforeCountingSkipsInTheFinalImage() throws IOException {
         // A visible hard link still needs the contents of its ignored target.
         var patterns = IgnorePatterns.of(List.of("hidden/"));
-        var coverage = new ScanCoverage();
+        var coverage = new ScanCoverage(Target.IMAGE);
         try (var tree = new LayerFilesystem(patterns, coverage)) {
             tree.apply(TAR, layer(file("hidden/key", 3), file("hidden/empty", 0), file("copy", 0)));
             tree.apply(TAR, layer(link("copy", "hidden/key"), file("empty", 0)));
@@ -61,7 +62,7 @@ class LayerFilesystemTest {
     void skippedBodiesStillReplaceFilesAndResolveAsLinkTargets() throws Exception {
         int limit = 4 * 1024 * 1024;
         Path spool;
-        try (var tree = new LayerFilesystem(IgnorePatterns.NONE, new ScanCoverage())) {
+        try (var tree = new LayerFilesystem(IgnorePatterns.NONE, new ScanCoverage(Target.IMAGE))) {
             // The original file survives under a second name even after replacement.
             spool = tree.archive().getParent();
             tree.apply(TAR, layer(file("key", 10), link("original", "key")));
@@ -86,7 +87,7 @@ class LayerFilesystemTest {
 
     @Test
     void hardLinksToSymlinksStayHiddenEvenAfterTheSymlinkIsReplaced() throws Exception {
-        try (var tree = new LayerFilesystem(IgnorePatterns.NONE, new ScanCoverage())) {
+        try (var tree = new LayerFilesystem(IgnorePatterns.NONE, new ScanCoverage(Target.IMAGE))) {
             // A forward hard link to a symlink must hide an older regular file at that name.
             tree.apply(TAR, layer(file("alias", 1), file("real", 2)));
             var symlink = new TarArchiveEntry("sym", LF_SYMLINK);
@@ -102,7 +103,7 @@ class LayerFilesystemTest {
 
     @Test
     void lateWhiteoutsOnlyHideLowerFilesInAZstdLayer() throws Exception {
-        try (var tree = new LayerFilesystem(IgnorePatterns.NONE, new ScanCoverage())) {
+        try (var tree = new LayerFilesystem(IgnorePatterns.NONE, new ScanCoverage(Target.IMAGE))) {
             // Both the new file and its forward link chain belong to the upper layer.
             tree.apply(TAR, layer(file("dir/old", 1), file("other", 2)));
             var upper =
@@ -132,7 +133,7 @@ class LayerFilesystemTest {
 
     private static void assertInvalidLink(TarArchiveEntry... entries) throws IOException {
         var archive = layer(entries);
-        try (var tree = new LayerFilesystem(IgnorePatterns.NONE, new ScanCoverage())) {
+        try (var tree = new LayerFilesystem(IgnorePatterns.NONE, new ScanCoverage(Target.IMAGE))) {
             var failure = assertThrows(IOException.class, () -> tree.apply(TAR, archive));
             assertTrue(failure.getMessage().contains("Unresolvable file hard link"));
         }

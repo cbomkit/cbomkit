@@ -24,30 +24,9 @@ import java.io.IOException;
 import java.util.StringJoiner;
 import org.pqca.scan.file.ScanCoverage.Counts;
 import org.pqca.scan.file.ScanCoverage.Reason;
+import org.pqca.scan.file.ScanCoverage.Target;
 
-public final class CoverageReporter {
-    private final boolean showSkipped;
-    @Nonnull private final String emptyTarget;
-    @Nonnull private final String ignoreHint;
-
-    private CoverageReporter(
-            boolean showSkipped, @Nonnull String emptyTarget, @Nonnull String ignoreHint) {
-        this.showSkipped = showSkipped;
-        this.emptyTarget = emptyTarget;
-        this.ignoreHint = ignoreHint;
-    }
-
-    @Nonnull
-    public static CoverageReporter forDirectory(boolean showSkipped) {
-        return new CoverageReporter(
-                showSkipped, "the directory has no files", " Check --ignore and .cbomkitignore.");
-    }
-
-    @Nonnull
-    public static CoverageReporter forImage(boolean showSkipped) {
-        return new CoverageReporter(showSkipped, "the image has no files", " Check --ignore.");
-    }
-
+public record CoverageReporter(boolean showSkipped) {
     public void skipped(@Nonnull String path, @Nonnull String cause) {
         if (showSkipped) {
             LOG.info("Skipped {}: {}", path, cause);
@@ -78,7 +57,13 @@ public final class CoverageReporter {
 
         // Zero examined files takes precedence even when some paths were unreadable.
         if (counts.examined() == 0) {
-            String hint = counts.matchedIgnorePattern() ? ignoreHint : "";
+            String hint = "";
+            if (counts.matchedIgnorePattern()) {
+                hint =
+                        counts.target() == Target.DIRECTORY
+                                ? " Check --ignore and .cbomkitignore."
+                                : " Check --ignore.";
+            }
             return "No files examined: " + details + hint + skipHint;
         }
         if (counts.partial()) {
@@ -88,8 +73,12 @@ public final class CoverageReporter {
     }
 
     @Nonnull
-    private String describe(@Nonnull Counts counts) {
+    private static String describe(@Nonnull Counts counts) {
         // Omit zero counts, including the examined count on an empty scan.
+        String emptyTarget =
+                counts.target() == Target.DIRECTORY
+                        ? "the directory has no files"
+                        : "the image has no files";
         var parts = new StringJoiner("; ").setEmptyValue(emptyTarget);
         if (counts.examined() > 0) {
             String verb = counts.partial() ? "examined " : "Examined ";

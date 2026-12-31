@@ -50,10 +50,10 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
-import org.pqca.scan.file.CoverageReporter;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Target;
 import org.pqca.scan.file.image.ImageReference.Layout;
 import org.pqca.scan.file.image.ImageReference.Remote;
 
@@ -236,8 +236,7 @@ public final class ImageScanner implements ScannerPlugin {
             boolean retryAllowed)
             throws IOException {
         // Share coverage between the merged filesystem and the analyzer.
-        var reporter = CoverageReporter.forImage(files.showSkipped());
-        var coverage = new ScanCoverage(reporter::skipped);
+        var coverage = new ScanCoverage(Target.IMAGE, request.onSkip());
 
         // Apply layers in order, keeping archive paths inside the logical overlay.
         try (var filesystem = new LayerFilesystem(request.ignorePatterns(), coverage)) {
@@ -265,9 +264,7 @@ public final class ImageScanner implements ScannerPlugin {
             var analyzer = FileDetectors.forImage(files, coverage, findings);
             LOG.info("Scanning files in the final image filesystem...");
             filesystem.forEach(analyzer);
-            ScanMetadata metadata = analyzer.finish();
-            reporter.report(coverage.counts(), files.failOnPartial());
-            return metadata;
+            return analyzer.finish();
         }
     }
 }

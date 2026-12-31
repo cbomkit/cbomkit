@@ -35,6 +35,7 @@ import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Target;
 import org.pqca.scan.file.detect.FileContent;
 
 class JarSignatureDetectorTest {
@@ -133,7 +134,8 @@ class JarSignatureDetectorTest {
         // Use the production detector and post-processor order.
         var nodes = new ArrayList<INode>();
         var analyzer =
-                FileDetectors.forImage(new FileScanOptions(), new ScanCoverage(), nodes::addAll);
+                FileDetectors.forImage(
+                        new FileScanOptions(), new ScanCoverage(Target.IMAGE), nodes::addAll);
         for (var file : files) {
             analyzer.analyze(file);
         }

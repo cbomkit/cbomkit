@@ -80,14 +80,6 @@ public final class FileScanOptions {
                             "Fail on unreadable included paths in directory scans. Routine skips, including files over 4 MiB, do not trigger this flag. Image errors are always fatal.")
                     .build();
 
-    public boolean showSkipped() {
-        return Boolean.TRUE.equals(showSkipped.getValue());
-    }
-
-    public boolean failOnPartial() {
-        return Boolean.TRUE.equals(failOnPartial.getValue());
-    }
-
     public void configure(@Nonnull ScanOptions options) {
         options.addOption(showSkipped);
         options.addOption(failOnPartial);

@@ -78,6 +78,12 @@ final class ScanReports {
         var builder = new CbomBuilder(version).phase(scanner.defaultPhase());
         var metadata = scanner.scan(request, builder::add);
 
+        // For scanners that measure coverage, verify that the fixtures reached the detectors.
+        var coverage = metadata.coverage();
+        if (coverage != null) {
+            assertTrue(coverage.examined() > 0, coverage::toString);
+        }
+
         // Keep each report separate from the fixtures and any other scan of the same root.
         Path output = Files.createTempFile("cbomkit-report-", ".json");
         try {

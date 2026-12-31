@@ -164,7 +164,9 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 
 `FileDetectors.forDirectory` and `FileDetectors.forImage` configure one [`FileAnalyzer`](src/main/java/org/pqca/scan/file/detect/FileAnalyzer.java) per scan. The analyzer visits each file using the scanner's [`ReadPolicy`](src/main/java/org/pqca/scan/file/detect/ReadPolicy.java). Directory scans continue past unreadable files. A failure to read an extracted image file stops the scan. Detector failures always stop the scan.
 
-Traversal and analysis share one [`ScanCoverage`](src/main/java/org/pqca/scan/file/ScanCoverage.java). Its immutable `Counts` snapshot determines whether coverage is partial and whether the scan fails. [`CoverageReporter`](src/main/java/org/pqca/scan/file/CoverageReporter.java) logs skipped paths as they occur when `--show-skipped` is set and reports the final counts before the CLI writes the CBOM.
+Traversal and analysis share one [`ScanCoverage`](src/main/java/org/pqca/scan/file/ScanCoverage.java). `FileAnalyzer.finish()` returns [`ScanMetadata`](src/main/java/org/pqca/scan/ScanMetadata.java) with an immutable snapshot of the target type and counts. With `--show-skipped`, [`CoverageReporter`](src/main/java/org/pqca/scan/file/CoverageReporter.java) lists skipped paths as they occur. Before writing the CBOM, `ScanCommand` calls `CoverageReporter.report()` to log the summary or throw if the scan examined no files or `--fail-on-partial` rejects a partial scan.
+
+Post-processors contribute report properties and tools with `ScanContext.addProperty(name, value)` and `ScanContext.addTool(tool)`. The analyzer collects these contributions in order and uses the last value supplied for each property.
 
 To add a file detector, implement [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) in its own package under `scan.file.detect` and register it in [`FileDetectors.create`](src/main/java/org/pqca/scan/file/FileDetectors.java). Choose the narrowest context interface for `C`. Keep format-specific helpers package-private and detector packages independent of each other.
 
@@ -186,22 +188,27 @@ When upgrading `sonar-cryptography-lib`, check [quantum_safe.yaml](policies/quan
 
 1. Implement [`ScannerPlugin`](src/main/java/org/pqca/scan/ScannerPlugin.java) in a public class with a public no-argument constructor. Supply a unique command name, a one-line description, a target label, and a `scan(ScanRequest, Consumer<List<INode>>)` method. See the [example scanner](src/test/java/org/pqca/fixture/ExampleScanner.java).
 2. For a local scan, call [`request.targetDirectory(PathFilter.ALL)`](src/main/java/org/pqca/scan/ScanRequest.java) or pass a filter with scanner-specific exclusions. The returned `DirectoryTree` applies `.cbomkitignore` and `--ignore` and skips the generated CBOM. Use `tree.root()` for the resolved scan root. For a virtual filesystem, apply `request.ignorePatterns()` to its own paths.
-3. Pass batches of `com.ibm.mapper.model.INode` to `findings.accept(nodes)` as you scan. Supply file locations relative to the scan root, including module directories. Return [`ScanMetadata`](src/main/java/org/pqca/scan/ScanMetadata.java) for report properties and tools, or `ScanMetadata.EMPTY` if there are none.
+3. Pass batches of `com.ibm.mapper.model.INode` to `findings.accept(nodes)` as you scan. Supply file locations relative to the scan root, including module directories. Return [`ScanMetadata`](src/main/java/org/pqca/scan/ScanMetadata.java) with report properties, tools and any measured file coverage. Use `ScanMetadata.EMPTY` only if all three are absent.
 4. Register the fully qualified class name on its own line in `META-INF/services/org.pqca.scan.ScannerPlugin`. For a built-in scanner, update the [existing service file](src/main/resources/META-INF/services/org.pqca.scan.ScannerPlugin) and rebuild. For an external scanner, include the service file in its JAR and put that JAR and any extra dependencies in the development distribution’s `lib/` directory. `jpackage` fixes the classpath when it builds a release bundle.
 5. Run `cbomkit scan --help` with the packaged launcher to see the new command.
 
-[`ScanCommand`](src/main/java/org/pqca/command/ScanCommand.java) passes the output path to `ScanRequest` to exclude a previous report from local scans. After the scan succeeds, it passes the destination to [`CbomBuilder.write`](src/main/java/org/pqca/output/CbomBuilder.java). For a direct call:
+[`ScanCommand`](src/main/java/org/pqca/command/ScanCommand.java) passes the output path to `ScanRequest` to exclude a previous report from local scans. After the scan succeeds, it passes the destination to [`CbomBuilder.write`](src/main/java/org/pqca/output/CbomBuilder.java). Direct callers choose whether to accept partial results. This example accepts them if at least one file was examined:
 
 ```java
-var request = new ScanRequest(target, patterns, output);
+var request = new ScanRequest(target, patterns, output, (path, cause) -> {});
 var builder = new CbomBuilder(version).phase(scanner.defaultPhase());
 var metadata = scanner.scan(request, builder::add);
+if (metadata.coverage() != null && metadata.coverage().examined() == 0) {
+    throw new IOException("No files examined");
+}
 builder.tools(metadata.tools()).properties(metadata.properties()).write(output);
 ```
 
+Pass `null` for coverage when the scanner does not measure it. A file scan that examines zero files still returns counts. To apply the CLI's failure rules when counts are available, use `metadata.coverage().fails(failOnPartial)`. The fourth `ScanRequest` argument receives each skipped path relative to the scan root and its cause. The example discards these events. The coverage snapshot keeps no paths.
+
 The builder maps each batch as it arrives, combining occurrences and resolving relationships across batches. Finish sending findings before `scan` returns. If the scan fails, throw an exception so the CLI leaves any previous report intact.
 
-Use `ScanMetadata.of(properties, tools)` to report the tools used during a scan. Each `com.ibm.output.cyclondx.CBOMOptions.Tool` has a name, vendor and optional version. The CLI lists CBOMkit first and adds the supplied tools in order.
+`ScanMetadata` is now a record. Replace implementations, lambdas and calls to `ScanMetadata.of(properties, tools)` with `new ScanMetadata(properties, tools, coverage)` and rebuild the plugin. Each `com.ibm.output.cyclondx.CBOMOptions.Tool` has a name, vendor and optional version. The CLI lists CBOMkit first and adds the supplied tools in order.
 
 Plugins built against `Bom scan(ScanRequest)` must switch to the new method and be rebuilt. The CLI handles `--spec-version` and `--phase` separately from `ScanRequest`. If your scanner uses Sonar Cryptography, pass `findings` directly to `ScannerService.scan(projects, findings)`.
 

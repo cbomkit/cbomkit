@@ -27,6 +27,11 @@ import org.pqca.files.ScanFile;
 
 public final class ScanCoverage {
 
+    public enum Target {
+        DIRECTORY,
+        IMAGE
+    }
+
     public enum Reason {
         SYMLINK("symlink"),
         SPECIAL("special file"),
@@ -43,6 +48,7 @@ public final class ScanCoverage {
     }
 
     public record Counts(
+            @Nonnull Target target,
             long examined,
             long ignored,
             long pruned,
@@ -66,6 +72,7 @@ public final class ScanCoverage {
         }
     }
 
+    @Nonnull private final Target target;
     @Nonnull private final EnumMap<Reason, Long> reasons = new EnumMap<>(Reason.class);
     @Nonnull private final BiConsumer<String, String> onSkip;
     private long examined;
@@ -73,11 +80,12 @@ public final class ScanCoverage {
     private long pruned;
     private boolean matchedIgnorePattern;
 
-    public ScanCoverage() {
-        this((path, cause) -> {});
+    public ScanCoverage(@Nonnull Target target) {
+        this(target, (path, cause) -> {});
     }
 
-    public ScanCoverage(@Nonnull BiConsumer<String, String> onSkip) {
+    public ScanCoverage(@Nonnull Target target, @Nonnull BiConsumer<String, String> onSkip) {
+        this.target = target;
         this.onSkip = onSkip;
     }
 
@@ -122,6 +130,6 @@ public final class ScanCoverage {
 
     @Nonnull
     public Counts counts() {
-        return new Counts(examined, ignored, pruned, reasons, matchedIgnorePattern);
+        return new Counts(target, examined, ignored, pruned, reasons, matchedIgnorePattern);
     }
 }

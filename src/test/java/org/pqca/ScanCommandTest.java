@@ -19,11 +19,13 @@ package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.pqca.CliLogger.LOG;
 import static org.pqca.CommandResult.run;
 import static org.pqca.CommandResult.scan;
 import static org.pqca.ScanReports.JSON;
 import static org.pqca.ScanReports.locations;
 
+import jakarta.annotation.Nonnull;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.io.Writer;
@@ -31,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
@@ -40,14 +43,89 @@ import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.pqca.command.ScanCommand;
+import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.fixture.Pkcs7Bundles;
+import org.pqca.scan.ScanRequest;
+import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.file.ScanCoverage.Reason;
+import org.pqca.scan.file.ScanCoverage.Target;
+import org.pqca.scan.file.directory.DirectoryScanner;
+import org.pqca.scan.file.image.ImageScanner;
 
 class ScanCommandTest {
     private static final Path FILES = Path.of("src/test/resources/fixtures");
     @TempDir Path temp;
+
+    @ParameterizedTest
+    @EnumSource(Target.class)
+    void directFileScansReturnCoverageWithoutEnforcingCliPolicy(@Nonnull Target target)
+            throws Exception {
+        // Neither entry will reach a detector.
+        Path root = temp.resolve("root");
+        ScannerPlugin scanner;
+        if (target == Target.DIRECTORY) {
+            Files.createDirectory(root);
+            Files.createFile(root.resolve("empty"));
+            Files.writeString(root.resolve("ignored"), "text");
+            scanner = new DirectoryScanner();
+        } else {
+            OciImages.write(root, Map.of("empty", new byte[0], "ignored", "text".getBytes()));
+            scanner = new ImageScanner();
+        }
+
+        // Bind a writer to distinguish scanner progress from CLI coverage diagnostics.
+        var skipped = new HashMap<String, String>();
+        var patterns = IgnorePatterns.of(List.of("ignored"));
+        var request = new ScanRequest(root.toString(), patterns, null, skipped::put);
+        var log = new StringWriter();
+        var metadata =
+                LOG.withWriter(new PrintWriter(log), () -> scanner.scan(request, nodes -> fail()));
+
+        // A direct caller receives the counts and can decide whether to publish.
+        var coverage = metadata.coverage();
+        assertNotNull(coverage);
+        assertEquals(target, coverage.target());
+        assertEquals(0, coverage.examined());
+        assertEquals(1, coverage.ignored());
+        assertEquals(Map.of(Reason.EMPTY, 1L), coverage.reasons());
+        assertEquals(Map.of("empty", "empty"), skipped);
+        assertFalse(log.toString().contains("Skipped "));
+        assertFalse(log.toString().contains("No files examined"));
+    }
+
+    @Test
+    void skippedPathsAreOnlyPrintedForTheInvocationThatRequestedThem() throws Exception {
+        // Reuse the same command and writer for a verbose scan and a default scan.
+        var err = new StringWriter();
+        var cli = Main.commandLine().setErr(new PrintWriter(err));
+        Path root = Files.createDirectory(temp.resolve("root"));
+        Files.createFile(root.resolve("private.txt"));
+        String output = temp.resolve("report.json").toString();
+        String error = "[ERROR] No files examined: skipped 1 (1 empty).";
+
+        // The first invocation prints the path once, before the failure.
+        assertEquals(
+                1, cli.execute("scan", "dir", root.toString(), "-o", output, "--show-skipped"));
+        assertEquals(
+                List.of("[INFO] Skipped private.txt: empty", error),
+                err.toString().lines().toList());
+
+        // The next invocation has fresh counts and only suggests how to see the paths.
+        err.getBuffer().setLength(0);
+        assertEquals(1, cli.execute("scan", "dir", root.toString(), "-o", output));
+        assertEquals(error + " Use --show-skipped for paths.", err.toString().strip());
+
+        // Explicitly disabling the flag must also keep paths private.
+        err.getBuffer().setLength(0);
+        assertEquals(
+                1,
+                cli.execute("scan", "dir", root.toString(), "-o", output, "--show-skipped=false"));
+        assertEquals(error + " Use --show-skipped for paths.", err.toString().strip());
+    }
 
     @Test
     void hardLinksToReportAndIgnoreFileAreExcluded(@TempDir Path root) throws Exception {
