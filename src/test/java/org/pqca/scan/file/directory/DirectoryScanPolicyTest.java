@@ -22,27 +22,26 @@ import static org.junit.jupiter.api.Assumptions.*;
 
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.HashMap;
 import java.util.List;
-import java.util.concurrent.Callable;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.pqca.CliLogger;
 import org.pqca.files.DirectoryTree;
 import org.pqca.files.ExcludedFile;
 import org.pqca.files.FileTree;
 import org.pqca.files.PathFilter;
-import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
 import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.scan.ScanRequest;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Reason;
 import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.FileAnalyzer;
 
@@ -54,7 +53,7 @@ class DirectoryScanPolicyTest {
         // Simulate an analyzer failure after traversal has successfully located the file.
         Files.writeString(temp.resolve("file"), "hello");
         var target = new ScanRequest(temp.toString()).resolveLocalDirectory();
-        var coverage = new ScanCoverage(false);
+        var coverage = new ScanCoverage();
         var error = new IOException("detection failed");
         FileTree.Visitor visitor =
                 file -> {
@@ -77,7 +76,8 @@ class DirectoryScanPolicyTest {
         Path plain = Files.writeString(root.resolve("plain"), "hello");
         Path file = Files.writeString(root.resolve("entry"), "text");
         var listed = Files.readAttributes(file, BasicFileAttributes.class);
-        var coverage = new ScanCoverage(true);
+        var skipped = new HashMap<String, String>();
+        var coverage = new ScanCoverage(skipped::put);
         var policy = policyWithoutFileKeys(root, excluded, coverage);
         var visitor = analyzer(coverage);
         visitor.visit(new ScanFile("plain", plain, Files.size(plain), root));
@@ -86,19 +86,15 @@ class DirectoryScanPolicyTest {
         Files.delete(file);
         Files.createSymbolicLink(file, excluded);
         assertTrue(policy.include("entry", file, listed));
-        String message =
-                log(() -> {
-                    visitor.visit(new ScanFile("entry", file, listed.size(), root));
-                    return null;
-                });
+        visitor.visit(new ScanFile("entry", file, listed.size(), root));
 
         // The read policy must see the replacement even when the link points to an exclusion.
-        assertEquals("[INFO] Skipped entry: replaced", message);
+        assertEquals(Map.of("entry", "replaced"), skipped);
         var counts = coverage.counts();
         assertEquals(1, counts.examined());
         assertEquals(0, counts.ignored());
-        assertTrue(counts.fails(true));
-        assertFalse(counts.fails(false));
+        assertEquals(Map.of(Reason.UNREADABLE, 1L), counts.reasons());
+        assertTrue(counts.partial());
     }
 
     @ParameterizedTest
@@ -110,7 +106,7 @@ class DirectoryScanPolicyTest {
         Path alias = Files.createLink(root.resolve("alias"), report);
         Path file = Files.writeString(root.resolve("b"), "text");
         var attrs = Files.readAttributes(file, BasicFileAttributes.class);
-        var coverage = new ScanCoverage(false);
+        var coverage = new ScanCoverage();
 
         // Confirm that the fallback recognizes the alias before either path disappears.
         var policy = policyWithoutFileKeys(root, report, coverage);
@@ -118,6 +114,7 @@ class DirectoryScanPolicyTest {
                 policy.include(
                         "alias", alias, Files.readAttributes(alias, BasicFileAttributes.class)));
         assertEquals(1, coverage.counts().ignored());
+        assertFalse(coverage.counts().matchedIgnorePattern());
 
         // Either side of the comparison can disappear after the walk lists it.
         Files.delete(root.resolve(deleted));
@@ -153,28 +150,18 @@ class DirectoryScanPolicyTest {
         var target = new ScanRequest(temp.toString()).resolveLocalDirectory();
         Path sub = Files.createDirectory(target.root().resolve("sub"));
         Files.writeString(sub.resolve("key"), "text");
-        var coverage = new ScanCoverage(true);
+        var skipped = new HashMap<String, String>();
+        var coverage = new ScanCoverage(skipped::put);
         var policy = new DirectoryScanPolicy(target, coverage);
         new DirectoryTree(target.root(), policy).forEach(analyzer(coverage));
 
         // Keep the earlier result and report a partial scan without disclosing the error text.
-        String log =
-                log(() -> {
-                    policy.listingFailed("sub", new IOException("/secret/path"));
-                    return null;
-                });
-        assertEquals("[INFO] Skipped sub: cannot read", log);
+        policy.listingFailed("sub", new IOException("/secret/path"));
+        assertEquals(Map.of("sub", "cannot read"), skipped);
         var counts = coverage.counts();
         assertEquals(1, counts.examined());
+        assertEquals(Map.of(Reason.UNREADABLE_DIRECTORY, 1L), counts.reasons());
         assertTrue(counts.partial());
-        assertTrue(counts.fails(true));
-        assertFalse(counts.fails(false));
-        assertEquals(
-                "[WARN] Partial scan: examined 1 file; skipped 1 (1 unreadable directory).",
-                log(() -> {
-                    coverage.check(false, false);
-                    return null;
-                }));
 
         // The root itself must be listed completely.
         assertEquals(
@@ -191,8 +178,7 @@ class DirectoryScanPolicyTest {
         Path root = Files.createDirectory(temp.resolve("root")).toRealPath();
         assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
         var target = new ScanRequest(root.toString()).resolveLocalDirectory();
-        var tree =
-                new DirectoryTree(root, new DirectoryScanPolicy(target, new ScanCoverage(false)));
+        var tree = new DirectoryTree(root, new DirectoryScanPolicy(target, new ScanCoverage()));
 
         // Fail the walk itself, after the ignore file lookup.
         var before = Files.getPosixFilePermissions(root);
@@ -236,12 +222,5 @@ class DirectoryScanPolicyTest {
         return assertThrows(
                         IOException.class, () -> new DirectoryScanner().scan(request, nodes -> {}))
                 .getMessage();
-    }
-
-    @Nonnull
-    private static String log(@Nonnull Callable<?> action) throws Exception {
-        var log = new StringWriter();
-        CliLogger.LOG.withWriter(new PrintWriter(log), action);
-        return log.toString().strip();
     }
 }

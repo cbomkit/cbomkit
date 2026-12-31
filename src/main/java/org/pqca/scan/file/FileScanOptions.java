@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import org.pqca.files.ScanCoverage;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.file.detect.credentials.Confidence;
 import picocli.CommandLine.Model.OptionSpec;
@@ -65,12 +64,15 @@ public final class FileScanOptions {
                                     + "Repeat to add paths.")
                     .build();
 
+    @Nonnull
     private final OptionSpec showSkipped =
             OptionSpec.builder("--show-skipped")
                     .type(boolean.class)
                     .description(
                             "List skipped paths and causes on stderr. Exposes file and directory names.")
                     .build();
+
+    @Nonnull
     private final OptionSpec failOnPartial =
             OptionSpec.builder("--fail-on-partial")
                     .type(boolean.class)
@@ -78,8 +80,8 @@ public final class FileScanOptions {
                             "Fail on unreadable included paths in directory scans. Routine skips, including files over 4 MiB, do not trigger this flag. Image errors are always fatal.")
                     .build();
 
-    public ScanCoverage coverage() {
-        return new ScanCoverage(Boolean.TRUE.equals(showSkipped.getValue()));
+    public boolean showSkipped() {
+        return Boolean.TRUE.equals(showSkipped.getValue());
     }
 
     public boolean failOnPartial() {

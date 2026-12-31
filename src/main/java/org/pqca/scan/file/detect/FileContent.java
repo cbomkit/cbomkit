@@ -32,8 +32,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
+import org.pqca.scan.file.ScanCoverage;
 
 /**
  * The contents of one scanned file or decoded field, classified as binary or UTF-8 text.
@@ -74,10 +74,13 @@ public final class FileContent {
     /** Reads a file that a detector can analyze, or nothing for empty and oversized files. */
     @Nonnull
     public static Optional<FileContent> read(@Nonnull ScanFile file) throws IOException {
-        return read(file, new ScanCoverage(false));
+        return read(file, new ScanCoverage());
     }
 
-    static Optional<FileContent> read(ScanFile file, ScanCoverage coverage) throws IOException {
+    @Nonnull
+    static Optional<FileContent> read(@Nonnull ScanFile file, @Nonnull ScanCoverage coverage)
+            throws IOException {
+        // Avoid opening files already known to be empty or oversized.
         long size =
                 file.size() >= 0
                         ? file.size()
@@ -86,6 +89,8 @@ public final class FileContent {
                                         BasicFileAttributes.class,
                                         LinkOption.NOFOLLOW_LINKS)
                                 .size();
+
+        // The file may have grown or shrunk since the walk read its attributes.
         if (isScannableSize(size)) {
             try (InputStream input = file.open()) {
                 byte[] bytes = input.readNBytes((int) MAX_SIZE + 1);
@@ -94,6 +99,8 @@ public final class FileContent {
                 size = bytes.length;
             }
         }
+
+        // Record one skip using the most recent size.
         coverage.skip(
                 file.path(), size == 0 ? ScanCoverage.Reason.EMPTY : ScanCoverage.Reason.LARGE);
         return Optional.empty();

@@ -24,9 +24,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.pqca.files.FileTree;
-import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
 import org.pqca.scan.ScanMetadata;
+import org.pqca.scan.file.ScanCoverage;
 
 /**
  * Streams findings from one file tree. Create a visitor for each scan and call {@link #finish()}
@@ -64,7 +64,7 @@ public final class FileAnalyzer implements FileTree.Visitor {
 
     @Override
     public void visit(@Nonnull ScanFile file) throws IOException {
-        readAndAnalyze(file, new ScanCoverage(false), ReadPolicy.FAIL_FAST);
+        readAndAnalyze(file, new ScanCoverage(), ReadPolicy.FAIL_FAST);
     }
 
     public enum ReadPolicy {
@@ -73,12 +73,15 @@ public final class FileAnalyzer implements FileTree.Visitor {
         IMAGE
     }
 
-    public FileTree.Visitor visitor(ScanCoverage coverage, ReadPolicy policy) {
+    @Nonnull
+    public FileTree.Visitor visitor(@Nonnull ScanCoverage coverage, @Nonnull ReadPolicy policy) {
         return file -> readAndAnalyze(file, coverage, policy);
     }
 
-    private void readAndAnalyze(ScanFile file, ScanCoverage coverage, ReadPolicy policy)
+    private void readAndAnalyze(
+            @Nonnull ScanFile file, @Nonnull ScanCoverage coverage, @Nonnull ReadPolicy policy)
             throws IOException {
+        // Only directory scans can continue after an included file becomes unreadable.
         Optional<FileContent> content;
         try {
             content = FileContent.read(file, coverage);
@@ -86,10 +89,12 @@ public final class FileAnalyzer implements FileTree.Visitor {
             if (policy == ReadPolicy.FAIL_FAST) throw error;
             if (policy == ReadPolicy.IMAGE)
                 throw new IOException(file.path() + ": cannot read the extracted file");
-            coverage.readFailure(file, error);
+            coverage.unreadableFile(file, error);
             return;
         }
         if (content.isEmpty()) return;
+
+        // Count the file only after every applicable detector has finished.
         try {
             analyze(content.get());
         } catch (IOException | RuntimeException | Error failure) {

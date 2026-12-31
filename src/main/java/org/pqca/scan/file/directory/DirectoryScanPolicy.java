@@ -29,10 +29,10 @@ import org.pqca.files.DirectoryTree;
 import org.pqca.files.ExcludedFile;
 import org.pqca.files.FileErrors;
 import org.pqca.files.PathFilter;
-import org.pqca.files.ScanCoverage;
-import org.pqca.files.ScanCoverage.Reason;
 import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.scan.ScanRequest.LocalDirectory;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Reason;
 
 /** Apply directory scan exclusions and account for entries that never reach the detectors. */
 record DirectoryScanPolicy(
@@ -73,7 +73,7 @@ record DirectoryScanPolicy(
         // Only regular files can alias the report or the root ignore file.
         for (var exclusion : excluded) {
             if (exclusion.matches(root, file, attrs.fileKey())) {
-                coverage.ignored(false);
+                coverage.excludedScanFile();
                 return false;
             }
         }
@@ -82,10 +82,17 @@ record DirectoryScanPolicy(
 
     private boolean ignored(@Nonnull String path) {
         // Only user exclusions warrant a hint about changing ignore patterns.
-        boolean matched = patterns.ignoresFile(path);
-        if (!matched && inputs.test(path)) return false;
-        coverage.ignored(matched);
-        return true;
+        if (patterns.ignoresFile(path)) {
+            coverage.ignoredByPattern();
+            return true;
+        }
+
+        // The input filter excludes the report and ignore file by their exact paths.
+        if (!inputs.test(path)) {
+            coverage.excludedScanFile();
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -100,13 +107,13 @@ record DirectoryScanPolicy(
 
         // A file-only pattern cannot exclude an entry whose type is unknown.
         if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && ignored(path)) return;
-        coverage.unreadable(path, false, error);
+        coverage.unreadableFile(path, error);
     }
 
     @Override
     public void listingFailed(@Nonnull String path, @Nonnull IOException error) throws IOException {
         // Keep files examined before a failed listing, unless it was the scan root.
         if (path.isEmpty()) throw FileErrors.readFailure(".", error);
-        coverage.unreadable(path, true, error);
+        coverage.unreadableDirectory(path, error);
     }
 }

@@ -36,10 +36,10 @@ import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.io.file.PathUtils;
 import org.pqca.files.FileTree;
-import org.pqca.files.ScanCoverage;
-import org.pqca.files.ScanCoverage.Reason;
 import org.pqca.files.ScanFile;
 import org.pqca.files.ignore.IgnorePatterns;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Reason;
 import org.pqca.scan.file.detect.FileContent;
 
 final class LayerFilesystem implements FileTree, AutoCloseable {
@@ -270,17 +270,23 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
     /** Visits scannable regular files that survive every layer, by their path in the image. */
     @Override
     public void forEach(@Nonnull Visitor visitor) throws IOException {
-        forEach(visitor, IgnorePatterns.NONE, new ScanCoverage(false));
+        forEach(visitor, IgnorePatterns.NONE, new ScanCoverage());
     }
 
-    void forEach(Visitor visitor, IgnorePatterns patterns, ScanCoverage coverage)
+    void forEach(
+            @Nonnull Visitor visitor,
+            @Nonnull IgnorePatterns patterns,
+            @Nonnull ScanCoverage coverage)
             throws IOException {
         for (Entry entry : visible.values()) {
+            // Apply ignore patterns to each surviving path before counting routine skips.
             if (entry.kind == Kind.DIRECTORY) continue;
             if (patterns.ignoresFile(entry.name)) {
-                coverage.ignored(true);
+                coverage.ignoredByPattern();
                 continue;
             }
+
+            // Only extracted regular files reach the analyzer.
             switch (entry.kind) {
                 case FILE ->
                         visitor.visit(new ScanFile(entry.name, Objects.requireNonNull(entry.body)));

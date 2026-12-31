@@ -33,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -44,7 +45,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.pqca.files.ScanCoverage;
 import org.pqca.files.ScanFile;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
@@ -52,6 +52,8 @@ import org.pqca.output.CbomBuilder;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Reason;
 import org.pqca.scan.file.detect.der.DerDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
@@ -62,7 +64,7 @@ class FileAnalyzerTest {
     void missingExtractedFileIsFatalAndDoesNotExposeSpool(@TempDir Path root) {
         var visitor =
                 newAnalyzer(root, nodes -> {})
-                        .visitor(new ScanCoverage(false), FileAnalyzer.ReadPolicy.IMAGE);
+                        .visitor(new ScanCoverage(), FileAnalyzer.ReadPolicy.IMAGE);
         var file = new ScanFile("etc/key", root.resolve("spool-123"));
         assertEquals(
                 "etc/key: cannot read the extracted file",
@@ -71,6 +73,7 @@ class FileAnalyzerTest {
 
     @Test
     void detectorErrorsDoNotCountAsReadFailures(@TempDir Path root) throws Exception {
+        // The file can be read, but detection fails before the scan can count it.
         Detector<Detector.Findings> broken =
                 (file, context) -> {
                     throw new IOException("private data");
@@ -81,12 +84,17 @@ class FileAnalyzerTest {
                         DetectorChain.EMPTY,
                         List.of(),
                         nodes -> {});
-        var coverage = new ScanCoverage(false);
+        var coverage = new ScanCoverage();
         var visitor = analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
         var file = new ScanFile("bad\nname", Files.writeString(root.resolve("input"), "hello"));
+
+        // Fatal errors leave the coverage totals unchanged.
         assertEquals(
                 "bad\nname: detection failed",
                 assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
+        var counts = coverage.counts();
+        assertEquals(0, counts.examined());
+        assertEquals(0, counts.skipped());
     }
 
     @Test
@@ -120,7 +128,7 @@ class FileAnalyzerTest {
                         }),
                         nodes -> {});
         var file = new ScanFile("crafted.der", Files.writeString(root.resolve("input"), "hello"));
-        var visitor = analyzer.visitor(new ScanCoverage(false), FileAnalyzer.ReadPolicy.DIRECTORY);
+        var visitor = analyzer.visitor(new ScanCoverage(), FileAnalyzer.ReadPolicy.DIRECTORY);
         assertEquals(
                 "crafted.der: detection failed",
                 assertThrows(IOException.class, () -> visitor.visit(file)).getMessage());
@@ -131,36 +139,39 @@ class FileAnalyzerTest {
 
     @Test
     void replacedFileIsNeverFollowed(@TempDir Path root) throws Exception {
-        var coverage = new ScanCoverage(true);
+        // Visit a readable file and then a link pointing to the same file.
+        var skipped = new HashMap<String, String>();
+        var coverage = new ScanCoverage(skipped::put);
         var visitor =
                 newAnalyzer(root, nodes -> {}).visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
         var target = Files.writeString(root.resolve("target"), "text");
         visitor.visit(new ScanFile("good", target));
         var alias = Files.createSymbolicLink(root.resolve("alias"), target);
-        var log = new java.io.StringWriter();
-        org.pqca.CliLogger.LOG.withWriter(
-                new java.io.PrintWriter(log),
-                () -> {
-                    visitor.visit(new ScanFile("alias", alias, 4));
-                    return null;
-                });
-        assertTrue(log.toString().contains("Skipped alias: replaced"), log::toString);
-        assertEquals(
-                "Partial scan: examined 1 file; skipped 1 (1 unreadable).",
-                assertThrows(IOException.class, () -> coverage.check(false, true)).getMessage());
+        visitor.visit(new ScanFile("alias", alias, 4));
+
+        // The target was examined once, and the alias counted as unreadable.
+        assertEquals(Map.of("alias", "replaced"), skipped);
+        var counts = coverage.counts();
+        assertEquals(1, counts.examined());
+        assertEquals(Map.of(Reason.UNREADABLE, 1L), counts.reasons());
+        assertTrue(counts.partial());
     }
 
     @Test
     void secondSizeCheckHandlesGrowthAndTruncation(@TempDir Path root) throws Exception {
-        var coverage = new ScanCoverage(false);
+        // The listing gave both files an eligible size.
+        var coverage = new ScanCoverage();
         var visitor =
                 newAnalyzer(root, nodes -> {}).visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY);
         visitor.visit(new ScanFile("shrunk", Files.createFile(root.resolve("zero")), 1));
         visitor.visit(
                 new ScanFile("grew", Files.write(root.resolve("large"), new byte[4194305]), 1));
-        assertEquals(
-                "No files examined: skipped 2 (1 empty, 1 over 4 MiB). Use --show-skipped for paths.",
-                assertThrows(IOException.class, () -> coverage.check(false, true)).getMessage());
+
+        // Classify skips using the bytes actually read.
+        var counts = coverage.counts();
+        assertEquals(0, counts.examined());
+        assertEquals(Map.of(Reason.EMPTY, 1L, Reason.LARGE, 1L), counts.reasons());
+        assertFalse(counts.partial());
     }
 
     private static FileAnalyzer newAnalyzer(Path root, Consumer<List<INode>> findings) {

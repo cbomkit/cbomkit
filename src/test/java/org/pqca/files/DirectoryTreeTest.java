@@ -22,8 +22,6 @@ import static org.junit.jupiter.api.Assumptions.*;
 
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -32,12 +30,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.Callable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.pqca.CliLogger;
 import org.pqca.scan.ScanRequest;
 
 class DirectoryTreeTest {
@@ -163,38 +157,12 @@ class DirectoryTreeTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void hintsNameTheExclusionsEachScannerUses(boolean image) {
-        var coverage = new ScanCoverage(false);
-        coverage.ignored(true);
-        coverage.skip("empty", ScanCoverage.Reason.EMPTY);
-        assertEquals(
-                "No files examined: ignored 1; skipped 1 (1 empty). "
-                        + (image ? "Check --ignore." : "Check --ignore and .cbomkitignore.")
-                        + " Use --show-skipped for paths.",
-                assertThrows(IOException.class, () -> coverage.check(image, false)).getMessage());
-    }
-
     @Nonnull
     private Path root() throws IOException {
         return Files.createDirectory(temp.resolve("root")).toRealPath();
     }
 
-    private static void assertReplaced(@Nonnull ScanFile file, @Nonnull IOException error)
-            throws Exception {
-        assertEquals(
-                "[INFO] Skipped " + file.path() + ": replaced",
-                log(() -> {
-                    new ScanCoverage(true).readFailure(file, error);
-                    return null;
-                }));
-    }
-
-    @Nonnull
-    private static String log(@Nonnull Callable<?> action) throws Exception {
-        var log = new StringWriter();
-        CliLogger.LOG.withWriter(new PrintWriter(log), action);
-        return log.toString().strip();
+    private static void assertReplaced(@Nonnull ScanFile file, @Nonnull IOException error) {
+        assertEquals("replaced", FileErrors.cause(error, file));
     }
 }

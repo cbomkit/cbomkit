@@ -33,12 +33,12 @@ public final class FileErrors {
     }
 
     @Nonnull
-    static String cause(@Nonnull IOException error) {
+    public static String cause(@Nonnull IOException error) {
         return cause(error, null);
     }
 
     @Nonnull
-    static String cause(@Nonnull IOException error, @Nullable ScanFile file) {
+    public static String cause(@Nonnull IOException error, @Nullable ScanFile file) {
         // Preserve specific filesystem errors even if the path has since changed.
         if (error instanceof AccessDeniedException) return "permission denied";
         if (error instanceof NoSuchFileException) return "disappeared";

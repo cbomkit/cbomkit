@@ -153,7 +153,7 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | `files.ignore` | Reading `.cbomkitignore`, parsing ignore patterns, and matching globs |
 | `scan` | Scanner plugin interface, shared scan options, scan request and metadata |
 | `scan.code` | Git metadata, languages, and module assignment for the upstream analyzers |
-| `scan.file` | Options and detector registration shared by the directory and image scanners |
+| `scan.file` | Options, scan coverage, and detector registration shared by the directory and image scanners |
 | `scan.file.directory` | `DirectoryScanner` and its `DirectoryScanPolicy` for exclusions and recoverable traversal errors |
 | `scan.file.image` | Image references, manifest selection, layer application, and the final filesystem |
 | [`scan.file.detect`](src/main/java/org/pqca/scan/file/detect/) | File analysis, format-specific detectors, and scan-wide post-processing |
@@ -161,6 +161,8 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | `output` | CBOM generation and JSON publication in the selected CycloneDX version |
 
 [`DirectoryTree`](src/main/java/org/pqca/files/DirectoryTree.java) walks the filesystem. Its default `RegularFiles` policy applies a path filter and stops on traversal errors. `scan dir` supplies a [`DirectoryScanPolicy`](src/main/java/org/pqca/scan/file/directory/DirectoryScanPolicy.java) to count skipped entries and continue past unreadable files and subdirectories. Both policies implement `DirectoryTree.TraversalPolicy`.
+
+Directory and image scanners share one [`ScanCoverage`](src/main/java/org/pqca/scan/file/ScanCoverage.java) per scan across traversal and analysis. Its immutable `Counts` snapshot determines whether coverage is partial and whether the scan fails. [`CoverageReporter`](src/main/java/org/pqca/scan/file/CoverageReporter.java) logs skipped paths as they occur when `--show-skipped` is set and reports the final counts before the CLI writes the CBOM.
 
 To add a file detector, implement [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) in its own package under `scan.file.detect` and register it in [`FileDetectors.create`](src/main/java/org/pqca/scan/file/FileDetectors.java). Choose the narrowest context interface for `C`. Keep format-specific helpers package-private and detector packages independent of each other.
 

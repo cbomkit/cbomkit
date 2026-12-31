@@ -50,8 +50,10 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.file.CoverageReporter;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.ScanCoverage;
 import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.image.ImageReference.Layout;
 import org.pqca.scan.file.image.ImageReference.Remote;
@@ -262,13 +264,14 @@ public final class ImageScanner implements ScannerPlugin {
 
             // Apply exclusions to the surviving paths after merging all layers.
             LOG.info("Scanning files in the final image filesystem...");
-            var coverage = files.coverage();
+            var reporter = CoverageReporter.forImage(files.showSkipped());
+            var coverage = new ScanCoverage(reporter::skipped);
             filesystem.forEach(
                     analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.IMAGE),
                     request.ignorePatterns(),
                     coverage);
             ScanMetadata metadata = analyzer.finish();
-            coverage.check(true, files.failOnPartial());
+            reporter.report(coverage.counts(), files.failOnPartial());
             return metadata;
         }
     }
