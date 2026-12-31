@@ -51,6 +51,16 @@ On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `PO
 
 Unlike 3.0.0-beta.3, `scan dir` and `scan image` exit with code 1 when they examine no files. A scan can succeed with zero findings. A file counts as examined once it has been read in full and all detectors have finished.
 
+“Examined” does not guarantee that a file was decoded as text. Text detectors require valid UTF-8 without NUL characters. For example, a UTF-16 PEM certificate can count as examined without producing a certificate finding or a skip warning. The file does not appear in `--show-skipped` output and does not trigger `--fail-on-partial`.
+
+For a certificate known to be UTF-16 with a byte order mark, scan a UTF-8 copy in a separate directory. The reported path refers to the copy.
+
+```sh
+work=$(mktemp -d)
+iconv -f UTF-16 -t UTF-8 cert.pem > "$work/cert.pem" &&
+  cbomkit scan dir "$work" -o converted.json
+```
+
 The summary on stderr counts examined files, ignored entries and skips by reason. An excluded directory counts once as pruned during a directory walk. In an image each excluded non-directory entry in the final filesystem counts as ignored. Directory scans ignore the root ignore file, the previous report and their hard links.
 
 - Empty files, files over 4 MiB, symbolic links and special files are routine skips. Exactly 4 MiB is eligible.
@@ -77,7 +87,7 @@ cbomkit scan image docker.io/library/nginx:alpine -o image.json
 
 The first pull is anonymous. On HTTP `401`, `403`, `404` or `429`, the scanner retries with credentials configured for [ORAS](https://github.com/oras-project/oras-java). Explicit `http://` references stay anonymous.
 
-The scanner uses temporary disk space to apply plain, gzip or zstd tar layers in order. It handles replacements, whiteouts, opaque directories and regular-file hard links. Only the [final filesystem](https://github.com/opencontainers/image-spec/blob/main/layer.md) is scanned. No Docker daemon is required.
+The scanner uses temporary disk space to apply plain, gzip or zstd tar layers in order. It handles replacements, whiteouts, opaque directories and regular-file hard links. Only the [final filesystem](https://github.com/opencontainers/image-spec/blob/main/layer.md) is scanned. A file deleted or replaced by a later layer can still be present in an earlier layer, so a clean report cannot rule out sensitive material in the layer history. No Docker daemon is required.
 
 ## Ignoring files and directories
 
