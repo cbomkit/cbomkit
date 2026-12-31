@@ -43,7 +43,6 @@ import org.pqca.scan.file.ScanCoverage.Reason;
 import org.pqca.scan.file.detect.FileContent;
 
 final class LayerFilesystem implements FileTree, AutoCloseable {
-    /** Only these layer errors can be passed to the CLI without exposing library messages. */
     static final class InvalidLayer extends IOException {
         InvalidLayer(String message) {
             super(message);

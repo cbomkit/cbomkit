@@ -209,7 +209,6 @@ public final class ImageScanner implements ScannerPlugin {
         return Files.newInputStream(archive, StandardOpenOption.DELETE_ON_CLOSE);
     }
 
-    /** Describe a layer failure without repeating library messages, which can contain paths. */
     @Nonnull
     static String layerCause(@Nonnull Exception error) {
         // Prefer the registry's HTTP status when available.

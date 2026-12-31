@@ -32,16 +32,13 @@ import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Set;
 
-/** Platform-specific checks for opening a scanned file. */
 record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
-    /** The path no longer leads to a regular file through real directories. */
     static final class ReplacedException extends IOException {
         private ReplacedException() {
             super("replaced");
         }
     }
 
-    /** Open the file without following a link in any path component below the root. */
     @Nonnull
     InputStream open() throws IOException {
         // Extracted image files have no scan root to walk.
@@ -59,7 +56,6 @@ record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
         return openChecked();
     }
 
-    /** Takes ownership of the root stream and closes each directory after opening its child. */
     @Nonnull
     private static InputStream openSecurely(
             @Nonnull SecureDirectoryStream<Path> parent, @Nonnull Path relative)
@@ -109,7 +105,6 @@ record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
         }
     }
 
-    /** Checks the current path and file type without comparing file identities. */
     boolean isRegularFile() {
         try {
             requireRegular();

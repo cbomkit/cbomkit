@@ -64,7 +64,6 @@ public final class CliLogger {
         }
     }
 
-    /** Startup, usage and command failures are reported outside the scan's writer binding. */
     @Nonnull
     static String errorMessage(@Nonnull Throwable error) {
         return format(Level.ERROR, "{}", error.getMessage());

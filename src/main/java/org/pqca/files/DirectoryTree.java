@@ -27,7 +27,6 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 
-/** Walk a local directory without following links, passing regular files to the visitor. */
 public final class DirectoryTree implements FileTree {
     @Nonnull private final Path root;
     @Nonnull private final TraversalPolicy policy;
@@ -41,11 +40,9 @@ public final class DirectoryTree implements FileTree {
         this.policy = policy;
     }
 
-    /** Select entries by root-relative path and decide which traversal failures stop the walk. */
     public interface TraversalPolicy {
         boolean enter(@Nonnull String path);
 
-        /** Called for every non-directory entry, including links and special files. */
         boolean include(
                 @Nonnull String path, @Nonnull Path file, @Nonnull BasicFileAttributes attrs);
 

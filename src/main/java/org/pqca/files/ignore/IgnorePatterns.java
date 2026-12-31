@@ -46,7 +46,6 @@ public final class IgnorePatterns {
 
     private record Pattern(@Nonnull String glob, boolean anchored) {}
 
-    /** An invalid ignore pattern or a symbolic link in place of the ignore file. */
     public static final class InvalidPatternException extends IllegalArgumentException {
         InvalidPatternException(@Nonnull String message) {
             super(message);

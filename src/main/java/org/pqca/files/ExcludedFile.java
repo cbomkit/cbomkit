@@ -27,7 +27,6 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The identity of a file whose other names must also be excluded from a directory scan. */
 public record ExcludedFile(@Nonnull Path path, @Nullable Object key) {
     @Nonnull
     public static List<ExcludedFile> existing(@Nonnull List<Path> paths) throws IOException {

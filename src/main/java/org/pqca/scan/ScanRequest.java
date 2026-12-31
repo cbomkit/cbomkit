@@ -72,7 +72,6 @@ public final class ScanRequest {
         return new DirectoryTree(directory.root(), directory.excludeScanFiles(filter));
     }
 
-    /** Keep the user patterns separate from the files used by the scan itself. */
     public record LocalDirectory(
             @Nonnull Path root,
             @Nonnull IgnorePatterns patterns,
@@ -89,7 +88,6 @@ public final class ScanRequest {
         }
     }
 
-    /** Resolve the inputs for a scanner that supplies its own traversal policy. */
     @Nonnull
     public LocalDirectory resolveLocalDirectory() throws IOException {
         // Resolve the root before reading the ignore file or comparing paths.

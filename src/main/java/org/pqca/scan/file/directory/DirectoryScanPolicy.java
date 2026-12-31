@@ -34,7 +34,6 @@ import org.pqca.scan.ScanRequest.LocalDirectory;
 import org.pqca.scan.file.ScanCoverage;
 import org.pqca.scan.file.ScanCoverage.Reason;
 
-/** Apply directory scan exclusions and account for entries that never reach the detectors. */
 record DirectoryScanPolicy(
         @Nonnull Path root,
         @Nonnull IgnorePatterns patterns,

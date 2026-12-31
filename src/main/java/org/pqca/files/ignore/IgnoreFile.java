@@ -32,7 +32,6 @@ import java.util.List;
 import org.pqca.files.FileErrors;
 import org.pqca.files.ignore.IgnorePatterns.InvalidPatternException;
 
-/** Loads the ignore file at the root of a local directory or checkout. */
 public final class IgnoreFile {
     @Nonnull public static final String FILE_NAME = ".cbomkitignore";
 

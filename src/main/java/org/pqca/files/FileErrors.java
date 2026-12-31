@@ -23,7 +23,6 @@ import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.NoSuchFileException;
 
-/** Describe read failures without exposing paths or contents from filesystem exceptions. */
 public final class FileErrors {
     private FileErrors() {}
 

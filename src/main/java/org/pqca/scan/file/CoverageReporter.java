@@ -25,7 +25,6 @@ import java.util.StringJoiner;
 import org.pqca.scan.file.ScanCoverage.Counts;
 import org.pqca.scan.file.ScanCoverage.Reason;
 
-/** Reports skipped paths during a scan and the final coverage before publishing the CBOM. */
 public final class CoverageReporter {
     private final boolean showSkipped;
     @Nonnull private final String emptyTarget;
