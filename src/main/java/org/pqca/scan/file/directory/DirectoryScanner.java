@@ -23,7 +23,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.function.Consumer;
 import org.pqca.files.DirectoryTree;
-import org.pqca.files.PathFilter;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
@@ -62,13 +61,15 @@ public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull
     public ScanMetadata scan(@Nonnull ScanRequest request, @Nonnull Consumer<List<INode>> findings)
             throws IOException {
-        // Configure the detectors against the same root used for traversal.
-        final DirectoryTree directory = request.targetDirectory(PathFilter.ALL);
-        var analyzer = FileDetectors.create(files, directory.root(), findings);
+        // Use the same root and coverage counts for traversal and file analysis.
+        var target = request.resolveLocalDirectory();
+        var coverage = files.coverage();
+        var policy = new DirectoryScanPolicy(target, coverage);
+        var directory = new DirectoryTree(target.root(), policy);
+        var analyzer = FileDetectors.create(files, target.root(), findings);
 
         // Finish only after every included file has been visited.
-        var coverage = files.coverage();
-        directory.forEach(analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY), coverage);
+        directory.forEach(analyzer.visitor(coverage, FileAnalyzer.ReadPolicy.DIRECTORY));
         ScanMetadata metadata = analyzer.finish();
         coverage.check(false, files.failOnPartial());
         return metadata;

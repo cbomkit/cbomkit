@@ -149,15 +149,17 @@ The Java packages live under [`src/main/java/org/pqca/`](src/main/java/org/pqca/
 | --- | --- |
 | `command` | Picocli commands, targets, and options |
 | `eval` | Saved CBOM validation, reference indexing, CEL policy compilation and findings |
-| `files` | File trees, path filters, and ignore patterns |
+| `files` | File trees, path filters, ignore patterns, and file identity checks |
 | `scan` | Scanner plugin interface, shared scan options, scan request and metadata |
 | `scan.code` | Git metadata, languages, and module assignment for the upstream analyzers |
 | `scan.file` | Options and detector registration shared by the directory and image scanners |
-| `scan.file.directory` | Directory scanner |
+| `scan.file.directory` | `DirectoryScanner` and its `DirectoryScanPolicy` for exclusions and recoverable traversal errors |
 | `scan.file.image` | Image references, manifest selection, layer application, and the final filesystem |
 | [`scan.file.detect`](src/main/java/org/pqca/scan/file/detect/) | File analysis, format-specific detectors, and scan-wide post-processing |
 | [`scan.file.material`](src/main/java/org/pqca/scan/file/material/) | Shared mapping for keys, certificates, algorithms, and configuration |
 | `output` | CBOM generation and JSON publication in the selected CycloneDX version |
+
+[`DirectoryTree`](src/main/java/org/pqca/files/DirectoryTree.java) walks the filesystem. Its default `RegularFiles` policy applies a path filter and stops on traversal errors. `scan dir` supplies a [`DirectoryScanPolicy`](src/main/java/org/pqca/scan/file/directory/DirectoryScanPolicy.java) to count skipped entries and continue past unreadable files and subdirectories. Both policies implement `DirectoryTree.TraversalPolicy`.
 
 To add a file detector, implement [`Detector<C>`](src/main/java/org/pqca/scan/file/detect/Detector.java) in its own package under `scan.file.detect` and register it in [`FileDetectors.create`](src/main/java/org/pqca/scan/file/FileDetectors.java). Choose the narrowest context interface for `C`. Keep format-specific helpers package-private and detector packages independent of each other.
 

@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import org.pqca.files.DirectoryTree;
 import org.pqca.files.IgnorePatterns;
@@ -64,6 +65,47 @@ public final class ScanRequest {
     /** Resolve the local target and combine the scanner's filter with the request's exclusions. */
     @Nonnull
     public DirectoryTree targetDirectory(@Nonnull PathFilter scannerFilter) throws IOException {
+        // Code scans and plugins stop on the first traversal error.
+        LocalDirectory directory = resolveLocalDirectory();
+        PathFilter filter = directory.patterns().appliedTo(scannerFilter);
+        return new DirectoryTree(directory.root(), directory.excludeScanFiles(filter));
+    }
+
+    /** Keep the user patterns separate from the files used by the scan itself. */
+    public record LocalDirectory(
+            @Nonnull Path root,
+            @Nonnull IgnorePatterns patterns,
+            @Nonnull List<Path> excludedFiles) {
+        @Nonnull
+        public PathFilter excludeScanFiles(@Nonnull PathFilter filter) {
+            // Match exact names, including report names that contain glob characters.
+            for (Path file : excludedFiles) {
+                if (!file.startsWith(root)) continue;
+                String path = root.relativize(file).toString();
+                filter = filter.withoutFile(path.replace(root.getFileSystem().getSeparator(), "/"));
+            }
+            return filter;
+        }
+    }
+
+    /** Resolve the inputs for a scanner that supplies its own traversal policy. */
+    @Nonnull
+    public LocalDirectory resolveLocalDirectory() throws IOException {
+        // Resolve the root before reading the ignore file or comparing paths.
+        Path root = directoryRoot();
+        IgnorePatterns patterns = IgnorePatterns.fromFile(root).and(ignorePatterns);
+
+        // A report outside the root can still have hard links inside it.
+        Path ignoreFile = root.resolve(IgnorePatterns.FILE_NAME);
+        List<Path> excluded =
+                generatedCbom == null
+                        ? List.of(ignoreFile)
+                        : List.of(ignoreFile, reportPath(generatedCbom));
+        return new LocalDirectory(root, patterns, excluded);
+    }
+
+    @Nonnull
+    private Path directoryRoot() throws IOException {
         // Use the same physical root for exclusions, traversal and evidence paths.
         final Path root;
         try {
@@ -73,38 +115,20 @@ public final class ScanRequest {
         } catch (IOException error) {
             throw new IOException(target + ": " + ScanCoverage.cause(error));
         }
+
+        // A single file cannot serve as a local scan root.
         if (!Files.isDirectory(root)) {
             throw new IOException("Expected a directory: " + target);
         }
-
-        // Apply the ignore patterns and skip the root ignore file itself.
-        final IgnorePatterns patterns = IgnorePatterns.fromFile(root).and(ignorePatterns);
-        final PathFilter filter =
-                patterns.appliedTo(scannerFilter).withoutFile(IgnorePatterns.FILE_NAME);
-        return new DirectoryTree(root, excludeGeneratedCbom(root, filter), patterns, generatedCbom);
+        return root;
     }
 
     @Nonnull
-    private PathFilter excludeGeneratedCbom(@Nonnull Path root, @Nonnull PathFilter filter)
-            throws IOException {
-        // Direct scans can run without a report destination.
-        if (generatedCbom == null) {
-            return filter;
-        }
-
+    private static Path reportPath(@Nonnull Path file) throws IOException {
         // Resolve symlinks in the parent directory without following a link at the filename.
-        final Path file = generatedCbom;
         @Nullable final Path parent = file.getParent();
-        final Path report =
-                parent != null && Files.isDirectory(parent)
-                        ? parent.toRealPath().resolve(file.getFileName())
-                        : file;
-        if (!report.startsWith(root)) {
-            return filter;
-        }
-
-        // Match only the report's exact path, even if its name contains glob characters.
-        final String relative = root.relativize(report).toString();
-        return filter.withoutFile(relative.replace(root.getFileSystem().getSeparator(), "/"));
+        return parent != null && Files.isDirectory(parent)
+                ? parent.toRealPath().resolve(file.getFileName())
+                : file;
     }
 }

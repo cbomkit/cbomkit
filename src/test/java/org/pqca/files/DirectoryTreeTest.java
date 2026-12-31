@@ -20,69 +20,95 @@ package org.pqca.files;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.*;
 
+import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.pqca.CliLogger;
+import org.pqca.scan.ScanRequest;
 
 class DirectoryTreeTest {
-    @TempDir Path temp;
+    @Nonnull @TempDir Path temp;
+
+    @Test
+    void policySeesLinksButOnlyRegularFilesReachTheVisitor() throws Exception {
+        // A policy can inspect every entry, even when it accepts everything.
+        Path root = root();
+        Path file = Files.writeString(root.resolve("input"), "hello");
+        Files.createSymbolicLink(root.resolve("link"), file);
+        var seen = new HashSet<String>();
+        var policy =
+                new DirectoryTree.TraversalPolicy() {
+                    @Override
+                    public boolean enter(@Nonnull String path) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean include(
+                            @Nonnull String path,
+                            @Nonnull Path entry,
+                            @Nonnull BasicFileAttributes attrs) {
+                        seen.add(path);
+                        return true;
+                    }
+                };
+
+        // The walk enforces the regular-file guarantee independently of the policy.
+        var visited = new ArrayList<String>();
+        new DirectoryTree(root, policy).forEach(input -> visited.add(input.path()));
+        assertEquals(Set.of("input", "link"), seen);
+        assertEquals(List.of("input"), visited);
+    }
+
+    @Test
+    void aPlainTreePropagatesTraversalErrors() throws Exception {
+        // Code scans and plugins use the plain tree.
+        Path root = root();
+        var tree = new ScanRequest(root.toString()).targetDirectory(PathFilter.ALL);
+        var walker = tree.walker(file -> fail("Unexpected file"));
+
+        // Opening a child and finishing its listing are separate NIO failure callbacks.
+        Path child = tree.root().resolve("child");
+        var error = new IOException("cannot list child");
+        assertSame(
+                error, assertThrows(IOException.class, () -> walker.visitFileFailed(child, error)));
+        assertSame(
+                error,
+                assertThrows(IOException.class, () -> walker.postVisitDirectory(child, error)));
+    }
 
     @Test
     void detectsAliasesWithoutFileKeys() throws IOException {
+        // Simulate a filesystem that requires comparing the two paths directly.
         Path dir = root();
         for (String name : List.of("report.json", ".cbomkitignore")) {
+            // Only hard links to the original file are aliases.
             Path original = Files.writeString(dir.resolve(name), "previous");
             Path alias = Files.createLink(dir.resolve(name + "-alias"), original);
-            var exclusion = new DirectoryTree.Exclusion(original, null);
-            assertTrue(exclusion.matches(alias, null));
-            assertFalse(exclusion.matches(Files.createFile(dir.resolve(name + "-other")), null));
+            Path other = Files.createFile(dir.resolve(name + "-other"));
+            var exclusion = new ExcludedFile(original, null);
+            assertTrue(exclusion.matches(dir, alias, null));
+            assertFalse(exclusion.matches(dir, other, null));
+
+            // A replacement symlink at the excluded path must not hide its target.
+            Files.delete(original);
+            Files.createSymbolicLink(original, alias);
+            assertFalse(exclusion.matches(dir, alias, null));
         }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"report.json", "b"})
-    void aliasChecksWithoutFileKeysDoNotStopTheScan(String deleted) throws Exception {
-        Path root = root();
-        Path report = Files.writeString(root.resolve("report.json"), "previous");
-        Path alias = Files.createLink(root.resolve("alias"), report);
-        Path file = Files.writeString(root.resolve("b"), "text");
-        var attrs = Files.readAttributes(file, BasicFileAttributes.class);
-        var coverage = new ScanCoverage(false);
-
-        // Windows has no file keys, so every regular file is compared by path.
-        var walker =
-                new DirectoryTree(root, PathFilter.ALL)
-                        .walker(
-                                input -> {
-                                    try (var stream = input.open()) {
-                                        coverage.examined();
-                                    } catch (IOException error) {
-                                        coverage.readFailure(input, error);
-                                    }
-                                },
-                                coverage,
-                                DirectoryTree.Mode.DIRECTORY,
-                                List.of(new DirectoryTree.Exclusion(report, null)));
-        walker.visitFile(alias, attrs);
-        assertEquals(1, coverage.counts().ignored());
-
-        // Either side of the comparison can disappear after the walk lists it.
-        Files.delete(root.resolve(deleted));
-        walker.visitFile(file, attrs);
-        assertEquals(deleted.equals("b"), coverage.counts().partial());
-        assertEquals(deleted.equals("b") ? 0 : 1, coverage.counts().examined());
     }
 
     @Test
@@ -98,6 +124,9 @@ class DirectoryTreeTest {
         Files.createSymbolicLink(sub, outside);
         var file = new ScanFile("sub/key", sub.resolve("key"), 6, root);
 
+        // The alias check and both readers must reject the substituted parent.
+        var exclusion = new ExcludedFile(outside.resolve("key"), null);
+        assertFalse(exclusion.matches(root, file.contents(), null));
         assertReplaced(file, assertThrows(IOException.class, file::open));
         assertReplaced(file, assertThrows(IOException.class, file::openChecked));
     }
@@ -134,92 +163,6 @@ class DirectoryTreeTest {
         }
     }
 
-    @Test
-    void aListingThatFailsPartwayKeepsEarlierFilesAndContinues() throws Exception {
-        Path root = root();
-        Path sub = Files.createDirectory(root.resolve("sub"));
-        var coverage = new ScanCoverage(true);
-        var walker =
-                new DirectoryTree(root, PathFilter.ALL)
-                        .walker(
-                                file -> coverage.examined(),
-                                coverage,
-                                DirectoryTree.Mode.DIRECTORY,
-                                List.of());
-        Path key = Files.writeString(sub.resolve("key"), "text");
-        walker.visitFile(key, Files.readAttributes(key, BasicFileAttributes.class));
-
-        String log = log(() -> walker.postVisitDirectory(sub, new IOException("/secret/path")));
-        assertEquals("[INFO] Skipped sub: cannot read", log);
-        var counts = coverage.counts();
-        assertEquals(1, counts.examined());
-        assertTrue(counts.partial());
-        assertTrue(counts.fails(true));
-        assertFalse(counts.fails(false));
-        assertEquals(
-                "[WARN] Partial scan: examined 1 file; skipped 1 (1 unreadable directory).",
-                log(() -> {
-                    coverage.check(false, false);
-                    return null;
-                }));
-
-        // The root itself must be listed completely.
-        assertEquals(
-                ".: cannot read",
-                assertThrows(
-                                IOException.class,
-                                () -> walker.postVisitDirectory(root, new IOException("private")))
-                        .getMessage());
-    }
-
-    @Test
-    void unreadableRootOrIgnoreFileIsFatal() throws Exception {
-        Path root = root();
-        Path ignore = Files.writeString(root.resolve(IgnorePatterns.FILE_NAME), "*.tmp");
-        assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
-        var none = PosixFilePermissions.fromString("---------");
-        var before = Files.getPosixFilePermissions(root);
-
-        Files.setPosixFilePermissions(ignore, none);
-        assumeFalse(Files.isReadable(ignore));
-        assertEquals(
-                ".cbomkitignore: permission denied",
-                assertThrows(IOException.class, () -> IgnorePatterns.fromFile(root)).getMessage());
-        Files.setPosixFilePermissions(root, none);
-        try {
-            var tree = new DirectoryTree(root, PathFilter.ALL);
-            assertEquals(
-                    ".: permission denied",
-                    assertThrows(
-                                    IOException.class,
-                                    () -> tree.forEach(file -> {}, new ScanCoverage(false)))
-                            .getMessage());
-        } finally {
-            Files.setPosixFilePermissions(root, before);
-        }
-    }
-
-    @Test
-    void onlyADirectoryPatternPrunesAnUnreadableDirectory() throws Exception {
-        Path root = root();
-        Path hidden = Files.createDirectories(root.resolve("docs/private"));
-        assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
-        var before = Files.getPosixFilePermissions(hidden);
-        Files.setPosixFilePermissions(hidden, PosixFilePermissions.fromString("---------"));
-        try {
-            assumeFalse(Files.isReadable(hidden));
-            assertEquals(
-                    "No files examined: skipped 1 (1 unreadable directory)."
-                            + " Use --show-skipped for paths.",
-                    failure(root, "docs/*"));
-            assertEquals(
-                    "No files examined: pruned 1 directory. Check --ignore and .cbomkitignore.",
-                    failure(root, "docs/private/"));
-        } finally {
-            Files.setPosixFilePermissions(hidden, before);
-        }
-    }
-
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void hintsNameTheExclusionsEachScannerUses(boolean image) {
@@ -240,24 +183,13 @@ class DirectoryTreeTest {
         assertTrue(IgnorePatterns.fromFile(root).isEmpty());
     }
 
+    @Nonnull
     private Path root() throws IOException {
         return Files.createDirectory(temp.resolve("root")).toRealPath();
     }
 
-    private static String failure(Path root, String pattern) {
-        IgnorePatterns patterns = IgnorePatterns.of(List.of(pattern));
-        var coverage = new ScanCoverage(false);
-        var tree = new DirectoryTree(root, patterns.appliedTo(PathFilter.ALL), patterns, null);
-        return assertThrows(
-                        IOException.class,
-                        () -> {
-                            tree.forEach(file -> coverage.examined(), coverage);
-                            coverage.check(false, false);
-                        })
-                .getMessage();
-    }
-
-    private static void assertReplaced(ScanFile file, IOException error) throws Exception {
+    private static void assertReplaced(@Nonnull ScanFile file, @Nonnull IOException error)
+            throws Exception {
         assertEquals(
                 "[INFO] Skipped " + file.path() + ": replaced",
                 log(() -> {
@@ -266,7 +198,8 @@ class DirectoryTreeTest {
                 }));
     }
 
-    private static String log(Callable<?> action) throws Exception {
+    @Nonnull
+    private static String log(@Nonnull Callable<?> action) throws Exception {
         var log = new StringWriter();
         CliLogger.LOG.withWriter(new PrintWriter(log), action);
         return log.toString().strip();
