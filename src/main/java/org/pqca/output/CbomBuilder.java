@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -45,6 +46,7 @@ import org.cyclonedx.model.OrganizationalEntity;
 import org.cyclonedx.model.Property;
 import org.cyclonedx.model.Service;
 import org.cyclonedx.model.metadata.ToolInformation;
+import org.pqca.CliLogger;
 
 /** Configure the report, add batches of findings as they arrive, then write the CBOM. */
 public final class CbomBuilder {
@@ -94,12 +96,38 @@ public final class CbomBuilder {
     }
 
     /** Publish the completed JSON report without exposing a partially written file. */
-    public void write(@Nonnull Path destination) throws IOException, GeneratorException {
-        // Resolve the parent even when the caller supplied only a filename.
+    public void write(@Nonnull Path destination) throws IOException {
+        // Use the same resolved path for replacement and failure diagnosis.
         Path file = destination.toAbsolutePath().normalize();
+        try {
+            replaceReport(file);
+        } catch (IOException | GeneratorException failure) {
+            // Show the caller's path because library messages can expose temporary paths.
+            String cause = writeCause(file, failure);
+            throw new IOException(
+                    CliLogger.escape(destination.toString())
+                            + ": cannot write report"
+                            + (cause.isEmpty() ? "" : " (" + cause + ")"));
+        }
+    }
+
+    @Nonnull
+    static String writeCause(@Nonnull Path file, @Nonnull Exception failure) {
+        // Serialization can wrap the original storage error.
+        for (Throwable error = failure; error != null; error = error.getCause()) {
+            String cause = CliLogger.storageCause(error);
+            if (!cause.isEmpty()) return cause;
+        }
+
+        // Replacement acts on the directory entry itself, even when it is a symlink.
+        return Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS) ? "is a directory" : "";
+    }
+
+    private void replaceReport(@Nonnull Path file) throws IOException, GeneratorException {
+        // A filesystem root cannot be replaced with a report.
         Path directory = file.getParent();
         if (directory == null) {
-            throw new IOException("Expected a report file: " + destination);
+            throw new IOException("Expected a report file: " + file);
         }
 
         // Write alongside the destination so a failed serialization preserves the old file.
