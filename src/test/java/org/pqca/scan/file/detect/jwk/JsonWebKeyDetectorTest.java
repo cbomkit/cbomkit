@@ -38,6 +38,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.bouncycastle.jcajce.interfaces.MLDSAPrivateKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -91,6 +92,9 @@ class JsonWebKeyDetectorTest {
         "Ed448, Ed448, 1.3.101.113",
         "X25519, x25519, 1.3.101.110",
         "X448, x448, 1.3.101.111",
+        "ML-DSA-44, ML-DSA-44, 2.16.840.1.101.3.4.3.17",
+        "ML-DSA-65, ML-DSA-65, 2.16.840.1.101.3.4.3.18",
+        "ML-DSA-87, ML-DSA-87, 2.16.840.1.101.3.4.3.19",
     })
     void publicAndPrivateKeysReportTheirAlgorithmAndPublicValue(
             String type, String name, String oid) throws Exception {
@@ -234,6 +238,34 @@ class JsonWebKeyDetectorTest {
         // Settings cannot come from the private key's lines. The invalid keys claim nothing.
         assertFalse(findings.claimed(location.lineNumber() - 1));
         assertTrue(findings.claimed(location.lineNumber()));
+    }
+
+    @Test
+    void anMlDsaKeyNeedsItsParameterSetAndTheSeedOfItsPublicKey() throws Exception {
+        KeyPair pair = JsonWebKeys.pair("ML-DSA-65");
+        var publicKey = JsonWebKeys.jwk(pair, false);
+        var key = JsonWebKeys.jwk(pair, true);
+        var other = JsonWebKeys.jwk(JsonWebKeys.pair("ML-DSA-65"), true);
+        var unnamed = new LinkedHashMap<>(publicKey);
+        unnamed.remove("alg");
+        // RFC 9964 allows only the seed as priv, although Bouncy Castle also reads expanded keys.
+        byte[] expanded = ((MLDSAPrivateKey) pair.getPrivate()).getPrivateData();
+        var keys =
+                List.of(
+                        unnamed,
+                        with(publicKey, "alg", "ML-DSA-44"),
+                        with(publicKey, "alg", "ES256"),
+                        with(publicKey, "pub", ((String) key.get("pub")).substring(4)),
+                        with(key, "priv", other.get("priv")),
+                        with(key, "priv", JsonWebKeys.base64url(expanded)),
+                        key);
+        String text = JSON.writeValueAsString(Map.of("keys", keys));
+        Findings findings = detect("jwks.json", text);
+        assertEquals(1, findings.nodes().size(), findings.nodes()::toString);
+        var reported = assertInstanceOf(PrivateKey.class, findings.nodes().getFirst());
+        assertEquals(text.lastIndexOf('{'), reported.getDetectionContext().offSet());
+        assertEquals("ML-DSA-65", algorithm(reported).asString());
+        assertFalse(findings.nodes().toString().contains((String) key.get("priv")));
     }
 
     @Test

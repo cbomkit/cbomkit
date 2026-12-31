@@ -58,8 +58,12 @@ public final class OpenPgpSignatures {
     }
 
     public static PGPSignature detached(PGPSecretKey key) throws Exception {
-        var signer = signer(key, PGPSignature.BINARY_DOCUMENT, HashAlgorithmTags.SHA256);
-        signer.update(DATA);
+        return detached(key, DATA, HashAlgorithmTags.SHA256);
+    }
+
+    public static PGPSignature detached(PGPSecretKey key, byte[] data, int hash) throws Exception {
+        var signer = signer(key, PGPSignature.BINARY_DOCUMENT, hash);
+        signer.update(data);
         return signer.generate();
     }
 
@@ -72,13 +76,17 @@ public final class OpenPgpSignatures {
     }
 
     public static byte[] clearSigned(PGPSecretKey key) throws Exception {
+        return clearSigned(key, DATA);
+    }
+
+    public static byte[] clearSigned(PGPSecretKey key, byte[] data) throws Exception {
         // Armor the signature separately, leaving the signed text visible.
         var signer = signer(key, PGPSignature.CANONICAL_TEXT_DOCUMENT, HashAlgorithmTags.SHA256);
-        signer.update(DATA);
+        signer.update(data);
         var bytes = new ByteArrayOutputStream();
         try (var armor = ArmoredOutputStream.builder().build(bytes)) {
             armor.beginClearText(HashAlgorithmTags.SHA256);
-            armor.write(DATA);
+            armor.write(data);
             armor.write('\n');
             armor.endClearText();
             signer.generate().encode(armor);

@@ -26,32 +26,36 @@ import dev.cel.common.types.MapType;
 import dev.cel.common.types.SimpleType;
 import dev.cel.extensions.CelExtensions;
 import dev.cel.parser.CelStandardMacro;
+import dev.cel.runtime.CelVariableResolver;
 import jakarta.annotation.Nonnull;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.BiFunction;
 
 /** Declare each policy input alongside the value supplied for the current component. */
 final class CelEnvironment {
     private record Input(
-            @Nonnull String name,
             @Nonnull CelType type,
             @Nonnull BiFunction<CbomInventory, CbomInventory.Component, Object> value) {}
 
     private static final MapType OBJECT = MapType.create(SimpleType.STRING, SimpleType.DYN);
-    private static final List<Input> INPUTS =
-            List.of(
-                    new Input("bom", OBJECT, (inventory, component) -> inventory.bom()),
-                    new Input("component", OBJECT, (inventory, component) -> component.fields()),
+    private static final Map<String, Input> INPUTS =
+            Map.of(
+                    "bom",
+                    new Input(OBJECT, (inventory, component) -> inventory.bom()),
+                    "component",
+                    new Input(OBJECT, (inventory, component) -> component.fields()),
+                    "byRef",
                     new Input(
-                            "byRef",
                             MapType.create(SimpleType.STRING, OBJECT),
                             (inventory, component) -> inventory.componentsByRef()),
+                    "dependsOn",
                     new Input(
-                            "dependsOn",
                             ListType.create(SimpleType.STRING),
-                            CbomInventory::directDependenciesOf));
+                            CbomInventory::directDependenciesOf),
+                    "chains",
+                    new Input(ListType.create(OBJECT), CbomInventory::chainsOf));
 
     private CelEnvironment() {}
 
@@ -71,19 +75,23 @@ final class CelEnvironment {
                         .addRuntimeLibraries(CelExtensions.optional());
 
         // Register every input before compiling the policy.
-        for (var input : INPUTS) {
-            builder.addVar(input.name(), input.type());
-        }
+        INPUTS.forEach((name, input) -> builder.addVar(name, input.type()));
         return builder.build();
     }
 
     @Nonnull
-    static Map<String, Object> bindingsFor(
+    static CelVariableResolver bindingsFor(
             @Nonnull CbomInventory inventory, @Nonnull CbomInventory.Component component) {
+        // Walk issuer paths at most once per component, and only if the policy reads chains.
         var bindings = HashMap.<String, Object>newHashMap(INPUTS.size());
-        for (var input : INPUTS) {
-            bindings.put(input.name(), input.value().apply(inventory, component));
-        }
-        return bindings;
+        return name -> {
+            var input = INPUTS.get(name);
+            if (input == null) {
+                return Optional.empty();
+            }
+            return Optional.of(
+                    bindings.computeIfAbsent(
+                            name, ignored -> input.value().apply(inventory, component)));
+        };
     }
 }

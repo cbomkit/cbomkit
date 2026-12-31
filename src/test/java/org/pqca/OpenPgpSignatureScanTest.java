@@ -263,6 +263,95 @@ class OpenPgpSignatureScanTest {
         assertTrue(materials(report, "credential").isEmpty());
     }
 
+    @ParameterizedTest
+    @EnumSource(
+            value = Version.class,
+            names = {"VERSION_16", "VERSION_17"})
+    void debianRepositorySignaturesUseThePacketHashAndArchiveKey(Version version) throws Exception {
+        // The Release index declares a file checksum unrelated to either signature's hash.
+        String checksum = "ab".repeat(64);
+        byte[] release =
+                ("Origin: Fixture archive\nSuite: stable\nComponents: main\nSHA512:\n "
+                                + checksum
+                                + " 1234 main/binary-amd64/Packages")
+                        .getBytes(StandardCharsets.US_ASCII);
+        var ring = legacyKey();
+        var key = ring.getPGPSecretKeyRing().getSecretKey();
+        byte[] clear = clearSigned(key, release);
+        var signed = detached(key, release, HashAlgorithmTags.SHA384);
+        byte[] packet = signed.getEncoded();
+        byte[] broken = armor(Arrays.copyOf(packet, packet.length - 1));
+
+        // During a key rotation, only one of the two archive keys may be in the scan.
+        var otherKey = legacyKey().getPGPSecretKeyRing().getSecretKey();
+        var other = detached(otherKey, release, HashAlgorithmTags.SHA512);
+        byte[] releaseGpg = Arrays.concatenate(armor(other.getEncoded()), broken, armor(packet));
+        var report =
+                directoryAndImage(
+                        temp,
+                        version,
+                        Map.of(
+                                "stable/InRelease", clear,
+                                "stable/Release.gpg", releaseGpg,
+                                "mirror/Release.gpg", packet,
+                                "unsigned/Release", release,
+                                "unsigned/InRelease", release,
+                                "unsigned/Release.gpg", release,
+                                "broken/InRelease", Arrays.copyOf(clear, clear.length - 40),
+                                "broken/Release.gpg", broken,
+                                "archive.gpg", ring.toCertificate().getEncoded()));
+        var components = byReference(report);
+        var archiveKey = only(materials(report, "public-key"));
+        assertEquals(3, materials(report, "signature").size());
+        assertEquals(3, materials(report, "digest").size());
+
+        // Evidence starts at each readable armor block, or covers the whole binary file.
+        int clearLine =
+                new String(clear, StandardCharsets.US_ASCII)
+                                .lines()
+                                .toList()
+                                .indexOf("-----BEGIN PGP SIGNATURE-----")
+                        + 1;
+        int detachedLine =
+                new String(releaseGpg, StandardCharsets.US_ASCII)
+                                .lines()
+                                .toList()
+                                .lastIndexOf("-----BEGIN PGP SIGNATURE-----")
+                        + 1;
+        for (var signature : materials(report, "signature")) {
+            var digest = linkedMaterial(report, signature, "digest");
+            assertEquals("Ed25519", algorithm(components, signature).path("name").asText());
+            assertEquals(evidence(signature), evidence(digest));
+            String issuer = property(signature, "cbomkit:signerKeyId");
+            if (issuer.equals(HEX.toHexDigits(otherKey.getKeyID()))) {
+                assertEquals(Map.of("stable/Release.gpg", 1), evidence(signature));
+                assertEquals("SHA-512", algorithm(components, digest).path("name").asText());
+                assertEquals(2, dependsOn(report, signature).size());
+                continue;
+            }
+
+            // Both signatures from the known key resolve across files and encodings.
+            assertEquals(HEX.toHexDigits(key.getKeyID()), issuer);
+            assertEquals(ref(archiveKey), ref(linkedMaterial(report, signature, "public-key")));
+            if (evidence(signature).containsKey("stable/InRelease")) {
+                assertEquals(Map.of("stable/InRelease", clearLine), evidence(signature));
+                assertEquals("SHA-256", algorithm(components, digest).path("name").asText());
+            } else {
+                assertEquals(
+                        Map.of("stable/Release.gpg", detachedLine, "mirror/Release.gpg", 0),
+                        evidence(signature));
+                assertEquals("SHA-384", algorithm(components, digest).path("name").asText());
+            }
+        }
+
+        // The signed index, checksums and raw signature must stay out of the report.
+        String json = report.toString();
+        assertFalse(json.contains("Fixture archive"));
+        assertFalse(json.contains(checksum));
+        assertFalse(json.contains(Base64.getEncoder().encodeToString(signed.getSignature())));
+        assertFalse(json.contains(Base64.getEncoder().encodeToString(other.getSignature())));
+    }
+
     private static Map<String, Integer> evidence(JsonNode component) {
         return component
                 .at("/evidence/occurrences")

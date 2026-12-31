@@ -19,34 +19,21 @@ package org.pqca;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.pqca.ScanReports.*;
+import static org.pqca.fixture.IssuerCertificates.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Nonnull;
-import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.MessageDigest;
-import java.security.spec.ECGenParameterSpec;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.zip.GZIPOutputStream;
 import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.asn1.x509.BasicConstraints;
-import org.bouncycastle.asn1.x509.Extension;
-import org.bouncycastle.asn1.x509.SubjectKeyIdentifier;
 import org.bouncycastle.cert.X509CertificateHolder;
-import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils;
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,7 +54,7 @@ class CertificateIssuersTest {
         var intermediate = identity("intermediate", "secp256r1");
         var leaf = identity("leaf", "secp384r1");
         var anchor = issue(root, root, 1);
-        var ca = issue(intermediate, root, 2);
+        var ca = issueCa(intermediate, root, 2);
         var service = issue(leaf, intermediate, 3);
 
         // Put the leaf first so resolving its issuer requires looking ahead.
@@ -97,10 +84,53 @@ class CertificateIssuersTest {
             assertIssuers(report, leafNode, caNode);
             assertEquals("ECDSA-secp384r1-SHA-256", signature(report, caNode));
             assertEquals("ECDSA-secp256r1-SHA-256", signature(report, leafNode));
-            assertTrue(rootNode.path("properties").isEmpty());
+            assertEquals(List.of("true"), properties(rootNode, "selfSigned"));
+            assertTrue(properties(caNode, "selfSigned").isEmpty());
+            assertTrue(properties(leafNode, "selfSigned").isEmpty());
             String ccadbDate = properties(report.get("metadata"), "ccadbDate").getFirst();
             assertDoesNotThrow(() -> LocalDate.parse(ccadbDate));
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Version.class,
+            names = {"VERSION_16", "VERSION_17"})
+    void onlyVerifiedSelfSignaturesAreMarked(Version version) throws Exception {
+        // Keep the name and key identifiers the same even when the subject key changes.
+        var ca = identity("ca", "secp256r1");
+        var original = issue(ca, ca, 1);
+        var rollover = issue(identity("ca", "secp384r1"), ca, 2, ca);
+        var damaged = Pkcs7Bundles.certificate("damaged").getEncoded();
+        damaged[damaged.length - 1] ^= 1;
+
+        // Place only the rollover certificate in a trust location.
+        var report =
+                directoryAndImage(
+                        temp,
+                        version,
+                        Map.of(
+                                "original.der", original.getEncoded(),
+                                "etc/pki/ca-trust/source/anchors/rollover.der",
+                                        rollover.getEncoded(),
+                                "damaged.der", damaged));
+
+        // The original certificate verifies its own signature without gaining trust.
+        var root = certificate(report, original);
+        assertEquals(List.of("true"), properties(root, "selfSigned"));
+        assertTrue(properties(root, "trustAnchor").isEmpty());
+        assertIssuers(report, root);
+
+        // The trusted replacement was signed with the original key.
+        var replacement = certificate(report, rollover);
+        assertEquals(List.of("true"), properties(replacement, "trustAnchor"));
+        assertTrue(properties(replacement, "selfSigned").isEmpty());
+        assertIssuers(report, replacement, root);
+
+        // Equal names and a matching public key cannot rescue a damaged signature.
+        var invalid = certificate(report, new X509CertificateHolder(damaged));
+        assertTrue(properties(invalid, "selfSigned").isEmpty());
+        assertIssuers(report, invalid);
     }
 
     @Test
@@ -299,21 +329,15 @@ class CertificateIssuersTest {
         var renamed = issue(new Identity(new X500Name("CN=renamed"), issuer.key()), root, 8);
 
         // Record the candidate issuers and their program memberships in an offline snapshot.
-        Path snapshot = temp.resolve("custom.json.gz");
-        try (var stream = new GZIPOutputStream(Files.newOutputStream(snapshot))) {
-            JSON.writeValue(
-                    stream,
-                    Map.of(
-                            "date",
-                            "2025-01-02",
-                            "certificates",
-                            List.of(
-                                    entry(anchor, List.of("Mozilla", "Apple"), List.of()),
-                                    entry(collision, List.of(), List.of("Microsoft")),
-                                    entry(renamed, List.of(), List.of("Apple")),
-                                    entry(intermediate, List.of(), List.of("Chrome")),
-                                    entry(privateCa, List.of(), List.of()))));
-        }
+        Path snapshot =
+                snapshot(
+                        temp.resolve("custom.json.gz"),
+                        List.of(
+                                entry(anchor, List.of("Mozilla", "Apple"), List.of()),
+                                entry(collision, List.of(), List.of("Microsoft")),
+                                entry(renamed, List.of(), List.of("Apple")),
+                                entry(intermediate, List.of(), List.of("Chrome")),
+                                entry(privateCa, List.of(), List.of())));
 
         // Leave the intermediate out of the scan so the snapshot supplies the issuer details.
         Path files = Files.createDirectory(temp.resolve("certificates"));
@@ -339,6 +363,8 @@ class CertificateIssuersTest {
         assertIssuers(report, child);
         assertEquals(List.of(fingerprint(intermediate)), properties(child, "publicIssuerSha256"));
         assertEquals(List.of("Chrome"), properties(child, "publicIssuerPrograms"));
+        assertTrue(properties(child, "publicIssuerRootPrograms").isEmpty());
+        assertEquals(List.of("Chrome"), properties(child, "publicIssuerIntermediatePrograms"));
         assertEquals(List.of("EC-secp256r1"), properties(child, "publicIssuerKeyAlgorithm"));
         assertEquals("ECDSA-secp256r1-SHA-256", signature(report, child));
 
@@ -357,8 +383,59 @@ class CertificateIssuersTest {
         var ca = certificate(local, intermediate);
         assertEquals(List.of("Chrome"), properties(ca, "intermediatePrograms"));
         assertTrue(properties(ca, "rootPrograms").isEmpty());
+        assertFalse(local.toString().contains("cbomkit:publicIssuer"));
         assertIssuers(local, certificate(local, service), ca);
         assertIssuers(local, certificate(local, new X509CertificateHolder(forged)));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Version.class,
+            names = {"VERSION_16", "VERSION_17"})
+    void publicIssuerProgramsKeepBothRolesAcrossCrossSignedCopies(Version version)
+            throws Exception {
+        // One program lists the issuer as both a root and a cross-signed intermediate.
+        var issuer = identity("issuer", "secp384r1");
+        var root = issue(issuer, issuer, 1);
+        var cross = issue(issuer, identity("other", "secp256r1"), 2);
+        var leaf = issue(identity("leaf", "secp256r1"), issuer, 3);
+        Path snapshot =
+                snapshot(
+                        temp.resolve("custom.json.gz"),
+                        List.of(
+                                entry(root, List.of("Apple", "Mozilla"), List.of()),
+                                entry(cross, List.of(), List.of("Chrome", "Mozilla"))));
+
+        // Scan the leaf alone with the same offline snapshot in both modes.
+        Path files = Files.createDirectory(temp.resolve("files"));
+        Files.write(files.resolve("leaf.der"), leaf.getEncoded());
+        Path layout = temp.resolve("layout");
+        OciImages.write(layout, Map.of("leaf.der", leaf.getEncoded()));
+        String[] options = {
+            "--ccadb", snapshot.toString(), "--spec-version", version.getVersionString()
+        };
+        Path directory = temp.resolve("dir.json");
+        Path image = temp.resolve("image.json");
+        CommandResult.scan("dir", files, directory, options);
+        CommandResult.scan("image", layout, image, options);
+        var report = PackagedCli.readReport(directory, version);
+        assertEquals(graph(report), graph(PackagedCli.readReport(image, version)));
+
+        // Keep each role distinct while deduplicating the combined program list.
+        var child = certificate(report, leaf);
+        assertIssuers(report, child);
+        assertEquals(
+                List.of(fingerprint(root), fingerprint(cross)),
+                properties(child, "publicIssuerSha256"));
+        assertEquals(List.of("Apple", "Mozilla"), properties(child, "publicIssuerRootPrograms"));
+        assertEquals(
+                List.of("Chrome", "Mozilla"),
+                properties(child, "publicIssuerIntermediatePrograms"));
+        assertEquals(
+                List.of("Apple", "Mozilla", "Chrome"), properties(child, "publicIssuerPrograms"));
+        assertTrue(properties(child, "selfSigned").isEmpty());
+        assertTrue(properties(child, "rootPrograms").isEmpty());
+        assertTrue(properties(child, "intermediatePrograms").isEmpty());
     }
 
     private static void assertIssuers(JsonNode report, JsonNode child, JsonNode... issuers) {
@@ -429,75 +506,7 @@ class CertificateIssuersTest {
                 .orElseThrow();
     }
 
-    private static Map<String, Object> entry(
-            X509CertificateHolder cert, List<String> roots, List<String> intermediates)
-            throws Exception {
-        var ski = SubjectKeyIdentifier.fromExtensions(cert.getExtensions());
-        return Map.of(
-                "sha256",
-                fingerprint(cert),
-                "subject",
-                cert.getSubject().getEncoded(),
-                "spki",
-                cert.getSubjectPublicKeyInfo().getEncoded(),
-                "ski",
-                HexFormat.of().formatHex(ski.getKeyIdentifier()),
-                "roots",
-                roots,
-                "intermediates",
-                intermediates);
-    }
-
-    private static String fingerprint(X509CertificateHolder holder) throws Exception {
-        return HexFormat.of()
-                .formatHex(MessageDigest.getInstance("SHA-256").digest(holder.getEncoded()));
-    }
-
     private static String pem(X509CertificateHolder holder) throws Exception {
         return Pkcs7Bundles.pem("CERTIFICATE", holder.getEncoded());
-    }
-
-    private record Identity(X500Name name, KeyPair key) {}
-
-    private static Identity identity(String name, String curve) throws Exception {
-        var generator = KeyPairGenerator.getInstance("EC");
-        generator.initialize(new ECGenParameterSpec(curve));
-        return new Identity(new X500Name("CN=" + name), generator.generateKeyPair());
-    }
-
-    private static X509CertificateHolder issue(Identity subject, Identity issuer, int serial)
-            throws Exception {
-        return issue(subject, issuer, serial, subject);
-    }
-
-    private static X509CertificateHolder issue(
-            Identity subject, Identity issuer, int serial, Identity subjectId) throws Exception {
-        // Build the certificate with the subject's actual public key.
-        var builder =
-                new JcaX509v3CertificateBuilder(
-                        issuer.name(),
-                        BigInteger.valueOf(serial),
-                        new Date(0),
-                        new Date(86_400_000L),
-                        subject.name(),
-                        subject.key().getPublic());
-
-        // Allow a different key to supply the subject identifier for mismatch cases.
-        var ids = new JcaX509ExtensionUtils();
-        builder.addExtension(
-                Extension.subjectKeyIdentifier,
-                false,
-                ids.createSubjectKeyIdentifier(subjectId.key().getPublic()));
-        builder.addExtension(
-                Extension.authorityKeyIdentifier,
-                false,
-                ids.createAuthorityKeyIdentifier(issuer.key().getPublic()));
-
-        if (subject.name().equals(new X500Name("CN=intermediate"))) {
-            builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(0));
-        }
-
-        return builder.build(
-                new JcaContentSignerBuilder("SHA256withECDSA").build(issuer.key().getPrivate()));
     }
 }

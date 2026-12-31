@@ -61,9 +61,11 @@ public record ObservedCmsSignature(
 
     public record SubjectKeyId(@Nonnull String hex) implements SignerIdentifier {}
 
-    /** Distinguishes document and time-stamp signers in signature and digest evidence. */
+    /** Distinguishes the signed inputs in evidence and when matching JAR signature blocks. */
     public enum SignerRole {
         DOCUMENT("CMS"),
+        AUTHENTICODE("Authenticode CMS"),
+        NESTED_AUTHENTICODE("Nested Authenticode CMS"),
         TIMESTAMP_AUTHORITY("RFC 3161 token");
 
         @Nonnull private final String label;

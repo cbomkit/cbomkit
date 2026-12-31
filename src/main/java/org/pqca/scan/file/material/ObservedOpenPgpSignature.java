@@ -51,13 +51,28 @@ public record ObservedOpenPgpSignature(
     private static final HexFormat HEX = HexFormat.of().withUpperCase();
     @Nonnull private static final JcaMessageDigestMapper DIGESTS = new JcaMessageDigestMapper();
 
+    /** Identify what the packet signs in the evidence for this occurrence. */
+    public enum SignerRole {
+        DOCUMENT("OpenPGP signature", "OpenPGP content digest"),
+        RPM_HEADER("RPM header signature", "RPM header digest");
+
+        @Nonnull private final String signature;
+        @Nonnull private final String digest;
+
+        SignerRole(@Nonnull String signature, @Nonnull String digest) {
+            this.signature = signature;
+            this.digest = digest;
+        }
+    }
+
     @Nonnull
     public static ObservedOpenPgpSignature from(
             @Nonnull SignaturePacket packet,
             @Nonnull Sha256Fingerprint identity,
-            @Nonnull DetectionLocation source) {
+            @Nonnull DetectionLocation source,
+            @Nonnull SignerRole role) {
         // The packet hash is separate from any hash intrinsic to the signature scheme.
-        var digestLocation = KeyMapper.withRole(source, "OpenPGP content digest");
+        var digestLocation = KeyMapper.withRole(source, role.digest);
         var hash = digestAlgorithm(packet.getHashAlgorithm(), digestLocation);
         var digest =
                 DigestMaterial.builder(digestLocation)
@@ -67,7 +82,7 @@ public record ObservedOpenPgpSignature(
                         .build();
 
         // Keep the scheme and hash even when the signer is missing from this scan.
-        var location = KeyMapper.withRole(source, "OpenPGP signature");
+        var location = KeyMapper.withRole(source, role.signature);
         var algorithm = signatureAlgorithm(packet.getKeyAlgorithm(), location);
         if (algorithm instanceof RSA || algorithm instanceof DSA || algorithm instanceof ECDSA) {
             algorithm.put(hash);

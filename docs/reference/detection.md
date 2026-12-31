@@ -12,6 +12,7 @@ Each X.509 certificate links to its subject key, signature algorithm and [verifi
 | Input | What appears in the report |
 | --- | --- |
 | PKCS#7 (DER, BER or PEM labeled `PKCS7`, `CMS` or `CERTIFICATE`) | Each distinct certificate in the bundle and any [CMS signatures](#cms-signatures) |
+| Windows PE32 and PE32+ images | Embedded certificates, [Authenticode signatures](#authenticode-signatures) and PE file digest algorithms |
 | PKCS#10 (DER or PEM labeled `CERTIFICATE REQUEST` or `NEW CERTIFICATE REQUEST`) | Requester's public key with `PKCS#10 request` in `additionalContext` |
 | PEM, binary DER and OpenSSH keys | Key and known algorithm. Encrypted keys retain their format and location. |
 | RFC 4716 and OpenSSH public keys | Public keys without comments, commands or options. For OpenSSH certificates, `additionalContext` distinguishes the certified key from the signing CA key. |
@@ -46,11 +47,12 @@ The scanner reads [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517) keys writte
 | `RSA` | Public keys up to 8,192 bits and private keys with `d`, optionally with `p`, `q`, `dp`, `dq` and `qi` | Odd modulus without small factors, and an odd exponent of at most 64 bits. `d` must invert `e`. With two primes, the CRT members must match. With `oth`, only `d` is checked. |
 | `EC` | `P-256`, `P-384`, `P-521` and `secp256k1` | Full-length coordinates on the curve, and `d` must produce them |
 | `OKP` | `Ed25519`, `Ed448`, `X25519` and `X448` | Lengths and points. `d` must produce `x`. |
+| `AKP` | `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`, named by the required `alg` ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)) | Length of `pub`. `priv` must be the 32-byte seed that produces it. |
 | `oct` | Secret keys | A nonempty `k` |
 
 Each valid key has one occurrence at its opening brace. A public key reports its DER `SubjectPublicKeyInfo`. Private and secret keys report format `JWK`, no value and, for `oct`, the size of `k`. Unreadable members, unsupported types and invalid keys are skipped without hiding their siblings. Credential rules skip the characters of private keys, secret keys and `x5c` entries, but still match the rest of the line, such as a `client_secret` beside a `jwks` member.
 
-A matching `alg` refines the algorithm, for example `ES256` to `ECDSA-secp256r1-SHA-256` and `A128KW` on a 128-bit key to `AES-128-WRAP`. `RSA-OAEP` and `RSA-OAEP-256` both become `RSA-OAEP`, which depends on each digest used. Without `alg`, `use` or `key_ops` distinguish an `ECDSA` key from an `ECDH` key. If these members are missing or conflict, the report lists `EC-<curve>`. An RSA key without `alg` stays `RSA`. Secret keys without a matching `alg`, including `A128GCMKW` and `dir`, have no algorithm.
+A matching `alg` refines the algorithm, for example `ES256` to `ECDSA-secp256r1-SHA-256` and `A128KW` on a 128-bit key to `AES-128-WRAP`. `RSA-OAEP` and `RSA-OAEP-256` both become `RSA-OAEP`, which depends on each digest used. Without `alg`, `use` or `key_ops` distinguish an `ECDSA` key from an `ECDH` key. If these members are missing or conflict, the report lists `EC-<curve>`. An RSA key without `alg` stays `RSA`. An `AKP` key without `alg` is skipped. Secret keys without a matching `alg`, including `A128GCMKW` and `dir`, have no algorithm.
 
 Each `x5c` entry is decoded as base64 DER. It is reported like any other certificate, including [issuer links](#certificate-issuers-and-trust), with `JWK x5c` in `additionalContext` and without trust. The key depends on the first certificate only if that certificate holds the same public key. The scanner never fetches `x5u` and does not report `kid`, `x5t` or `x5t#S256`, which identify the certificate rather than the key.
 
@@ -68,6 +70,19 @@ When a signer's unsigned attributes include an [RFC 3161 signature time stamp](h
 The scanner needs neither detached content nor an embedded certificate. It does not verify signatures, time stamps or message imprints. It omits signed content, token bytes, digest values and signature bytes from the report.
 
 For each CMS container, the scanner examines up to 256 top-level signers and, across those signers, up to 256 unsigned attributes and 256 signature time-stamp values. It warns if a limit is exceeded. Unreadable entries count toward the limits and are skipped individually. The scanner stops at the authority's signature without following its unsigned attributes.
+
+## Authenticode signatures
+
+The scanner reads the [certificate table](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-attribute-certificate-table-image-only) in Windows PE32 and PE32+ files, regardless of extension. It looks for PKCS#7 `SignedData` entries that declare PE image data in `SpcIndirectDataContent`. It also reads signatures nested directly in a signer's `SPC_NESTED_SIGNATURE` unsigned attribute.
+
+Each signature uses the [CMS signer and certificate matching rules](#cms-signatures). Two `digest` components can use the same algorithm:
+
+- **Authenticode PE file digest** comes from `DigestInfo` in `SpcIndirectDataContent`. Signers of the same indirect data share this declaration.
+- **Authenticode CMS content digest** comes from `SignerInfo` and covers the indirect data. Nested signatures have their own signer and digest links.
+
+The scanner recognizes both the standard and Microsoft (`1.3.6.1.4.1.311.3.3.1`) RFC 3161 time-stamp attributes. It skips legacy PKCS#9 countersignatures. It does not recompute the PE file digest or verify signatures or time stamps. The report omits the signed content, digest values and signature bytes.
+
+The [4 MiB file limit](../scanning.md#directories-and-images) applies to the entire PE file. The scanner examines up to 256 `WIN_CERTIFICATE` entries and 256 nested signature values. The CMS limits above apply across all entries and nested signatures in one file. Malformed entries count toward these limits. If a broken length prevents locating the next entry, the scanner stops reading the table and keeps earlier findings.
 
 ## JAR signatures
 
@@ -90,6 +105,16 @@ The signature records `cbomkit:signerKeyId` and `cbomkit:signerFingerprint` in h
 The scanner examines up to 256 message and signature packets per input, including malformed packets. It reads one layer of compression with a total limit of 4 MiB of decompressed data and skips signature bodies over 256 KiB. If a packet is malformed, the scanner keeps earlier signatures and continues when it can locate the next packet or armor block.
 
 The scanner does not decrypt messages or verify signatures. The signature report omits signed content, user IDs, digest values and signature bytes.
+
+## RPM and Debian repository signatures
+
+Both formats use the [OpenPGP signer matching rules](#openpgp-signatures). The scanner reports the algorithms and issuer identifiers declared in each signature packet. It does not verify packages or repository metadata.
+
+**RPM packages.** The scanner recognizes the RPM lead regardless of file name. It reads binary signatures in the [v4 `RSA` and `DSA` tags](https://rpm.org/docs/latest/manual/format_v4.html#signature) and the base64 signature array in the [v6 `OPENPGP` tag](https://rpm.org/docs/latest/manual/format_v6.html#signature). For example, a `DSA` tag can contain an ECDSA signature. Evidence points to the package and identifies the `RPM header signature` and `RPM header digest`. A compatibility copy of the same packet adds no extra occurrence.
+
+The [4 MiB file limit](../scanning.md#directories-and-images) applies to the entire package. The scanner accepts up to 32 index entries in the signature header and examines up to 256 signature values across all supported tags, counting malformed values and copies. Each value must contain one binary signature packet with a body of at most 256 KiB. The scanner skips unreadable entries when it can locate the next value. It ignores standalone checksums, legacy signatures over the header and payload, and per-file IMA and fsverity signatures. It does not open the payload.
+
+**Debian repositories.** `InRelease` contains clear-signed release metadata. `Release.gpg` contains detached signatures and can be scanned without `Release`. Evidence points to the signature block in armored files or to the whole file for binary signatures. The reported digest algorithm comes from the signature packet, independently of the package index checksums listed in the release metadata.
 
 ## Encrypted keys
 
@@ -160,13 +185,18 @@ The child's issuer name must match the candidate's subject name. Authority and s
 
 | Certificate property | Meaning |
 | --- | --- |
+| `cbomkit:selfSigned` | `true` when the subject and issuer names match and the certificate's own public key verifies its signature. The scanner adds no self-link and infers no trust. |
 | `cbomkit:trustAnchor` | At least one occurrence is a trusted [key store entry](#key-stores) or comes from a trust location. A self-signature alone is insufficient. |
 | `cbomkit:certificateSha256`, `cbomkit:openssl*` | [OpenSSL trust settings](#openssl-trust-settings) of a `TRUSTED CERTIFICATE` block |
 | `cbomkit:rootPrograms` | Programs that list this exact certificate as an included root in the [Common CA Database (CCADB)](https://www.ccadb.org/resources) |
 | `cbomkit:intermediatePrograms` | Programs that mark this exact intermediate as trusted and not revoked in CCADB |
-| `cbomkit:publicIssuerSha256`, `cbomkit:publicIssuerPrograms`, `cbomkit:publicIssuerKeyAlgorithm` | Fingerprints, programs and signing-key algorithm of matching public issuers when no scanned issuer verifies |
+| `cbomkit:publicIssuerSha256`, `cbomkit:publicIssuerKeyAlgorithm` | Fingerprints and signing-key algorithm of matching public issuers when no scanned issuer verifies |
+| `cbomkit:publicIssuerRootPrograms`, `cbomkit:publicIssuerIntermediatePrograms` | Programs that include a matching public issuer as a root or trust it as an intermediate, respectively |
+| `cbomkit:publicIssuerPrograms` | Combined list of programs across both issuer roles, retained for existing policies |
 
 CCADB matches exact certificates by whole-DER SHA-256. An offline issuer lookup requires the child's authority key identifier, matching issuer name and a valid signature. It can supply signing parameters even without program trust and never adds occurrences for certificates found only in CCADB.
+
+When several CCADB certificates match the same issuer key, the child lists each program once per role across all matches. For example, a program that includes the root and trusts a cross-signed copy appears in both role lists and once in `cbomkit:publicIssuerPrograms`. The report does not pair individual program names with issuer fingerprints.
 
 ### Trust store locations
 

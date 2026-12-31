@@ -35,11 +35,14 @@ import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.DEROctetString;
 import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.DERSet;
 import org.bouncycastle.asn1.DERTaggedObject;
+import org.bouncycastle.asn1.DLSet;
 import org.bouncycastle.asn1.cms.CMSObjectIdentifiers;
 import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.asn1.cms.SignedData;
 import org.bouncycastle.asn1.cms.SignerInfo;
+import org.bouncycastle.asn1.x500.style.BCStyle;
 import org.junit.jupiter.api.Test;
 import org.pqca.CliLogger;
 import org.pqca.fixture.Pkcs7Bundles;
@@ -116,6 +119,38 @@ class Pkcs7ParserTest {
                         .sorted()
                         .toList();
         assertEquals(List.of("CN=first", "CN=last"), subjects);
+    }
+
+    @Test
+    void certificateMappingFailureLeavesTheBundleUnclaimedUnlessASignerIsReadable()
+            throws Exception {
+        // The second certificate has a common name without a value. Its ASN.1 is readable,
+        // but it cannot be mapped to an X500Principal.
+        var signer = signer("publisher", "secp256r1", "SHA256withECDSA", false);
+        var certificate = signer.certificate().toASN1Structure();
+        var fields = ASN1Sequence.getInstance(certificate).toArray();
+        var tbs = ASN1Sequence.getInstance(fields[0]).toArray();
+        tbs[5] = new DERSequence(new DERSet(new DERSequence(BCStyle.CN)));
+        fields[0] = new DERSequence(tbs);
+
+        // Keep the readable certificate first to catch premature publication.
+        var original = sign(false, List.of(), signer);
+        var signed =
+                new SignedData(
+                        original.getVersion(),
+                        original.getDigestAlgorithms(),
+                        original.getEncapContentInfo(),
+                        new DLSet(new ASN1Encodable[] {certificate, new DERSequence(fields)}),
+                        null,
+                        original.getSignerInfos());
+        assertUnclaimed(replaceSigners(signed));
+        assertUnclaimed(replaceSigners(signed, new DERSequence()));
+
+        // A readable signer makes the other certificate independently reportable.
+        var findings = parse(encode(signed, ASN1Encoding.DL));
+        assertEquals(
+                List.of(Certificate.class, DigestMaterial.class, SignatureMaterial.class),
+                findings.nodes().stream().map(Object::getClass).toList());
     }
 
     @Test

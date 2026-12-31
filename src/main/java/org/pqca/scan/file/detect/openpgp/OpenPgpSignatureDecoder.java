@@ -22,6 +22,7 @@ import static org.pqca.CliLogger.LOG;
 import com.ibm.mapper.model.Sha256Fingerprint;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -40,14 +41,35 @@ import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.PGPUtil;
 import org.bouncycastle.util.io.StreamOverflowException;
 import org.pqca.scan.file.material.ObservedOpenPgpSignature;
+import org.pqca.scan.file.material.ObservedOpenPgpSignature.SignerRole;
 
 /** Reads detached and inline document signatures, skipping the signed content. */
-final class OpenPgpSignatureDecoder {
-    private static final int MAX_PACKETS = 256;
+public final class OpenPgpSignatureDecoder {
+    public static final int MAX_PACKETS = 256;
     private static final int MAX_EXPANDED_BYTES = 4 * 1024 * 1024;
     private static final int MAX_SIGNATURE_BYTES = 256 * 1024;
 
+    /** A definite-length packet has one tag octet and at most five length octets. */
+    public static final int MAX_PACKET_BYTES = MAX_SIGNATURE_BYTES + 6;
+
     private OpenPgpSignatureDecoder() {}
+
+    /** A container signature value must hold exactly one binary signature packet. */
+    @Nullable public static ObservedOpenPgpSignature decodePacket(
+            @Nonnull byte[] bytes, @Nonnull DetectionLocation source, @Nonnull SignerRole role) {
+        try (var packets = BCPGInputStream.wrap(new ByteArrayInputStream(bytes))) {
+            // Do not treat a key ring, signed message or compressed data as a detached signature.
+            if (packets.nextPacketTag() != PacketTags.SIGNATURE) {
+                return null;
+            }
+
+            // The container supplies the boundary, even when packet framing is damaged.
+            var signature = readSignature(packets, source, role);
+            return packets.read() == -1 ? signature : null;
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
 
     /** All signature and message blocks in one input share these limits. */
     static final class Limits {
@@ -100,7 +122,12 @@ final class OpenPgpSignatureDecoder {
             // Only a complete Signature packet declares a finding. Do not enter key rings
             // or encrypted messages, or try to interpret the contents of a literal packet.
             switch (tag) {
-                case PacketTags.SIGNATURE -> readSignature(packets, source, signatures);
+                case PacketTags.SIGNATURE -> {
+                    var signature = readSignature(packets, source, SignerRole.DOCUMENT);
+                    if (signature != null) {
+                        signatures.add(signature);
+                    }
+                }
                 case PacketTags.MARKER, PacketTags.PADDING, PacketTags.ONE_PASS_SIGNATURE ->
                         packets.readPacket();
                 case PacketTags.LITERAL_DATA -> {
@@ -143,10 +170,10 @@ final class OpenPgpSignatureDecoder {
         }
     }
 
-    private static void readSignature(
+    @Nullable private static ObservedOpenPgpSignature readSignature(
             @Nonnull BCPGInputStream packets,
             @Nonnull DetectionLocation source,
-            @Nonnull List<ObservedOpenPgpSignature> signatures)
+            @Nonnull SignerRole role)
             throws IOException {
         // Isolate the body before decoding. A failed subpacket read can otherwise leave
         // the stream inside the damaged signature, hiding later signers.
@@ -159,7 +186,7 @@ final class OpenPgpSignatureDecoder {
                     "{}: skipping OpenPGP signature over {} bytes.",
                     source.filePath(),
                     MAX_SIGNATURE_BYTES);
-            return;
+            return null;
         }
         byte[] body = new byte[(int) length];
         input.readFully(body);
@@ -167,12 +194,13 @@ final class OpenPgpSignatureDecoder {
         // The entire packet body identifies copies across binary and armored encodings.
         try {
             var packet = SignaturePacket.fromByteArray(body);
-            if (isDocumentSignature(packet)) {
-                signatures.add(
-                        ObservedOpenPgpSignature.from(packet, Sha256Fingerprint.of(body), source));
-            }
+            return isDocumentSignature(packet)
+                    ? ObservedOpenPgpSignature.from(
+                            packet, Sha256Fingerprint.of(body), source, role)
+                    : null;
         } catch (IOException | RuntimeException unreadable) {
             // The next packet still has its own boundary.
+            return null;
         }
     }
 
