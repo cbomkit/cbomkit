@@ -32,7 +32,6 @@ import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.asn1.x509.DigestInfo;
 import org.pqca.scan.file.material.Asn1AlgorithmMapper;
-import org.pqca.scan.file.material.KeyMapper;
 
 /** A temporary view of the SpcIndirectDataContent signed by an Authenticode PE signer. */
 record PeImageData(@Nonnull ASN1Sequence indirect) {
@@ -76,7 +75,7 @@ record PeImageData(@Nonnull ASN1Sequence indirect) {
             }
 
             // Signers of the same indirect data share this declaration, even across files.
-            var location = KeyMapper.withRole(source, "Authenticode PE file digest");
+            var location = source.withAdditionalContext("Authenticode PE file digest");
             return DigestMaterial.builder(location)
                     .identity(Sha256Fingerprint.of(indirect.getEncoded(ASN1Encoding.DER)).hex())
                     .format("Authenticode")

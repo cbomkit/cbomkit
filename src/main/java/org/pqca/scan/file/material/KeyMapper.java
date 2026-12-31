@@ -31,7 +31,6 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.math.BigInteger;
-import java.util.List;
 import java.util.Optional;
 import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
@@ -77,7 +76,9 @@ public final class KeyMapper {
         var info = request.getCertificationRequestInfo();
         return info.getVersion().hasValue(0)
                 ? Optional.of(
-                        publicKey(info.getSubjectPublicKeyInfo(), location, "PKCS#10 request"))
+                        publicKey(
+                                info.getSubjectPublicKeyInfo(),
+                                location.withAdditionalContext("PKCS#10 request")))
                 : Optional.empty();
     }
 
@@ -92,27 +93,6 @@ public final class KeyMapper {
         var secret = new SecretKey(new Key(location, format, algorithm, Key.class) {});
         secret.put(new KeyLength(bits, location));
         return secret;
-    }
-
-    /** The mapper writes the first keyword as the occurrence's additionalContext. */
-    @Nonnull
-    public static DetectionLocation withRole(
-            @Nonnull DetectionLocation location, @Nonnull String role) {
-        return new DetectionLocation(
-                location.filePath(),
-                location.lineNumber(),
-                location.offSet(),
-                List.of(role),
-                location.library());
-    }
-
-    @Nonnull
-    public static PublicKey publicKey(
-            @Nonnull SubjectPublicKeyInfo info,
-            @Nonnull DetectionLocation location,
-            @Nullable String role)
-            throws IOException {
-        return publicKey(info, role == null ? location : withRole(location, role));
     }
 
     @Nonnull
