@@ -26,7 +26,9 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.AccessDeniedException;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.pqca.scan.file.ScanCoverage.Counts;
 import org.pqca.scan.file.ScanCoverage.Reason;
 import org.pqca.scan.file.ScanCoverage.Target;
 
@@ -41,6 +43,13 @@ class CoverageReporterTest {
         assertEquals(
                 "No files examined: the image has no files.",
                 failure(new ScanCoverage(Target.IMAGE)));
+    }
+
+    @Test
+    void zeroSkipCountsDoNotSuggestListingPaths() {
+        var counts = new Counts(Target.DIRECTORY, 0, 0, 0, Map.of(Reason.UNREADABLE, 0L), false);
+        var error = assertThrows(IOException.class, () -> reporter.report(counts, true));
+        assertEquals("No files examined: the directory has no files.", error.getMessage());
     }
 
     @Test

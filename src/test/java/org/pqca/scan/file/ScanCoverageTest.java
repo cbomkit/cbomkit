@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.pqca.scan.file.ScanCoverage.Counts;
 import org.pqca.scan.file.ScanCoverage.Reason;
 import org.pqca.scan.file.ScanCoverage.Target;
 
@@ -96,6 +97,17 @@ class ScanCoverageTest {
         coverage.examined();
         var counts = coverage.counts();
         assertFalse(counts.fails(false));
+        assertFalse(counts.fails(true));
+    }
+
+    @Test
+    void zeroUnreadableCountsDoNotMakeAScanPartial() {
+        var reasons = Map.of(Reason.UNREADABLE, 0L, Reason.UNREADABLE_DIRECTORY, 0L);
+        var counts = new Counts(Target.DIRECTORY, 1, 0, 0, reasons, false);
+
+        // A plugin can supply zeroes instead of omitting unused reasons.
+        assertEquals(0, counts.skipped());
+        assertFalse(counts.partial());
         assertFalse(counts.fails(true));
     }
 

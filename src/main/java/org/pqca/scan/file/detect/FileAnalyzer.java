@@ -66,13 +66,9 @@ public final class FileAnalyzer implements FileTree.Visitor {
     public void visit(@Nonnull ScanFile file) throws IOException {
         // Skipped files have already been counted by the reader.
         var content = readPolicy.read(file, coverage);
-        if (content.isEmpty()) {
-            return;
+        if (content.isPresent()) {
+            analyze(content.get());
         }
-
-        // Count the file only after every applicable detector has finished.
-        analyze(content.get());
-        coverage.examined();
     }
 
     /** Evaluate one in-memory input and pass its contributions to the scan. */
@@ -85,6 +81,11 @@ public final class FileAnalyzer implements FileTree.Visitor {
 
             // The scan retains only discoveries needed for post-processing.
             scan.accept(context);
+
+            // Count completed files once, including in-memory inputs with no findings.
+            if (!file.isEmbedded()) {
+                coverage.examined();
+            }
             return context;
         } catch (IOException | RuntimeException | StackOverflowError failure) {
             // Deeply nested input can exhaust the stack. Keep parser details out of the message.

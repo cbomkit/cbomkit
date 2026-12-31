@@ -61,20 +61,22 @@ record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
             @Nonnull SecureDirectoryStream<Path> parent, @Nonnull Path relative)
             throws IOException {
         try {
-            // Resolve each name against an open directory so a replaced parent cannot redirect it.
+            // Opening a named pipe can block even when the provider expects a directory.
             for (int i = 0; i < relative.getNameCount() - 1; i++) {
+                Path name = relative.getName(i);
+                if (!attributes(parent, name).isDirectory()) {
+                    throw new ReplacedException();
+                }
+
+                // Resolve each name against its open parent without following links.
                 var previous = parent;
-                parent =
-                        previous.newDirectoryStream(relative.getName(i), LinkOption.NOFOLLOW_LINKS);
+                parent = previous.newDirectoryStream(name, LinkOption.NOFOLLOW_LINKS);
                 previous.close();
             }
 
-            // Opening a named pipe can block, so check the type first.
+            // Only open a regular file at the final name.
             Path name = relative.getFileName();
-            var view =
-                    parent.getFileAttributeView(
-                            name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-            if (!view.readAttributes().isRegularFile()) {
+            if (!attributes(parent, name).isRegularFile()) {
                 throw new ReplacedException();
             }
             return Channels.newInputStream(
@@ -83,6 +85,14 @@ record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
         } finally {
             parent.close();
         }
+    }
+
+    @Nonnull
+    private static BasicFileAttributes attributes(
+            @Nonnull SecureDirectoryStream<Path> parent, @Nonnull Path name) throws IOException {
+        return parent.getFileAttributeView(
+                        name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+                .readAttributes();
     }
 
     /**

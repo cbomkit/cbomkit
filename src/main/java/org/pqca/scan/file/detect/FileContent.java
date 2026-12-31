@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import org.apache.commons.io.input.BoundedInputStream;
 import org.pqca.files.ScanFile;
 import org.pqca.scan.file.ScanCoverage;
 
@@ -87,7 +88,7 @@ public final class FileContent {
         // The file may have grown or shrunk since the walk read its attributes.
         if (isScannableSize(size)) {
             try (InputStream input = file.open()) {
-                byte[] bytes = input.readNBytes((int) MAX_SIZE + 1);
+                byte[] bytes = readBounded(input);
                 if (isScannableSize(bytes.length))
                     return Optional.of(new FileContent(file.path(), bytes, decode(bytes), null));
                 size = bytes.length;
@@ -98,6 +99,17 @@ public final class FileContent {
         coverage.skip(
                 file.path(), size == 0 ? ScanCoverage.Reason.EMPTY : ScanCoverage.Reason.LARGE);
         return Optional.empty();
+    }
+
+    @Nonnull
+    static byte[] readBounded(@Nonnull InputStream input) throws IOException {
+        // Java 21's channel readNBytes(int) can stop at a stale size. Read to EOF,
+        // limiting the stream to one byte beyond the largest eligible file.
+        return BoundedInputStream.builder()
+                .setInputStream(input)
+                .setMaxCount(MAX_SIZE + 1)
+                .get()
+                .readAllBytes();
     }
 
     @Nonnull

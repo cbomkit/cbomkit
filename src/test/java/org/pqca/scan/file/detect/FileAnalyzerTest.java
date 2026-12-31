@@ -96,6 +96,21 @@ class FileAnalyzerTest {
     }
 
     @Test
+    void countsInMemoryFilesWithoutCountingTheirEmbeddedFields() throws IOException {
+        // A plugin can supply a complete file directly without a filesystem visit.
+        var analyzer = analyzerWithoutDetectors();
+        var file = FileContent.ofText("config", "value: YQ==");
+        analyzer.analyze(file);
+        analyzer.analyze(file.embedded(new byte[] {'a'}, FindingLocation.line(1)));
+
+        // Even with no findings, the outer file was examined once.
+        var counts = analyzer.finish().coverage();
+        assertNotNull(counts);
+        assertEquals(1, counts.examined());
+        assertFalse(counts.fails(true));
+    }
+
+    @Test
     void missingExtractedFileIsFatalAndDoesNotExposeSpool(@Nonnull @TempDir Path root) {
         // Image paths and temporary storage paths differ.
         var coverage = new ScanCoverage(Target.IMAGE);

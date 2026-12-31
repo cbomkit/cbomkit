@@ -63,8 +63,8 @@ public final class ScanCoverage {
         }
 
         public boolean partial() {
-            return reasons.containsKey(Reason.UNREADABLE)
-                    || reasons.containsKey(Reason.UNREADABLE_DIRECTORY);
+            return reasons.getOrDefault(Reason.UNREADABLE, 0L) > 0
+                    || reasons.getOrDefault(Reason.UNREADABLE_DIRECTORY, 0L) > 0;
         }
 
         public boolean fails(boolean failOnPartial) {

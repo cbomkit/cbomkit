@@ -28,6 +28,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ScanFileReaderTest {
     @Nonnull @TempDir Path temp;
@@ -68,15 +70,20 @@ class ScanFileReaderTest {
         assertReplaced(file);
     }
 
-    @Test
-    void aFileReplacedByANamedPipeDoesNotBlock() throws Exception {
-        // Simulate a regular file becoming a pipe after traversal.
+    @ParameterizedTest
+    @ValueSource(strings = {"sub", "sub/key"})
+    void aNamedPipeReplacingAParentOrFileDoesNotBlock(@Nonnull String replaced) throws Exception {
+        // Capture the file as the walk saw it, before either path changed.
         Path root = temp.toRealPath();
-        Path key = Files.writeString(root.resolve("key"), "inside");
-        var file = new ScanFile("key", key, Files.size(key), root);
-        Files.delete(key);
+        Path sub = Files.createDirectory(root.resolve("sub"));
+        Path key = Files.writeString(sub.resolve("key"), "inside");
+        var file = new ScanFile("sub/key", key, Files.size(key), root);
+
+        // A secure directory stream can block opening an intermediate pipe too.
+        Path pipe = root.resolve(replaced);
+        Files.move(pipe, root.resolve("moved"));
         try {
-            assumeTrue(new ProcessBuilder("mkfifo", key.toString()).start().waitFor() == 0);
+            assumeTrue(new ProcessBuilder("mkfifo", pipe.toString()).start().waitFor() == 0);
         } catch (IOException missing) {
             assumeTrue(false, "mkfifo is unavailable");
         }

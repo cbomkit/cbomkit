@@ -53,7 +53,7 @@ public record CoverageReporter(boolean showSkipped) {
         // Offer the path listing only if the scan skipped entries without listing them.
         String details = describe(counts) + ".";
         String skipHint =
-                !showSkipped && !counts.reasons().isEmpty() ? " Use --show-skipped for paths." : "";
+                !showSkipped && counts.skipped() > 0 ? " Use --show-skipped for paths." : "";
 
         // Zero examined files takes precedence even when some paths were unreadable.
         if (counts.examined() == 0) {
