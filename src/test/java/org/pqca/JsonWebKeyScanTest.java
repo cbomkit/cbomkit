@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
@@ -140,6 +141,55 @@ class JsonWebKeyScanTest {
             assertEquals(
                     "key-agree",
                     ecdh.at("/cryptoProperties/algorithmProperties/primitive").asText());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Version.class,
+            names = {"VERSION_16", "VERSION_17"})
+    void rsaOaepKeysKeepTheirOwnDigestAndMaskInOneSet(Version version) throws Exception {
+        // Match the reported public keys to their declared variants independently of scan order.
+        var variants =
+                Map.of(
+                        "RSA-OAEP", "SHA-1",
+                        "RSA-OAEP-256", "SHA-256",
+                        "RSA-OAEP-384", "SHA-384",
+                        "RSA-OAEP-512", "SHA-512");
+        var jwks = new ArrayList<Map<String, Object>>();
+        var digestByKey = new LinkedHashMap<String, String>();
+        for (var variant : variants.entrySet()) {
+            var pair = JsonWebKeys.pair("RSA");
+            var jwk = JsonWebKeys.jwk(pair, false);
+            jwk.put("alg", variant.getKey());
+            jwks.add(jwk);
+            String value = Base64.getEncoder().encodeToString(pair.getPublic().getEncoded());
+            digestByKey.put(value, variant.getValue());
+        }
+
+        // Scan all four variants together so merging their dependencies would be visible.
+        byte[] set = JSON.writeValueAsBytes(Map.of("keys", jwks));
+        var report = directoryAndImage(temp, version, Map.of("jwks.json", set));
+        var components = byReference(report);
+        var publicKeys = materials(report, "public-key");
+        assertEquals(variants.size(), publicKeys.size());
+        for (var key : publicKeys) {
+            // The key's algorithmRef and dependency must identify the same OAEP variant.
+            String digest = digestByKey.remove(key.at(MATERIAL + "/value").asText());
+            assertNotNull(digest);
+            var oaep = algorithmOf(components, key);
+            assertEquals("RSA-OAEP-" + digest + "-MGF1-2048", oaep.path("name").asText());
+            assertEquals(List.of(ref(oaep)), dependsOn(report, key));
+
+            // Each MGF1 component must point back to just this variant's digest.
+            var parameters =
+                    dependsOn(report, oaep).stream()
+                            .map(components::get)
+                            .collect(Collectors.toMap(c -> c.required("name").asText(), c -> c));
+            assertEquals(Set.of(digest, "MGF1"), parameters.keySet());
+            assertEquals(
+                    List.of(ref(parameters.get(digest))),
+                    dependsOn(report, parameters.get("MGF1")));
         }
     }
 

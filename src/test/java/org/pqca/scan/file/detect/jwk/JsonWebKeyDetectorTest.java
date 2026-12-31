@@ -148,8 +148,8 @@ class JsonWebKeyDetectorTest {
     @CsvSource({
         "RS256, RSA-PKCS1-1.5-SHA-256",
         "PS384, RSA-PSS",
-        "RSA-OAEP, RSA-OAEP",
-        "RSA-OAEP-256, RSA-OAEP",
+        "RSA-OAEP, RSA-OAEP-SHA-1-MGF1",
+        "RSA-OAEP-256, RSA-OAEP-SHA-256-MGF1",
         "RSA1_5, RSA",
         "HS256, RSA",
     })

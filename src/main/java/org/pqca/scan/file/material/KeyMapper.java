@@ -88,8 +88,7 @@ public final class KeyMapper {
             int bits,
             @Nullable IAlgorithm algorithm,
             @Nonnull DetectionLocation location) {
-        // TODO(sonar-cryptography) Use a direct constructor once SecretKey accepts a format
-        // and an unknown algorithm. Until then, copy a Key built with the protected constructor.
+        // TODO(sonar-cryptography) Switch to the SecretKey constructor added in 2.2.0 (#485).
         var secret = new SecretKey(new Key(location, format, algorithm, Key.class) {});
         secret.put(new KeyLength(bits, location));
         return secret;
