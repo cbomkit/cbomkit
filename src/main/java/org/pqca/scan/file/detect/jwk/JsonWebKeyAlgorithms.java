@@ -71,6 +71,7 @@ final class JsonWebKeyAlgorithms {
             Set.of("ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A192KW", "ECDH-ES+A256KW");
 
     @Nonnull private static final Set<String> SIGNING = Set.of("sign", "verify");
+    @Nonnull private static final Set<String> WRAPPING = Set.of("wrapKey", "unwrapKey");
 
     @Nonnull
     private static final Set<String> ENCRYPTION =
@@ -101,17 +102,17 @@ final class JsonWebKeyAlgorithms {
     @Nonnull
     static Optional<IAlgorithm> secret(
             @Nonnull JsonWebKey key, @Nonnull DetectionLocation location) {
+        // Reject conflicting signing and encryption hints before checking the specific operation.
         String alg = alg(key);
         if (!agrees(key, MACS.contains(alg) ? Purpose.SIGNATURE : Purpose.ENCRYPTION)) {
             return Optional.empty();
         }
+
+        // AES identifiers fix the key size. Keep the actual length even for short HMAC keys.
         int bits = key.secretBits();
         return Optional.ofNullable(
                 switch (alg) {
-                    // The key size stays a separate fact, so a policy can flag a short HMAC key.
                     case "HS256", "HS384", "HS512" -> new HMAC(new SHA2(digestBits(alg), location));
-                    // The name fixes the AES key size. A key of another size cannot be used with
-                    // it.
                     case "A128KW", "A192KW", "A256KW" ->
                             aesBits(alg) == bits
                                     ? new AES(
@@ -122,11 +123,22 @@ final class JsonWebKeyAlgorithms {
                             aesBits(alg) == bits
                                     ? new AES(bits, new GCM(location), location)
                                     : null;
-                    // TODO(sonar-cryptography) Map A*GCMKW to KeyWrap (#485). The report now
-                    // distinguishes wrapping from encryption even when the AES-GCM names match.
-                    // The shared mappers have no model for A128CBC-HS256 or dir.
+                    // RFC 7518 Section 4.7: the primitive distinguishes wrapping from content
+                    // encryption even though both use the same AES-GCM name.
+                    case "A128GCMKW", "A192GCMKW", "A256GCMKW" ->
+                            aesBits(alg) == bits && permitsWrapping(key)
+                                    ? new AES(
+                                            KeyWrap.class,
+                                            new AES(bits, new GCM(location), location))
+                                    : null;
                     default -> null;
                 });
+    }
+
+    /** The broad encryption purpose also includes content encryption and key derivation. */
+    private static boolean permitsWrapping(@Nonnull JsonWebKey key) {
+        return (key.use() == null || "enc".equals(key.use()))
+                && WRAPPING.containsAll(key.operations());
     }
 
     @Nonnull

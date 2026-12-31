@@ -25,6 +25,7 @@ import com.ibm.mapper.model.Credential;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.KeyWrap;
 import com.ibm.mapper.model.Oid;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.mapper.model.PublicKey;
@@ -166,19 +167,29 @@ class JsonWebKeyDetectorTest {
         "16, HS512, HMAC-SHA-512",
         "16, A128KW, AES-128-WRAP",
         "32, A256GCM, AES-256-GCM",
-        "24, A192GCMKW, ''",
+        "16, A128GCMKW, AES-128-GCM",
+        "24, A192GCMKW, AES-192-GCM",
+        "32, A256GCMKW, AES-256-GCM",
         // The name fixes the AES key size.
         "32, A128KW, ''",
+        "24, A128GCMKW, ''",
+        "32, A192GCMKW, ''",
+        "16, A256GCMKW, ''",
+        "32, A128CBC-HS256, ''",
         "32, dir, ''",
         "32, '', ''",
     })
     void secretKeysReportTheirSizeAndOnlyAnAlgorithmThatFits(int bytes, String alg, String expected)
             throws Exception {
+        // Omit alg entirely for a key with no declared algorithm.
         var jwk = JsonWebKeys.secret(new byte[bytes]);
         if (!alg.isEmpty()) {
             jwk.put("alg", alg);
         }
+
+        // Even a mismatched algorithm leaves a usable key size and format.
         var key = assertInstanceOf(SecretKey.class, single(jwk));
+        assertEquals("JWK", key.getKeyFormat().orElseThrow());
         assertEquals(
                 Integer.toString(bytes * 8), key.getChildren().get(KeyLength.class).asString());
         String name =
@@ -188,6 +199,36 @@ class JsonWebKeyDetectorTest {
                         .findFirst()
                         .orElse("");
         assertEquals(expected, name);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "enc, wrapKey, true",
+        "'', unwrapKey, true",
+        "sig, wrapKey, false",
+        "custom, wrapKey, false",
+        "enc, sign, false",
+        "enc, encrypt, false",
+        "enc, deriveKey, false",
+        "enc, wrapKey decrypt, false",
+    })
+    void gcmWrappingRequiresCompatibleKeyUsage(String use, String operations, boolean matches)
+            throws Exception {
+        // A wrapping key can declare one or both directions of key management.
+        var jwk = with(JsonWebKeys.secret(new byte[16]), "alg", "A128GCMKW");
+        if (!use.isEmpty()) {
+            jwk.put("use", use);
+        }
+        jwk.put("key_ops", List.of(operations.split(" ")));
+
+        // A conflicting purpose removes the algorithm alone.
+        var key = assertInstanceOf(SecretKey.class, single(jwk));
+        assertEquals("128", key.getChildren().get(KeyLength.class).asString());
+        if (matches) {
+            assertTrue(algorithm(key).is(KeyWrap.class));
+        } else {
+            assertFalse(key.getChildren().values().stream().anyMatch(Algorithm.class::isInstance));
+        }
     }
 
     @Test
