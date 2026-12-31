@@ -3,7 +3,13 @@
 
 # Moving to CBOMkit 3.x
 
-[Install the CLI](../README.md#installation) and choose a [scan target](scanning.md). See the [release tracker](https://github.com/cbomkit/cbomkit/issues/412) for 2.x support and Theia retirement dates.
+[Install the CLI](../README.md#installation) and choose a [scan target](scanning.md). Follow the [release tracker](https://github.com/cbomkit/cbomkit/issues/412) for updates on 2.x support and Theia deprecation.
+
+## From a 3.0 beta
+
+Run the [stable installer](../README.md#installation) to upgrade in place. Remove `--beta` from scripts that track the latest release. For a reproducible CI build, [pin the installer to 3.0.0](#from-cbomkit-action).
+
+`scan dir` and `scan image` now exit with code `1` if they examine no files. A scan that examines files and finds no cryptography still succeeds. Check the exit code before evaluating a report, since a failed scan leaves the previous file in place. See [scan coverage and CI](scanning.md#scan-coverage-and-ci) for `--fail-on-partial` and `--show-skipped`.
 
 ## From CBOMkit 2.x
 
@@ -41,10 +47,10 @@ Run the CLI after checkout and any build steps. Replace `CBOMKIT_LANGUAGES=java,
 ```yaml
 steps:
   - uses: actions/checkout@v7
-  - name: Install CBOMkit 3.0.0-beta.2
+  - name: Install CBOMkit 3.0.0
     shell: bash
     run: |
-      curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0-beta.2/install.sh -o "$RUNNER_TEMP/cbomkit-install.sh"
+      curl -fsSL https://github.com/cbomkit/cbomkit/releases/download/3.0.0/install.sh -o "$RUNNER_TEMP/cbomkit-install.sh"
       bash "$RUNNER_TEMP/cbomkit-install.sh"
       echo "$HOME/.local/bin" >> "$GITHUB_PATH"
   - run: cbomkit scan code . --language java --language python -o cbom.json
