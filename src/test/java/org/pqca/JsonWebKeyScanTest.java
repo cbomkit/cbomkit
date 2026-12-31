@@ -156,20 +156,25 @@ class JsonWebKeyScanTest {
             throws Exception {
         // Identify each secret by its source file, since its value must never reach the report.
         String gcm = "A" + bits + "GCM";
+        String wrapping = gcm + "KW";
+        var operations = List.of("wrapKey", "unwrapKey");
+        var hints = new LinkedHashMap<String, Map<String, Object>>();
+        hints.put(gcm + ".jwk", Map.of("alg", gcm));
+        hints.put(wrapping + ".jwk", Map.of("alg", wrapping, "use", "enc", "key_ops", operations));
+        hints.put("empty-operations.jwk", Map.of("alg", wrapping, "key_ops", List.of()));
+        hints.put("dir.jwk", Map.of("alg", "dir"));
+
+        // Give each declaration a fresh key so we can check redaction across both scans.
         var files = new LinkedHashMap<String, byte[]>();
         var secrets = new ArrayList<String>();
         var random = new SecureRandom();
-        for (String alg : List.of(gcm, gcm + "KW", "dir")) {
+        for (var file : hints.entrySet()) {
             byte[] value = new byte[bits / Byte.SIZE];
             random.nextBytes(value);
             var jwk = JsonWebKeys.secret(value);
-            jwk.put("alg", alg);
-            if (alg.endsWith("KW")) {
-                jwk.put("use", "enc");
-                jwk.put("key_ops", List.of("wrapKey", "unwrapKey"));
-            }
+            jwk.putAll(file.getValue());
             secrets.add((String) jwk.get("k"));
-            files.put(alg + ".jwk", JSON.writeValueAsBytes(jwk));
+            files.put(file.getKey(), JSON.writeValueAsBytes(jwk));
         }
 
         // Check the same files in both scan modes, including their diagnostics.
@@ -196,19 +201,21 @@ class JsonWebKeyScanTest {
             assertEquals(1, key.at("/evidence/occurrences/0/line").asInt());
         }
 
-        // Direct use of a key does not identify the content encryption algorithm.
-        var direct = keys.get("dir.jwk");
-        assertFalse(direct.at(MATERIAL).has("algorithmRef"));
-        assertTrue(links(direct).isEmpty());
-        assertTrue(dependsOn(report, direct).isEmpty());
+        // Neither direct use nor an empty list of operations identifies a usable algorithm.
+        for (String file : List.of("dir.jwk", "empty-operations.jwk")) {
+            var key = keys.get(file);
+            assertFalse(key.at(MATERIAL).has("algorithmRef"), file);
+            assertTrue(links(key).isEmpty(), file);
+            assertTrue(dependsOn(report, key).isEmpty(), file);
+        }
 
         // Both algorithms have the same name. Follow each key's links to its own primitive.
         var components = byReference(report);
         String wrapPrimitive = version == Version.VERSION_17 ? "key-wrap" : "other";
-        var primitives = Map.of(gcm + ".jwk", "block-cipher", gcm + "KW.jwk", wrapPrimitive);
+        var primitives = Map.of(gcm + ".jwk", "block-cipher", wrapping + ".jwk", wrapPrimitive);
         assertNotEquals(
                 keys.get(gcm + ".jwk").at(MATERIAL + "/algorithmRef"),
-                keys.get(gcm + "KW.jwk").at(MATERIAL + "/algorithmRef"));
+                keys.get(wrapping + ".jwk").at(MATERIAL + "/algorithmRef"));
         for (var entry : primitives.entrySet()) {
             var key = keys.get(entry.getKey());
             var algorithm = algorithmOf(components, key);

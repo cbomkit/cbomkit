@@ -18,6 +18,7 @@
 package org.pqca.scan.file.detect.jwk;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ibm.mapper.model.Algorithm;
@@ -36,13 +37,16 @@ import java.security.KeyPair;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.bouncycastle.jcajce.interfaces.MLDSAPrivateKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.pqca.fixture.JsonWebKeys;
 import org.pqca.scan.file.detect.DetectorTestSupport;
 import org.pqca.scan.file.detect.DetectorTestSupport.Findings;
@@ -201,28 +205,43 @@ class JsonWebKeyDetectorTest {
         assertEquals(expected, name);
     }
 
-    @ParameterizedTest
-    @CsvSource({
-        "enc, wrapKey, true",
-        "'', unwrapKey, true",
-        "sig, wrapKey, false",
-        "custom, wrapKey, false",
-        "enc, sign, false",
-        "enc, encrypt, false",
-        "enc, deriveKey, false",
-        "enc, wrapKey decrypt, false",
-    })
-    void gcmWrappingRequiresCompatibleKeyUsage(String use, String operations, boolean matches)
-            throws Exception {
-        // A wrapping key can declare one or both directions of key management.
-        var jwk = with(JsonWebKeys.secret(new byte[16]), "alg", "A128GCMKW");
-        if (!use.isEmpty()) {
-            jwk.put("use", use);
-        }
-        jwk.put("key_ops", List.of(operations.split(" ")));
+    private static List<Arguments> wrappingUsage() {
+        return List.of(
+                // Either hint can be omitted. A declared operation must be for key wrapping.
+                arguments(Map.of(), true),
+                arguments(Map.of("use", "enc"), true),
+                arguments(Map.of("key_ops", List.of("unwrapKey")), true),
+                arguments(Map.of("use", "enc", "key_ops", List.of("wrapKey")), true),
+                arguments(Map.of("key_ops", List.of("unwrapKey", "wrapKey")), true),
+                arguments(Map.of("use", "sig", "key_ops", List.of("wrapKey")), false),
+                arguments(Map.of("use", "custom", "key_ops", List.of("wrapKey")), false),
+                arguments(Map.of("use", "enc", "key_ops", List.of("sign")), false),
+                arguments(Map.of("use", "enc", "key_ops", List.of("encrypt")), false),
+                arguments(Map.of("use", "enc", "key_ops", List.of("deriveKey")), false),
+                arguments(Map.of("key_ops", List.of("wrapKey", "decrypt")), false),
+                arguments(Map.of("key_ops", List.of("wrapKey", "custom")), false),
+                // An unreadable hint must not be treated as an omitted one.
+                arguments(Collections.singletonMap("use", null), false),
+                arguments(Map.of("use", 42, "key_ops", List.of("wrapKey")), false),
+                arguments(Collections.singletonMap("key_ops", null), false),
+                arguments(Map.of("use", "enc", "key_ops", List.of()), false),
+                arguments(Map.of("key_ops", "encrypt"), false),
+                arguments(Map.of("key_ops", List.of("wrapKey", "wrapKey")), false),
+                arguments(Map.of("key_ops", List.of("encrypt", "encrypt")), false),
+                arguments(Map.of("key_ops", List.of("wrapKey", 42)), false));
+    }
 
-        // A conflicting purpose removes the algorithm alone.
+    @ParameterizedTest
+    @MethodSource("wrappingUsage")
+    void gcmWrappingRequiresCompatibleKeyUsage(Map<String, Object> usage, boolean matches)
+            throws Exception {
+        // Keep the algorithm and key size fixed while varying the declared usage.
+        var jwk = with(JsonWebKeys.secret(new byte[16]), "alg", "A128GCMKW");
+        jwk.putAll(usage);
+
+        // Invalid usage removes only the algorithm.
         var key = assertInstanceOf(SecretKey.class, single(jwk));
+        assertEquals("JWK", key.getKeyFormat().orElseThrow());
         assertEquals("128", key.getChildren().get(KeyLength.class).asString());
         if (matches) {
             assertTrue(algorithm(key).is(KeyWrap.class));

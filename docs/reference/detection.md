@@ -54,7 +54,9 @@ Each valid key has one occurrence at its opening brace. A public key reports its
 
 A matching `alg` refines the algorithm, for example `ES256` to `ECDSA-secp256r1-SHA-256` and `A128KW` on a 128-bit key to `AES-128-WRAP`. Without `alg`, `use` or `key_ops` distinguish an `ECDSA` key from an `ECDH` key. If these members are missing or conflict, the report lists `EC-<curve>`. An RSA key without `alg` stays `RSA`. An `AKP` key without `alg` is skipped.
 
-`A128GCMKW`, `A192GCMKW` and `A256GCMKW` identify AES-GCM key wrapping. The key size must match. If present, `use` must be `enc` and `key_ops` may list only `wrapKey`, `unwrapKey` or both. A mismatch leaves the secret key's size and format in the report without an `algorithmRef`. The same applies to `dir`, which leaves the content cipher unspecified, and unsupported algorithms such as `A128CBC-HS256`.
+`A128GCMKW`, `A192GCMKW` and `A256GCMKW` identify AES-GCM key wrapping. The key size must match. Both `use` and `key_ops` are optional. If supplied, `use` must be `enc` and `key_ops` must be a nonempty array containing `wrapKey`, `unwrapKey` or both, with no duplicates.
+
+For these wrapping keys, a size mismatch, a conflicting operation or an invalid usage field (including `null`) leaves the key's size, format and evidence in the report without an `algorithmRef`. The same applies to `dir`, which leaves the content cipher unspecified, and unsupported algorithms such as `A128CBC-HS256`.
 
 `A128GCM` and `A128GCMKW` both appear as `AES-128-GCM`. Follow each key's `algorithmRef` to distinguish content encryption (`block-cipher`) from key wrapping. CycloneDX 1.7 reports wrapping as `key-wrap`, which the [quantum readiness policy](../evaluation.md#quantum-readiness) classifies as `na`. Version 1.6 reports it as `other`, so the policy returns `unknown` and fails the check.
 
