@@ -194,6 +194,34 @@ class JsonWebKeyScanTest {
     }
 
     @Test
+    void mixedP256AndMlDsaKeysMatchInDirectoryAndImageWithoutTheSeed() throws Exception {
+        KeyPair mlDsa = JsonWebKeys.pair("ML-DSA-65");
+        var privateJwk = JsonWebKeys.jwk(mlDsa, true);
+        var set =
+                List.of(
+                        JsonWebKeys.jwk(JsonWebKeys.pair("secp256r1"), false),
+                        JsonWebKeys.jwk(mlDsa, false),
+                        privateJwk);
+        var files = Map.of("jwks.json", JSON.writeValueAsBytes(Map.of("keys", set)));
+        var report = directoryAndImage(temp, Version.VERSION_17, files);
+        assertFalse(report.toString().contains((String) privateJwk.get("priv")));
+
+        var components = byReference(report);
+        var keys = keys(components);
+        assertEquals(Set.of("public-key", "private-key"), keys.keySet());
+        assertEquals(
+                List.of("EC-secp256r1", "ML-DSA-65"),
+                keys.get("public-key").stream()
+                        .map(key -> algorithmOf(components, key).path("name").asText())
+                        .sorted()
+                        .toList());
+        var privateKey = only(keys.get("private-key"));
+        assertEquals("ML-DSA-65", algorithmOf(components, privateKey).path("name").asText());
+        assertEquals("JWK", privateKey.at(MATERIAL + "/format").asText());
+        assertFalse(privateKey.at(MATERIAL).has("value"));
+    }
+
+    @Test
     void x5cCertificatesUseTheCertificatePathAndOnlyAMatchingLeafIsLinked() throws Exception {
         KeyPair ca = JsonWebKeys.pair("secp384r1");
         KeyPair leaf = JsonWebKeys.pair("RSA");
