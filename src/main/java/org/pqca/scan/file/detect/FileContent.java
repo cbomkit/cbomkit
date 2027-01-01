@@ -101,6 +101,20 @@ public final class FileContent {
         return Optional.empty();
     }
 
+    /**
+     * Read a file that the scan has already counted, or that lies outside the scanned filesystem.
+     * Returns nothing if it is empty or too large.
+     */
+    @Nonnull
+    public static Optional<FileContent> readUncounted(@Nonnull ScanFile file) throws IOException {
+        try (InputStream input = file.open()) {
+            byte[] bytes = readBounded(input);
+            return isScannableSize(bytes.length)
+                    ? Optional.of(new FileContent(file.path(), bytes, decode(bytes), null))
+                    : Optional.empty();
+        }
+    }
+
     @Nonnull
     static byte[] readBounded(@Nonnull InputStream input) throws IOException {
         // Java 21's channel readNBytes(int) can stop at a stale size. Read to EOF,

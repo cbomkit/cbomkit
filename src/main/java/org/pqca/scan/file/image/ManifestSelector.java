@@ -22,6 +22,7 @@ import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import land.oras.Index;
@@ -42,8 +43,20 @@ final class ManifestSelector {
     static String resolve(
             @Nonnull ManifestDescriptor selected, @Nonnull Function<String, Index> readIndex)
             throws IOException {
+        return resolve(selected, readIndex, new HashSet<>());
+    }
+
+    /**
+     * As {@link #resolve(ManifestDescriptor, Function)}, adding the digest of every index followed
+     * and of the chosen manifest to {@code seen}.
+     */
+    @Nonnull
+    static String resolve(
+            @Nonnull ManifestDescriptor selected,
+            @Nonnull Function<String, Index> readIndex,
+            @Nonnull Set<String> seen)
+            throws IOException {
         // Check each digest before fetching it, including on a cycle back to the first index.
-        var seen = new HashSet<String>();
         while (isIndex(selected.getMediaType())) {
             String digest = digest(selected.getDigest());
             if (!seen.add(digest)) {
@@ -57,7 +70,9 @@ final class ManifestSelector {
             throw new IOException(
                     "Expected an OCI or Docker image manifest: " + selected.getMediaType());
         }
-        return digest(selected.getDigest());
+        String manifest = digest(selected.getDigest());
+        seen.add(manifest);
+        return manifest;
     }
 
     /** A sole manifest, or else the unique Linux manifest for the host CPU. */

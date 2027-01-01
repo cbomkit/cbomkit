@@ -54,6 +54,7 @@ public final class ScanContext {
     @Nonnull private final List<ObservedCmsSignature> cmsSignatures = new ArrayList<>();
     @Nonnull private final List<ObservedOpenPgpKey> openPgpKeys = new ArrayList<>();
     @Nonnull private final List<ObservedOpenPgpSignature> openPgpSignatures = new ArrayList<>();
+    @Nonnull private final List<SignatureMaterial> imageSignatures = new ArrayList<>();
 
     @Nonnull
     private final Map<String, List<DigestMaterial>> jarManifestDigests = new LinkedHashMap<>();
@@ -70,6 +71,7 @@ public final class ScanContext {
         cmsSignatures.addAll(file.cmsSignatures());
         openPgpKeys.addAll(file.openPgpKeys());
         openPgpSignatures.addAll(file.openPgpSignatures());
+        imageSignatures.addAll(file.imageSignatures());
         if (!file.jarManifestDigests().isEmpty()) {
             jarManifestDigests.put(file.file().path(), List.copyOf(file.jarManifestDigests()));
         }
@@ -181,10 +183,13 @@ public final class ScanContext {
         }
 
         // Publish each reference target explicitly. TSA signatures are in cmsSignatures too.
-        if (!cmsSignatures.isEmpty() || !openPgpSignatures.isEmpty()) {
+        if (!cmsSignatures.isEmpty()
+                || !openPgpSignatures.isEmpty()
+                || !imageSignatures.isEmpty()) {
             var nodes = new ArrayList<INode>();
             cmsSignatures.forEach(s -> addSignature(nodes, s.signature()));
             openPgpSignatures.forEach(s -> addSignature(nodes, s.signature()));
+            imageSignatures.forEach(s -> addSignature(nodes, s));
             output.accept(nodes);
         }
 

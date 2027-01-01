@@ -93,6 +93,16 @@ public final class FileAnalyzer implements FileTree.Visitor {
         }
     }
 
+    /**
+     * Pass the findings of one known format to the scan, without running the file detectors. The
+     * parser receives the context that collects them.
+     */
+    public void analyze(@Nonnull FileContent file, @Nonnull Consumer<FileContext> parser) {
+        var context = new FileContext(file);
+        parser.accept(context);
+        scan.accept(context);
+    }
+
     /** Run all post-processors before publishing deferred findings. */
     @Nonnull
     public ScanMetadata finish() throws IOException {
