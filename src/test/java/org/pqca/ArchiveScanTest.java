@@ -131,6 +131,8 @@ class ArchiveScanTest {
         var report = CommandResult.scan("dir", root, temp.resolve("a.json"));
         assertEquals(List.of("app.war!/other/ca.pem"), locations(report));
 
+        // A scan that examines no files fails, so keep one file outside the archive.
+        Files.writeString(root.resolve("notes.txt"), "no findings");
         report = CommandResult.scan("dir", root, temp.resolve("b.json"), "--ignore", "*.war");
         assertEquals(List.of(), locations(report));
     }
@@ -332,6 +334,8 @@ class ArchiveScanTest {
         Path root = Files.createDirectory(temp.resolve("root"));
         Files.write(root.resolve("app.zip"), zip("../a\nb.pem", certificate()));
         var result = scan(root, temp.resolve("report.json"));
-        assertTrue(result.err().contains("app.zip!/../a?b.pem: unsafe entry name"), result::err);
+        assertTrue(
+                result.err().contains("app.zip!/../a\\u{000A}b.pem: unsafe entry name"),
+                result::err);
     }
 }

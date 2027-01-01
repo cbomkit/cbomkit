@@ -18,36 +18,56 @@
 package org.pqca.files;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
+import java.nio.file.FileVisitor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 
-/** The regular files below a local directory. Links and special files are skipped. */
 public final class DirectoryTree implements FileTree {
     @Nonnull private final Path root;
-    @Nonnull private final PathFilter filter;
-    @Nonnull private final IgnorePatterns ignored;
+    @Nonnull private final TraversalPolicy policy;
 
     public DirectoryTree(@Nonnull Path root, @Nonnull PathFilter filter) {
-        this(root, filter, IgnorePatterns.NONE);
+        this(root, new RegularFiles(filter));
     }
 
-    /**
-     * @param ignored the patterns already part of the filter, for readers that look inside files
-     */
-    public DirectoryTree(
-            @Nonnull Path root, @Nonnull PathFilter filter, @Nonnull IgnorePatterns ignored) {
+    public DirectoryTree(@Nonnull Path root, @Nonnull TraversalPolicy policy) {
         this.root = root;
-        this.filter = filter;
-        this.ignored = ignored;
+        this.policy = policy;
     }
 
-    @Nonnull
-    public IgnorePatterns ignorePatterns() {
-        return ignored;
+    public interface TraversalPolicy {
+        boolean enter(@Nonnull String path);
+
+        boolean include(
+                @Nonnull String path, @Nonnull Path file, @Nonnull BasicFileAttributes attrs);
+
+        default void failed(@Nonnull String path, @Nonnull Path file, @Nonnull IOException error)
+                throws IOException {
+            throw error;
+        }
+
+        default void listingFailed(@Nonnull String path, @Nonnull IOException error)
+                throws IOException {
+            throw error;
+        }
+    }
+
+    private record RegularFiles(@Nonnull PathFilter filter) implements TraversalPolicy {
+        @Override
+        public boolean enter(@Nonnull String path) {
+            return filter.directories().test(path);
+        }
+
+        @Override
+        public boolean include(
+                @Nonnull String path, @Nonnull Path file, @Nonnull BasicFileAttributes attrs) {
+            return attrs.isRegularFile() && filter.files().test(path);
+        }
     }
 
     /** The directory that file locations are relative to. */
@@ -58,31 +78,51 @@ public final class DirectoryTree implements FileTree {
 
     @Override
     public void forEach(@Nonnull Visitor visitor) throws IOException {
-        // Walk without following links, so every visited file lies below the root.
-        Files.walkFileTree(
-                root,
-                new SimpleFileVisitor<>() {
-                    @Nonnull
-                    @Override
-                    public FileVisitResult preVisitDirectory(
-                            @Nonnull Path dir, @Nonnull BasicFileAttributes attrs) {
-                        return filter.directories().test(relative(dir))
-                                ? FileVisitResult.CONTINUE
-                                : FileVisitResult.SKIP_SUBTREE;
-                    }
+        Files.walkFileTree(root, walker(visitor));
+    }
 
-                    @Nonnull
-                    @Override
-                    public FileVisitResult visitFile(
-                            @Nonnull Path file, @Nonnull BasicFileAttributes attrs)
-                            throws IOException {
-                        String path = relative(file);
-                        if (attrs.isRegularFile() && filter.files().test(path)) {
-                            visitor.visit(new ScanFile(path, file));
-                        }
-                        return FileVisitResult.CONTINUE;
-                    }
-                });
+    @Nonnull
+    FileVisitor<Path> walker(@Nonnull Visitor visitor) {
+        return new SimpleFileVisitor<>() {
+            @Override
+            @Nonnull
+            public FileVisitResult preVisitDirectory(
+                    @Nonnull Path dir, @Nonnull BasicFileAttributes attrs) {
+                return policy.enter(relative(dir))
+                        ? FileVisitResult.CONTINUE
+                        : FileVisitResult.SKIP_SUBTREE;
+            }
+
+            @Override
+            @Nonnull
+            public FileVisitResult visitFile(@Nonnull Path file, @Nonnull BasicFileAttributes attrs)
+                    throws IOException {
+                // Let the policy count every entry, but only pass regular files to the visitor.
+                String path = relative(file);
+                if (policy.include(path, file, attrs) && attrs.isRegularFile()) {
+                    visitor.visit(new ScanFile(path, file, attrs.size(), root));
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            @Nonnull
+            public FileVisitResult visitFileFailed(@Nonnull Path file, @Nonnull IOException error)
+                    throws IOException {
+                policy.failed(relative(file), file, error);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            @Nonnull
+            public FileVisitResult postVisitDirectory(
+                    @Nonnull Path dir, @Nullable IOException error) throws IOException {
+                if (error != null) {
+                    policy.listingFailed(relative(dir), error);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        };
     }
 
     @Nonnull

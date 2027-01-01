@@ -43,6 +43,7 @@ import java.util.Set;
 import java.util.function.Function;
 import org.bouncycastle.operator.DefaultSignatureAlgorithmIdentifierFinder;
 import org.pqca.scan.file.detect.jwk.JsonWebKeyDecoder.JsonWebKey;
+import org.pqca.scan.file.detect.jwk.JsonWebKeyDecoder.Purpose;
 import org.pqca.scan.file.material.Asn1AlgorithmMapper;
 
 /**
@@ -71,16 +72,11 @@ final class JsonWebKeyAlgorithms {
             Set.of("ECDH-ES", "ECDH-ES+A128KW", "ECDH-ES+A192KW", "ECDH-ES+A256KW");
 
     @Nonnull private static final Set<String> SIGNING = Set.of("sign", "verify");
+    @Nonnull private static final Set<String> WRAPPING = Set.of("wrapKey", "unwrapKey");
 
     @Nonnull
     private static final Set<String> ENCRYPTION =
             Set.of("encrypt", "decrypt", "wrapKey", "unwrapKey", "deriveKey", "deriveBits");
-
-    /** The two values of {@code use}, which also group the {@code key_ops} values. */
-    private enum Purpose {
-        SIGNATURE,
-        ENCRYPTION
-    }
 
     private JsonWebKeyAlgorithms() {}
 
@@ -101,17 +97,17 @@ final class JsonWebKeyAlgorithms {
     @Nonnull
     static Optional<IAlgorithm> secret(
             @Nonnull JsonWebKey key, @Nonnull DetectionLocation location) {
+        // Reject conflicting signing and encryption hints before checking the specific operation.
         String alg = alg(key);
         if (!agrees(key, MACS.contains(alg) ? Purpose.SIGNATURE : Purpose.ENCRYPTION)) {
             return Optional.empty();
         }
+
+        // AES identifiers fix the key size. Keep the actual length even for short HMAC keys.
         int bits = key.secretBits();
         return Optional.ofNullable(
                 switch (alg) {
-                    // The key size stays a separate fact, so a policy can flag a short HMAC key.
                     case "HS256", "HS384", "HS512" -> new HMAC(new SHA2(digestBits(alg), location));
-                    // The name fixes the AES key size. A key of another size cannot be used with
-                    // it.
                     case "A128KW", "A192KW", "A256KW" ->
                             aesBits(alg) == bits
                                     ? new AES(
@@ -122,12 +118,31 @@ final class JsonWebKeyAlgorithms {
                             aesBits(alg) == bits
                                     ? new AES(bits, new GCM(location), location)
                                     : null;
-                    // TODO(sonar-cryptography) Map A128GCMKW once AES-GCM key wrapping has a name
-                    // of its own. As AES-128-GCM, the report would merge it with content
-                    // encryption and drop the primitive both state. The shared mappers have no
-                    // model for A128CBC-HS256 or dir.
+                    // RFC 7518 Section 4.7: the primitive distinguishes wrapping from content
+                    // encryption even though both use the same AES-GCM name.
+                    case "A128GCMKW", "A192GCMKW", "A256GCMKW" ->
+                            aesBits(alg) == bits && permitsWrapping(key)
+                                    ? new AES(
+                                            KeyWrap.class,
+                                            new AES(bits, new GCM(location), location))
+                                    : null;
                     default -> null;
                 });
+    }
+
+    /** A wrapping key may omit either hint, but every declared operation must be for wrapping. */
+    private static boolean permitsWrapping(@Nonnull JsonWebKey key) {
+        // RFC 7517 groups key wrapping under the encryption use.
+        if (key.use() != Purpose.UNSPECIFIED && key.use() != Purpose.ENCRYPTION) {
+            return false;
+        }
+
+        // Without key_ops, alg is enough. An empty or malformed list allows no operations.
+        var operations = key.operations();
+        if (operations == null) {
+            return true;
+        }
+        return !operations.isEmpty() && operations.stream().allMatch(WRAPPING::contains);
     }
 
     @Nonnull
@@ -144,8 +159,6 @@ final class JsonWebKeyAlgorithms {
             case "PS256", "PS384", "PS512" ->
                     signature("SHA" + digestBits(alg) + "withRSAandMGF1", location);
             // RFC 7518 Section 4.3: RSA-OAEP uses SHA-1 for both the digest and MGF1.
-            // TODO(sonar-cryptography) The mapper names every OAEP variant RSA-OAEP, so the report
-            // merges them and only the digest dependencies tell them apart.
             case "RSA-OAEP" -> Optional.of(oaep(SHA::new, location));
             case "RSA-OAEP-256", "RSA-OAEP-384", "RSA-OAEP-512" ->
                     Optional.of(oaep(l -> new SHA2(digestBits(alg), l), location));
@@ -224,13 +237,18 @@ final class JsonWebKeyAlgorithms {
 
     @Nonnull
     private static EnumSet<Purpose> purposes(@Nonnull JsonWebKey key) {
+        // Only the two standard uses identify a purpose.
         var stated = EnumSet.noneOf(Purpose.class);
-        if ("sig".equals(key.use())) {
-            stated.add(Purpose.SIGNATURE);
-        } else if ("enc".equals(key.use())) {
-            stated.add(Purpose.ENCRYPTION);
+        if (key.use() == Purpose.SIGNATURE || key.use() == Purpose.ENCRYPTION) {
+            stated.add(key.use());
         }
-        for (String operation : key.operations()) {
+
+        // Collect any additional purposes stated by key_ops.
+        var operations = key.operations();
+        if (operations == null) {
+            return stated;
+        }
+        for (String operation : operations) {
             if (SIGNING.contains(operation)) {
                 stated.add(Purpose.SIGNATURE);
             } else if (ENCRYPTION.contains(operation)) {

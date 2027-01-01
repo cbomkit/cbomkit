@@ -104,7 +104,7 @@ final class JsonWebKeyParser {
         List<ChainEntry> chain = new ArrayList<>();
         for (ChainCertificate entry : JsonWebKeyDecoder.chain(object)) {
             var location = file.span(entry.source().start(), entry.source().end());
-            var source = chainLocation(file.location(location));
+            var source = file.location(location).withAdditionalContext(CHAIN);
             try {
                 var certificate = ObservedCertificate.from(entry.holder(), "DER", source);
                 chain.add(new ChainEntry(certificate, location, entry.index()));
@@ -113,16 +113,5 @@ final class JsonWebKeyParser {
             }
         }
         return chain;
-    }
-
-    /** The mapper writes the first keyword as the occurrence's additionalContext. */
-    @Nonnull
-    private static DetectionLocation chainLocation(@Nonnull DetectionLocation source) {
-        return new DetectionLocation(
-                source.filePath(),
-                source.lineNumber(),
-                source.offSet(),
-                List.of(CHAIN),
-                source.library());
     }
 }

@@ -32,6 +32,30 @@ import org.junit.jupiter.api.Test;
 
 class CliLoggerTest {
     @Test
+    void diagnosticsEscapeControlsAndWorkflowCommandsOnceAfterFormatting() throws Exception {
+        // A workflow command can span two arguments or start in the message template.
+        var err = new StringWriter();
+        LOG.withWriter(
+                new PrintWriter(err),
+                () -> {
+                    LOG.info("{}{}", "a\\b\n\u0085\u202E\u2028\u2029#", "#[x]");
+                    LOG.warn("#{} {}", "#vso[y]", "café💡\uDB40\uDC01");
+                    return null;
+                });
+
+        // Progress, warnings and command errors each occupy one line.
+        assertEquals(
+                List.of(
+                        "[INFO] a\\\\b\\u{000A}\\u{0085}\\u{202E}\\u{2028}\\u{2029}\\u{0023}#[x]",
+                        "[WARN] \\u{0023}#vso[y] café💡\\u{E0001}"),
+                err.toString().lines().toList());
+
+        // Detector failures retain their original cause, which can contain scanned data.
+        var error = new IOException("bad\nname: detection failed", new IOException("private data"));
+        assertEquals("[ERROR] bad\\u{000A}name: detection failed", CliLogger.errorMessage(error));
+    }
+
+    @Test
     void concurrentCommandsUseTheirOwnWriters() throws Exception {
         // Hold both commands at the barrier until each has bound its own writer.
         var ready = new CyclicBarrier(2);

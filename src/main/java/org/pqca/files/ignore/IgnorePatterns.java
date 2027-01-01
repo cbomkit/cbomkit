@@ -15,17 +15,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.pqca.files;
+package org.pqca.files.ignore;
 
 import jakarta.annotation.Nonnull;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.pqca.files.PathFilter;
 
 /**
  * Ignore patterns, with the meaning cbomkit-theia gives them.
@@ -41,18 +39,14 @@ import java.util.Set;
  * Patterns use {@link Glob} syntax and match the slash-separated paths a scan reports.
  */
 public final class IgnorePatterns {
-    /** The ignore file read from the root of a local directory or checkout. */
-    @Nonnull public static final String FILE_NAME = ".cbomkitignore";
-
     @Nonnull public static final IgnorePatterns NONE = new IgnorePatterns(List.of());
 
     @Nonnull private final List<Pattern> patterns;
 
     private record Pattern(@Nonnull String glob, boolean anchored) {}
 
-    /** A malformed pattern, e.g. an unclosed class {@code [a} or a trailing backslash. */
     public static final class InvalidPatternException extends IllegalArgumentException {
-        private InvalidPatternException(@Nonnull String message) {
+        InvalidPatternException(@Nonnull String message) {
             super(message);
         }
     }
@@ -68,24 +62,11 @@ public final class IgnorePatterns {
      */
     @Nonnull
     public static IgnorePatterns of(@Nonnull List<String> patterns) {
-        return of(patterns, "--ignore");
-    }
-
-    /**
-     * The patterns of the ignore file at the root of a directory, or none if it has no such file.
-     *
-     * @throws InvalidPatternException if a line holds a malformed pattern
-     */
-    @Nonnull
-    public static IgnorePatterns fromFile(@Nonnull Path root) throws IOException {
-        Path file = root.resolve(FILE_NAME);
-        return Files.isRegularFile(file)
-                ? of(Files.readAllLines(file, StandardCharsets.UTF_8), FILE_NAME)
-                : NONE;
+        return parse(patterns, null);
     }
 
     @Nonnull
-    private static IgnorePatterns of(@Nonnull List<String> patterns, @Nonnull String source) {
+    static IgnorePatterns parse(@Nonnull List<String> patterns, @Nullable String fileName) {
         // Blank lines and comments are skipped.
         Set<String> unique = new LinkedHashSet<>();
         for (String raw : patterns) {
@@ -102,12 +83,7 @@ public final class IgnorePatterns {
             // the root.
             String glob = withoutRootPrefix(pattern);
             if (!Glob.isValid(glob)) {
-                throw new InvalidPatternException(
-                        "Invalid ignore pattern '"
-                                + pattern
-                                + "' in "
-                                + source
-                                + ". Escape a literal [ ] { } * ? or \\ with a backslash.");
+                throw invalidPattern(pattern, fileName);
             }
             if (!glob.isEmpty()) {
                 compiled.add(new Pattern(glob, pattern.contains("/")));
@@ -115,6 +91,17 @@ public final class IgnorePatterns {
         }
 
         return new IgnorePatterns(List.copyOf(compiled));
+    }
+
+    @Nonnull
+    private static InvalidPatternException invalidPattern(
+            @Nonnull String pattern, @Nullable String fileName) {
+        // Quote command-line arguments, but never print the contents of an ignore file.
+        String source = fileName == null ? "'" + pattern + "' in --ignore" : "in " + fileName;
+        return new InvalidPatternException(
+                "Invalid ignore pattern "
+                        + source
+                        + ". Use a backslash to escape [ ] { } * ? or another backslash.");
     }
 
     /** These patterns followed by the others, each once. */
@@ -180,24 +167,6 @@ public final class IgnorePatterns {
         return new PathFilter(
                 filter.directories().and(directory -> !ignoresDirectory(directory)),
                 filter.files().and(file -> !ignoresFile(file)));
-    }
-
-    /**
-     * The files of a tree these patterns do not ignore. A tree without directories, e.g. an image.
-     */
-    @Nonnull
-    public FileTree appliedTo(@Nonnull FileTree tree) {
-        if (patterns.isEmpty()) {
-            return tree;
-        }
-
-        // A directory pattern also matches every file below the directory.
-        return visitor ->
-                tree.forEach(file -> {
-                    if (!ignoresFile(file.path())) {
-                        visitor.visit(file);
-                    }
-                });
     }
 
     private static boolean ignoresTree(@Nonnull String glob, @Nonnull String path) {

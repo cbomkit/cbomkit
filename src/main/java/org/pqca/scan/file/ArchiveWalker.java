@@ -23,11 +23,9 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.channels.FileChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -35,9 +33,9 @@ import java.util.Optional;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.pqca.files.FileTree;
-import org.pqca.files.IgnorePatterns;
 import org.pqca.files.ScanFile;
 import org.pqca.files.ZipFormat;
+import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.scan.file.detect.ArchivePaths;
 import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.detect.FileContent;
@@ -48,10 +46,17 @@ import org.pqca.scan.file.detect.FileContent;
  * {@link ArchivePaths}.
  */
 public final class ArchiveWalker implements FileTree.Visitor {
-    /** Receives each file and entry that is small enough to analyze. */
-    @FunctionalInterface
+    /** Reads the files of a scan and receives what is small enough to analyze. */
     interface ContentHandler {
+        /** Returns nothing for a file that is skipped, after counting it. */
+        @Nonnull
+        Optional<FileContent> read(@Nonnull ScanFile file) throws IOException;
+
         void accept(@Nonnull FileContent content) throws IOException;
+
+        void unreadable(@Nonnull ScanFile file, @Nonnull IOException error) throws IOException;
+
+        void ignored();
     }
 
     /** One archive being walked. */
@@ -64,7 +69,7 @@ public final class ArchiveWalker implements FileTree.Visitor {
     @Nonnull private final ArchiveEntryReader reader;
 
     public ArchiveWalker(@Nonnull FileAnalyzer analyzer, @Nonnull IgnorePatterns ignored) {
-        this(analyzer::analyze, ignored, ArchiveLimits.DEFAULT, null);
+        this(handler(analyzer), ignored, ArchiveLimits.DEFAULT, null);
     }
 
     ArchiveWalker(
@@ -78,34 +83,63 @@ public final class ArchiveWalker implements FileTree.Visitor {
         this.reader = new ArchiveEntryReader(limits, scratch);
     }
 
+    @Nonnull
+    private static ContentHandler handler(@Nonnull FileAnalyzer analyzer) {
+        return new ContentHandler() {
+            @Override
+            @Nonnull
+            public Optional<FileContent> read(@Nonnull ScanFile file) throws IOException {
+                return analyzer.read(file);
+            }
+
+            @Override
+            public void accept(@Nonnull FileContent content) throws IOException {
+                analyzer.analyze(content);
+            }
+
+            @Override
+            public void unreadable(@Nonnull ScanFile file, @Nonnull IOException error)
+                    throws IOException {
+                analyzer.unreadable(file, error);
+            }
+
+            @Override
+            public void ignored() {
+                analyzer.ignored();
+            }
+        };
+    }
+
     @Override
     public void visit(@Nonnull ScanFile file) throws IOException {
         String location = ArchivePaths.escape(file.path());
+        var input = new ScanFile(location, file.contents(), file.size(), file.root());
 
-        // The file itself is analyzed as before, whether or not it is an archive.
-        Optional<FileContent> content = FileContent.read(new ScanFile(location, file.contents()));
-        if (content.isPresent()) {
-            handler.accept(content.get());
+        // A large archive is not analyzed itself, so it must not count as a skipped file.
+        byte[] head;
+        try {
+            long size = file.size() >= 0 ? file.size() : Files.size(file.contents());
+            head = size > 0 && !FileContent.isScannableSize(size) ? head(input) : null;
+        } catch (IOException error) {
+            handler.unreadable(input, error);
+            return;
         }
 
-        // Only files the analyzer did not read need to be opened to recognize them.
-        byte[] head;
-        if (content.isPresent()) {
-            byte[] bytes = content.get().bytes();
-            head = Arrays.copyOf(bytes, Math.min(bytes.length, ZipFormat.SIGNATURE_LENGTH));
-        } else {
-            try (InputStream input = Files.newInputStream(file.contents())) {
-                head = input.readNBytes(ZipFormat.SIGNATURE_LENGTH);
-            } catch (IOException unreadable) {
-                skip(location, "unreadable file");
+        if (head == null || !ZipFormat.matches(head)) {
+            // The file itself is analyzed as before, whether or not it is an archive.
+            Optional<FileContent> content = handler.read(input);
+            if (content.isEmpty()) {
                 return;
             }
+            handler.accept(content.get());
+            byte[] bytes = content.get().bytes();
+            head = Arrays.copyOf(bytes, Math.min(bytes.length, ZipFormat.SIGNATURE_LENGTH));
         }
 
         if (ZipFormat.matches(head)) {
             try {
                 walk(
-                        file.contents(),
+                        input,
                         new Archive(location, file.path(), 1, false),
                         new ArchiveBudget(limits));
             } catch (ScratchChannel.Failure failure) {
@@ -114,17 +148,26 @@ public final class ArchiveWalker implements FileTree.Visitor {
         }
     }
 
-    private void walk(@Nonnull Path file, @Nonnull Archive archive, @Nonnull ArchiveBudget budget)
+    @Nonnull
+    private static byte[] head(@Nonnull ScanFile file) throws IOException {
+        try (InputStream input = file.open()) {
+            return input.readNBytes(ZipFormat.SIGNATURE_LENGTH);
+        }
+    }
+
+    private void walk(
+            @Nonnull ScanFile file, @Nonnull Archive archive, @Nonnull ArchiveBudget budget)
             throws IOException {
         SeekableByteChannel channel;
         try {
-            channel = FileChannel.open(file, StandardOpenOption.READ);
+            // Opened like any scanned file, so a replacement link is not followed.
+            channel = file.openChannel();
         } catch (IOException error) {
             // A scanner-owned copy that cannot be opened stops the scan.
             if (archive.scratch()) {
                 throw error;
             }
-            skip(archive.location(), "unreadable file");
+            handler.unreadable(file, error);
             return;
         }
 
@@ -209,6 +252,7 @@ public final class ArchiveWalker implements FileTree.Visitor {
             String ignorePath =
                     ArchiveEntryReader.ignorePath(archive.ignorePath(), entry.getName());
             if (ignored.ignoresFile(ignorePath)) {
+                handler.ignored();
                 return true;
             }
             try (var read = reader.read(zip, entry, archive.depth() < limits.depth())) {
@@ -217,7 +261,7 @@ public final class ArchiveWalker implements FileTree.Visitor {
                 }
                 if (read.nested() != null) {
                     walk(
-                            read.nested(),
+                            new ScanFile(location, read.nested()),
                             new Archive(location, ignorePath, archive.depth() + 1, true),
                             budget);
                     return true;

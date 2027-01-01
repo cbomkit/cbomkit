@@ -23,7 +23,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.function.Consumer;
 import org.pqca.files.DirectoryTree;
-import org.pqca.files.PathFilter;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
@@ -31,6 +30,8 @@ import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.file.ArchiveWalker;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Target;
 
 public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull private final FileScanOptions files = new FileScanOptions();
@@ -62,12 +63,15 @@ public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull
     public ScanMetadata scan(@Nonnull ScanRequest request, @Nonnull Consumer<List<INode>> findings)
             throws IOException {
-        // Configure the detectors against the same root used for traversal.
-        final DirectoryTree directory = request.targetDirectory(PathFilter.ALL);
-        var analyzer = FileDetectors.create(files, directory.root(), findings);
+        // Use the same root and coverage counts for traversal and file analysis.
+        var target = request.resolveLocalDirectory();
+        var coverage = new ScanCoverage(Target.DIRECTORY, request.onSkip());
+        var policy = new DirectoryScanPolicy(target, coverage);
+        var directory = new DirectoryTree(target.root(), policy);
+        var analyzer = FileDetectors.forDirectory(files, target.root(), coverage, findings);
 
         // Finish only after every included file has been visited.
-        directory.forEach(new ArchiveWalker(analyzer, directory.ignorePatterns()));
+        directory.forEach(new ArchiveWalker(analyzer, target.patterns()));
         return analyzer.finish();
     }
 }

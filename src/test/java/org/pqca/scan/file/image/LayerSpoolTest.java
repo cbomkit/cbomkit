@@ -28,6 +28,9 @@ import java.util.List;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.junit.jupiter.api.Test;
+import org.pqca.files.ignore.IgnorePatterns;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Target;
 
 /** Archives over the file size limit are spooled to disk, within bounds. */
 class LayerSpoolTest {
@@ -71,7 +74,7 @@ class LayerSpoolTest {
 
     @Test
     void reclaimsReplacedAndRemovedBodies() throws IOException {
-        try (var files = new LayerFilesystem()) {
+        try (var files = new LayerFilesystem(IgnorePatterns.NONE, new ScanCoverage(Target.IMAGE))) {
             for (int layer = 0; layer < 3; layer++) {
                 apply(files, "app.jar", archive());
                 assertEquals(1, spooled(files));
@@ -83,7 +86,9 @@ class LayerSpoolTest {
 
     @Test
     void skipsArchivesBeyondTheStorageLimits() throws IOException {
-        try (var files = new LayerFilesystem(SIZE, SIZE)) {
+        try (var files =
+                new LayerFilesystem(
+                        IgnorePatterns.NONE, new ScanCoverage(Target.IMAGE), SIZE, SIZE)) {
             apply(files, "a.jar", archive());
             apply(files, "b.jar", archive());
             assertEquals(List.of("a.jar"), visible(files));

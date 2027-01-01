@@ -28,6 +28,7 @@ import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.Detector.Findings;
 import org.pqca.scan.file.detect.DetectorChain;
 import org.pqca.scan.file.detect.FileAnalyzer;
+import org.pqca.scan.file.detect.ReadPolicy;
 import org.pqca.scan.file.detect.credentials.CredentialDetector;
 import org.pqca.scan.file.detect.debian.DebianTrustDetector;
 import org.pqca.scan.file.detect.der.DerDetector;
@@ -53,13 +54,29 @@ import org.pqca.scan.file.detect.wireguard.WireGuardDetector;
 public final class FileDetectors {
     private FileDetectors() {}
 
-    /**
-     * @param directoryRoot the local scan root, or {@code null} for an image filesystem
-     */
     @Nonnull
-    public static FileAnalyzer create(
+    public static FileAnalyzer forDirectory(
+            @Nonnull FileScanOptions options,
+            @Nonnull Path root,
+            @Nonnull ScanCoverage coverage,
+            @Nonnull Consumer<List<INode>> output) {
+        return create(options, root, ReadPolicy.DIRECTORY, coverage, output);
+    }
+
+    @Nonnull
+    public static FileAnalyzer forImage(
+            @Nonnull FileScanOptions options,
+            @Nonnull ScanCoverage coverage,
+            @Nonnull Consumer<List<INode>> output) {
+        return create(options, null, ReadPolicy.IMAGE, coverage, output);
+    }
+
+    @Nonnull
+    private static FileAnalyzer create(
             @Nonnull FileScanOptions options,
             @Nullable Path directoryRoot,
+            @Nonnull ReadPolicy readPolicy,
+            @Nonnull ScanCoverage coverage,
             @Nonnull Consumer<List<INode>> output) {
         // Probe stores before binary key formats since their headers can overlap.
         List<Detector<? super Findings>> formats =
@@ -97,6 +114,8 @@ public final class FileDetectors {
                         new OpenPgpSignerResolver(),
                         new TrustAnchorResolver(options.trustStores(), directoryRoot),
                         new PublicCertificateAuthorityResolver(options.ccadb())),
+                readPolicy,
+                coverage,
                 output);
     }
 }

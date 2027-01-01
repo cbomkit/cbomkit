@@ -28,14 +28,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.pqca.files.IgnorePatterns;
 import org.pqca.files.ScanFile;
+import org.pqca.files.ignore.IgnorePatterns;
+import org.pqca.scan.file.detect.FileContent;
 
 class ArchiveWalkerTest {
     @TempDir Path temp;
@@ -50,12 +53,36 @@ class ArchiveWalkerTest {
         return bytes.toByteArray();
     }
 
+    /** Reads small files and records the paths that reach analysis. */
+    private static ArchiveWalker.ContentHandler handler(List<String> seen) {
+        return new ArchiveWalker.ContentHandler() {
+            @Override
+            public Optional<FileContent> read(ScanFile file) throws IOException {
+                return Optional.of(
+                        FileContent.ofBytes(file.path(), Files.readAllBytes(file.contents())));
+            }
+
+            @Override
+            public void accept(FileContent content) {
+                seen.add(content.path());
+            }
+
+            @Override
+            public void unreadable(ScanFile file, IOException error) {
+                throw new AssertionError(error);
+            }
+
+            @Override
+            public void ignored() {}
+        };
+    }
+
     /** The number of files that reach the handler, counting the archive file itself. */
     private int analyzed(ArchiveLimits limits) throws IOException {
         var inner = zip("a.txt", "text".getBytes(StandardCharsets.US_ASCII));
         Path file = Files.write(temp.resolve("outer.zip"), zip("inner.zip", inner));
         var seen = new ArrayList<String>();
-        new ArchiveWalker(content -> seen.add(content.path()), IgnorePatterns.NONE, limits, null)
+        new ArchiveWalker(handler(seen), IgnorePatterns.NONE, limits, null)
                 .visit(new ScanFile("outer.zip", file));
         return seen.size();
     }
@@ -94,7 +121,7 @@ class ArchiveWalkerTest {
         Path file = Files.write(temp.resolve("outer.zip"), zip("inner.zip", inner));
         var walker =
                 new ArchiveWalker(
-                        content -> {},
+                        handler(new ArrayList<>()),
                         IgnorePatterns.NONE,
                         ArchiveLimits.DEFAULT,
                         temp.resolve("missing"));

@@ -82,7 +82,7 @@ public final class WireGuardDetector implements Detector<KeyContext> {
         }
 
         // Never create a public value or fingerprint from bytes also used as a secret.
-        var peer = KeyMapper.withRole(source, "WireGuard peer");
+        var peer = source.withAdditionalContext("WireGuard peer");
         if (secrets.contains(ByteBuffer.wrap(key.bytes()))) {
             return new PublicKey(
                     peer, FORMAT, Asn1AlgorithmMapper.keyAlgorithm(X25519, peer).orElse(null));

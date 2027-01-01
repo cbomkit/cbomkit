@@ -23,17 +23,21 @@ import com.ibm.mapper.model.algorithms.SHA2;
 import com.ibm.mapper.utils.DetectionLocation;
 import com.ibm.output.cyclondx.CBOMOptions;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.cyclonedx.Version;
+import org.cyclonedx.exception.GeneratorException;
 import org.cyclonedx.model.LifecycleChoice.Phase;
 import org.cyclonedx.model.Service;
 import org.cyclonedx.model.component.evidence.Occurrence;
 import org.cyclonedx.parsers.JsonParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class CbomBuilderTest {
     @TempDir Path root;
@@ -133,18 +137,38 @@ class CbomBuilderTest {
         assertEquals(1, new JsonParser().parse(output.toFile()).getComponents().size());
     }
 
-    @Test
-    void failedReplacementCleansUpTheTemporaryReport() throws Exception {
-        // A nonempty directory cannot be replaced by the completed JSON file.
-        Path output = Files.createDirectory(root.resolve("report.json"));
-        Path existing = Files.writeString(output.resolve("keep"), "previous");
+    @ParameterizedTest
+    @ValueSource(strings = {"reports", "unused/../reports"})
+    void failedReplacementCleansUpTheTemporaryReport(String destination) throws Exception {
+        // The intermediate directory may be missing when the destination is normalized.
+        Path directory = Files.createDirectory(root.resolve("reports"));
+        Path existing = Files.writeString(directory.resolve("keep"), "previous");
+        Path output = root.resolve(destination);
         var builder = new CbomBuilder(Version.VERSION_17);
 
+        // Explain the failure using the path supplied by the caller.
+        var failure = assertThrows(IOException.class, () -> builder.write(output));
+        assertEquals(output + ": cannot write report (is a directory)", failure.getMessage());
+
         // Keep the destination intact and remove the temporary file beside it.
-        assertThrows(IOException.class, () -> builder.write(output));
         assertEquals("previous", Files.readString(existing));
         try (var files = Files.list(root)) {
-            assertEquals(List.of(output), files.toList());
+            assertEquals(List.of(directory), files.toList());
         }
+    }
+
+    @Test
+    void generatorFailuresIdentifyPermissionErrorsByType() {
+        // The generator can wrap an error from the temporary output stream.
+        Path output = root.resolve("report.json");
+        var denied = new AccessDeniedException("/private/path");
+        assertEquals(
+                "permission denied",
+                CbomBuilder.writeCause(output, new GeneratorException("private data", denied)));
+
+        // Filesystem messages depend on the platform and can contain private paths.
+        var full = new IOException("/private/path: No space left on device");
+        assertEquals("", CbomBuilder.writeCause(output, new GeneratorException("private", full)));
+        assertEquals("", CbomBuilder.writeCause(output, new GeneratorException("private data")));
     }
 }
