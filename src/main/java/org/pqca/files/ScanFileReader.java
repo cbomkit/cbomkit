@@ -22,6 +22,7 @@ import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.channels.Channels;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -41,9 +42,14 @@ record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
 
     @Nonnull
     InputStream open() throws IOException {
+        return Channels.newInputStream(openChannel());
+    }
+
+    @Nonnull
+    SeekableByteChannel openChannel() throws IOException {
         // Extracted image files have no scan root to walk.
         if (root == null) {
-            return openChecked();
+            return openCheckedChannel();
         }
 
         // Use directory handles when the filesystem supports them.
@@ -53,11 +59,11 @@ record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
             return openSecurely(secure, relative);
         }
         directory.close();
-        return openChecked();
+        return openCheckedChannel();
     }
 
     @Nonnull
-    private static InputStream openSecurely(
+    private static SeekableByteChannel openSecurely(
             @Nonnull SecureDirectoryStream<Path> parent, @Nonnull Path relative)
             throws IOException {
         try {
@@ -79,9 +85,8 @@ record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
             if (!attributes(parent, name).isRegularFile()) {
                 throw new ReplacedException();
             }
-            return Channels.newInputStream(
-                    parent.newByteChannel(
-                            name, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)));
+            return parent.newByteChannel(
+                    name, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
         } finally {
             parent.close();
         }
@@ -101,9 +106,16 @@ record ScanFileReader(@Nonnull Path contents, @Nullable Path root) {
      */
     @Nonnull
     InputStream openChecked() throws IOException {
+        return Channels.newInputStream(openCheckedChannel());
+    }
+
+    @Nonnull
+    private SeekableByteChannel openCheckedChannel() throws IOException {
         // Reject special files before opening them and refuse links at the final name.
         requireRegular();
-        InputStream input = Files.newInputStream(contents, LinkOption.NOFOLLOW_LINKS);
+        SeekableByteChannel input =
+                Files.newByteChannel(
+                        contents, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
 
         // Discard the stream if a second check finds that the path has changed type.
         try {

@@ -20,6 +20,7 @@ package org.pqca.scan.file.detect.debian;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.nio.file.Path;
+import org.pqca.scan.file.detect.ArchivePaths;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
@@ -44,7 +45,9 @@ public final class DebianTrustDetector implements Detector<TrustAnchorContext> {
         }
 
         // Local .crt files are enabled implicitly. Keep the path relative to the scan root.
-        if (file.path().endsWith(".crt") && inLocalDirectory(file.path())) {
+        if (file.path().endsWith(".crt")
+                && !ArchivePaths.isArchiveEntry(file.path())
+                && inLocalDirectory(file.path())) {
             context.addTrustAnchor(file.path(), FindingLocation.wholeFile());
         }
     }
@@ -67,7 +70,8 @@ public final class DebianTrustDetector implements Detector<TrustAnchorContext> {
                     && !name.startsWith("!")
                     && !name.startsWith("trust-source/")) {
                 context.addTrustAnchor(
-                        "usr/share/ca-certificates/" + name, FindingLocation.line(index + 1));
+                        ArchivePaths.escape("usr/share/ca-certificates/" + name),
+                        FindingLocation.line(index + 1));
             }
         }
     }

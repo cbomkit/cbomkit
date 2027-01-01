@@ -21,6 +21,7 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Path;
 
 /**
@@ -41,6 +42,12 @@ public record ScanFile(
     @Nonnull
     public InputStream open() throws IOException {
         return new ScanFileReader(contents, root).open();
+    }
+
+    /** Like {@link #open}, for readers that need to seek. */
+    @Nonnull
+    public SeekableByteChannel openChannel() throws IOException {
+        return new ScanFileReader(contents, root).openChannel();
     }
 
     boolean isRegularFile() {

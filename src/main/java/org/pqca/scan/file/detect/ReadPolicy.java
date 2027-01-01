@@ -34,14 +34,21 @@ public enum ReadPolicy {
         try {
             return FileContent.read(file, coverage);
         } catch (IOException error) {
-            // Only directory scans can continue after a read failure.
-            if (this == DIRECTORY) {
-                coverage.unreadableFile(file, error);
-                return Optional.empty();
-            }
-
-            // Report the image path without exposing the temporary storage location.
-            throw new IOException(file.path() + ": cannot read the extracted file", error);
+            unreadable(file, coverage, error);
+            return Optional.empty();
         }
+    }
+
+    void unreadable(
+            @Nonnull ScanFile file, @Nonnull ScanCoverage coverage, @Nonnull IOException error)
+            throws IOException {
+        // Only directory scans can continue after a read failure.
+        if (this == DIRECTORY) {
+            coverage.unreadableFile(file, error);
+            return;
+        }
+
+        // Report the image path without exposing the temporary storage location.
+        throw new IOException(file.path() + ": cannot read the extracted file", error);
     }
 }

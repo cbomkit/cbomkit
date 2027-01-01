@@ -50,6 +50,7 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.file.ArchiveWalker;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.ScanCoverage;
@@ -263,7 +264,7 @@ public final class ImageScanner implements ScannerPlugin {
             // Apply exclusions to the surviving paths after merging all layers.
             var analyzer = FileDetectors.forImage(files, coverage, findings);
             LOG.info("Scanning files in the final image filesystem...");
-            filesystem.forEach(analyzer);
+            filesystem.forEach(new ArchiveWalker(analyzer, request.ignorePatterns()));
             return analyzer.finish();
         }
     }

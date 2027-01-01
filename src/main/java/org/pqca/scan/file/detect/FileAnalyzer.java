@@ -21,6 +21,7 @@ import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
@@ -65,10 +66,26 @@ public final class FileAnalyzer implements FileTree.Visitor {
     @Override
     public void visit(@Nonnull ScanFile file) throws IOException {
         // Skipped files have already been counted by the reader.
-        var content = readPolicy.read(file, coverage);
+        var content = read(file);
         if (content.isPresent()) {
             analyze(content.get());
         }
+    }
+
+    /** Read one file, counting it as skipped if it cannot be analyzed. */
+    @Nonnull
+    public Optional<FileContent> read(@Nonnull ScanFile file) throws IOException {
+        return readPolicy.read(file, coverage);
+    }
+
+    /** Apply the read policy to a file that a reader could not open. */
+    public void unreadable(@Nonnull ScanFile file, @Nonnull IOException error) throws IOException {
+        readPolicy.unreadable(file, coverage, error);
+    }
+
+    /** Count an input inside a file that an ignore pattern excluded. */
+    public void ignored() {
+        coverage.ignoredByPattern();
     }
 
     /** Evaluate one in-memory input and pass its contributions to the scan. */

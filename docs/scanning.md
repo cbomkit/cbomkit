@@ -31,13 +31,13 @@ The report includes [Git metadata](reference/reports.md#git-metadata) when avail
 
 ## Directories and images
 
-Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB.
+Both commands run the same [file detectors](reference/detection.md). They skip symlinks, special devices and files over 4 MiB. Both also look inside [archives](#archives).
 
 Both scans read [CMS/PKCS#7 signatures](reference/detection.md#cms-signatures) in DER, BER and PEM, including detached `.p7s` files. The report lists each signer's declared signature and digest algorithms separately from the certificate's own signature. For attached RFC 3161 time stamps, it also reports the message imprint algorithm and the time-stamp authority's signature and digest algorithms.
 
 For Windows PE32 and PE32+ files up to 4 MiB, both scans read [Authenticode signatures](reference/detection.md#authenticode-signatures) in the certificate table, including directly nested signatures. The report distinguishes the PE file digest from the CMS content digest, even when both use the same algorithm.
 
-For [unpacked JARs](reference/detection.md#jar-signatures), both scans pair `META-INF/*.SF` files with matching `.RSA`, `.DSA` or `.EC` signature blocks and report the whole-manifest digest algorithms. The scanner does not open JAR archives.
+For [unpacked JARs](reference/detection.md#jar-signatures), both scans pair `META-INF/*.SF` files with matching `.RSA`, `.DSA` or `.EC` signature blocks and report the whole-manifest digest algorithms. The same applies to the entries of a JAR [archive](#archives).
 
 Both scans read [OpenPGP signatures](reference/detection.md#openpgp-signatures) in detached `.sig` and `.asc` files, clear-signed text and signed messages. The report lists the signature and hash algorithms and any declared issuer key ID or fingerprint. A unique match links the signature to a scanned primary key or subkey.
 
@@ -67,6 +67,36 @@ cbomkit scan dir ./rootfs -o inventory.cdx.json --fail-on-partial
 cbomkit eval inventory.cdx.json --policy policies/no-md5.yaml > findings.json
 ```
 
+### Archives
+
+`scan dir` and `scan image` open ZIP-based archives, including JAR, WAR, EAR, APK, AAR and ZIP files, and run the file detectors on each entry. An archive is recognized by the ZIP signature at the start of the file, whatever its extension. Archives with other data in front, such as self-extracting ones, are not opened. Nested archives are followed.
+
+A finding's location is the archive's path, then `!/` and the entry's name, repeated for each level:
+
+```text
+app.war!/WEB-INF/lib/client.jar!/truststore.p12
+```
+
+The 4 MiB file limit applies to each entry, not to the archive. Each archive file, together with everything nested in it, also has these limits:
+
+| Limit | Value | When exceeded |
+| --- | --- | --- |
+| Levels of archives, counting the outer file | 5 | The deeper archive is not opened |
+| Entries | 100,000 | The archive that crosses the limit is skipped |
+| Total uncompressed size | 1 GiB | The archive that crosses the limit is skipped |
+| Total size of the entry records in the archive directory | 32 MiB | The archive that crosses the limit is skipped |
+| Compression ratio of an entry over 1 MiB | 100 | The entry is skipped |
+
+Each entry that is analyzed counts as an examined file, and each entry excluded by a pattern counts as ignored. An archive over 4 MiB is not counted as skipped, since its entries are read. Archive and entry skips below do not make a scan partial, but an archive file that cannot be read does.
+
+The scanner also skips entries that are links, encrypted, corrupt, fail their checksum or are compressed with an unsupported method, and entries whose names are absolute or contain `..`. Each skip is reported on standard error with its reason. Entries over 4 MiB are counted per archive. The scan continues. It stops, and leaves an earlier report in place, if the scanner cannot use its own temporary files.
+
+A real directory whose name ends in `!` is written as `%21/` in locations, so that `!/` always marks an archive.
+
+Paths inside an archive do not mark a certificate as a system trust anchor. A trusted entry in a key store still does.
+
+[Ignore patterns](#ignoring-files-and-directories) match entries as if the archive were a directory. Write `/`, not `!/`: `app.war/WEB-INF/` excludes that directory of one archive, `*.pem` excludes PEM files both inside and outside archives, and `*.jar` excludes JAR files without opening them.
+
 ### Container images
 
 Use a fully qualified registry reference or an OCI layout directory. Select a named image in a layout with `./oci-layout:tag` or `./oci-layout@sha256:…`. A platform index must contain a single entry or one unambiguous Linux entry for the host CPU.
@@ -77,7 +107,7 @@ cbomkit scan image docker.io/library/nginx:alpine -o image.json
 
 The first pull is anonymous. On HTTP `401`, `403`, `404` or `429`, the scanner retries with credentials configured for [ORAS](https://github.com/oras-project/oras-java). Explicit `http://` references stay anonymous.
 
-The scanner uses temporary disk space to apply plain, gzip or zstd tar layers in order. It handles replacements, whiteouts, opaque directories and regular-file hard links. Only the [final filesystem](https://github.com/opencontainers/image-spec/blob/main/layer.md) is scanned. No Docker daemon is required.
+The scanner uses temporary disk space to apply plain, gzip or zstd tar layers in order. Archives over 4 MiB are kept there for their entries, up to 1 GiB each and 4 GiB in total. Larger ones are skipped with a warning. It handles replacements, whiteouts, opaque directories and regular-file hard links. Only the [final filesystem](https://github.com/opencontainers/image-spec/blob/main/layer.md) is scanned. No Docker daemon is required.
 
 ## Ignoring files and directories
 

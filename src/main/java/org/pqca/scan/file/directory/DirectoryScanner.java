@@ -27,6 +27,7 @@ import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
+import org.pqca.scan.file.ArchiveWalker;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
 import org.pqca.scan.file.ScanCoverage;
@@ -70,7 +71,7 @@ public final class DirectoryScanner implements ScannerPlugin {
         var analyzer = FileDetectors.forDirectory(files, target.root(), coverage, findings);
 
         // Finish only after every included file has been visited.
-        directory.forEach(analyzer);
+        directory.forEach(new ArchiveWalker(analyzer, target.patterns()));
         return analyzer.finish();
     }
 }
