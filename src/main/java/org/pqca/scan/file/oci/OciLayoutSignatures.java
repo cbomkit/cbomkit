@@ -25,7 +25,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
@@ -61,7 +60,7 @@ public final class OciLayoutSignatures {
             Pattern.compile(
                     "(?:^|[:/])(sha256-[0-9a-f]{64}|sha512-[0-9a-f]{128})(\\.sig|\\.att|\\.sbom)?\\z");
 
-    @Nonnull private final Function<String, Optional<Path>> files;
+    @Nonnull private final Function<String, Optional<ScanFile>> files;
     @Nonnull private final String prefix;
     @Nonnull private final FileAnalyzer analyzer;
     @Nullable private final Set<String> subjects;
@@ -71,7 +70,7 @@ public final class OciLayoutSignatures {
     private int descriptors;
 
     private OciLayoutSignatures(
-            @Nonnull Function<String, Optional<Path>> files,
+            @Nonnull Function<String, Optional<ScanFile>> files,
             @Nonnull String prefix,
             @Nonnull FileAnalyzer analyzer,
             @Nullable Set<String> subjects) {
@@ -88,7 +87,7 @@ public final class OciLayoutSignatures {
      *     every signature in the layout
      */
     public static void scan(
-            @Nonnull Function<String, Optional<Path>> files,
+            @Nonnull Function<String, Optional<ScanFile>> files,
             @Nonnull String prefix,
             @Nonnull FileAnalyzer analyzer,
             @Nullable Set<String> subjects)
@@ -233,10 +232,15 @@ public final class OciLayoutSignatures {
 
     @Nonnull
     private Optional<FileContent> content(@Nonnull String relative) throws IOException {
-        Optional<Path> file = files.apply(relative);
+        Optional<ScanFile> file = files.apply(relative);
         return file.isEmpty()
                 ? Optional.empty()
-                : FileContent.read(new ScanFile(prefix + relative, file.get()));
+                : FileContent.readUncounted(
+                        new ScanFile(
+                                prefix + relative,
+                                file.get().contents(),
+                                file.get().size(),
+                                file.get().root()));
     }
 
     /**

@@ -30,6 +30,8 @@ import java.util.Objects;
 import org.bouncycastle.util.Arrays;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Target;
 
 /** Shared inputs and assertions for isolated detector tests and full scans. */
 public final class DetectorTestSupport {
@@ -46,7 +48,7 @@ public final class DetectorTestSupport {
         var nodes = new ArrayList<INode>();
         var scan = new ScanContext(nodes::addAll);
         scan.accept(context);
-        scan.publish();
+        scan.publish(new ScanCoverage(Target.IMAGE).counts());
         return new Findings(nodes, context);
     }
 
@@ -83,7 +85,9 @@ public final class DetectorTestSupport {
     public static Findings scan(FileContent file) {
         // Treat each fixture as a complete scan with default trust settings.
         var nodes = new ArrayList<INode>();
-        var analyzer = FileDetectors.create(new FileScanOptions(), null, nodes::addAll);
+        var analyzer =
+                FileDetectors.forImage(
+                        new FileScanOptions(), new ScanCoverage(Target.IMAGE), nodes::addAll);
         FileContext context = assertDoesNotThrow(() -> analyzer.analyze(file));
 
         // Collect deferred certificates after the file's immediate findings.

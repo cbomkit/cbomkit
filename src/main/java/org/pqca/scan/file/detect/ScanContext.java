@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.pqca.scan.ScanMetadata;
+import org.pqca.scan.file.ScanCoverage.Counts;
 import org.pqca.scan.file.material.ObservedCertificate;
 import org.pqca.scan.file.material.ObservedCmsSignature;
 import org.pqca.scan.file.material.ObservedOpenPgpKey;
@@ -157,14 +158,16 @@ public final class ScanContext {
         return trustAnchors.contains(path);
     }
 
-    /** Keep tools in post-processor order and the latest value of each property. */
-    public void addMetadata(@Nonnull ScanMetadata metadata) {
-        properties.putAll(metadata.properties());
-        tools.addAll(metadata.tools());
+    public void addProperty(@Nonnull String name, @Nonnull String value) {
+        properties.put(name, value);
+    }
+
+    public void addTool(@Nonnull CBOMOptions.Tool tool) {
+        tools.add(tool);
     }
 
     @Nonnull
-    ScanMetadata publish() {
+    ScanMetadata publish(@Nonnull Counts coverage) {
         // Publish all certificate occurrences once post-processing is complete.
         if (!certificatesByIdentity.isEmpty()) {
             var nodes = new ArrayList<INode>();
@@ -190,8 +193,8 @@ public final class ScanContext {
             output.accept(nodes);
         }
 
-        // Capture the metadata even when an empty scan produced no findings.
-        return ScanMetadata.of(properties, tools);
+        // Return the scan metadata even when there were no findings to publish.
+        return new ScanMetadata(properties, tools, coverage);
     }
 
     private static void addSignature(

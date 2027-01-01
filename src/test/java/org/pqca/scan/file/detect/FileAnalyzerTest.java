@@ -27,18 +27,22 @@ import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PrivateKey;
 import com.ibm.output.cyclondx.CBOMOptions;
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.cyclonedx.Version;
 import org.cyclonedx.parsers.JsonParser;
-import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -47,49 +51,247 @@ import org.pqca.files.ScanFile;
 import org.pqca.fixture.OpenSshKeys;
 import org.pqca.fixture.Pkcs7Bundles;
 import org.pqca.output.CbomBuilder;
-import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Reason;
+import org.pqca.scan.file.ScanCoverage.Target;
 import org.pqca.scan.file.detect.der.DerDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.postprocess.CertificateIssuerResolver;
 import org.pqca.scan.file.detect.postprocess.TrustAnchorResolver;
 
 class FileAnalyzerTest {
-    private static FileAnalyzer newAnalyzer(Path root, Consumer<List<INode>> findings) {
-        return FileDetectors.create(new FileScanOptions(), root, findings);
+    @Nonnull
+    private static FileAnalyzer analyzerWithoutDetectors(@Nonnull ScanPostProcessor... processors) {
+        return new FileAnalyzer(
+                DetectorChain.EMPTY,
+                DetectorChain.EMPTY,
+                List.of(processors),
+                ReadPolicy.DIRECTORY,
+                new ScanCoverage(Target.DIRECTORY),
+                nodes -> fail("Unexpected findings without detectors"));
+    }
+
+    @Test
+    void directoryScanContinuesAfterAFileDisappears(@Nonnull @TempDir Path root)
+            throws IOException {
+        // The walk recorded a size before the first file disappeared.
+        var skipped = new HashMap<String, String>();
+        var coverage = new ScanCoverage(Target.DIRECTORY, skipped::put);
+        var analyzer =
+                FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
+        var next = Files.writeString(root.resolve("next"), "hello");
+        analyzer.visit(new ScanFile("missing", root.resolve("missing"), 1, root));
+        analyzer.visit(new ScanFile("next", next, Files.size(next), root));
+
+        // Only the missing file makes the scan partial.
+        assertEquals(Map.of("missing", "disappeared"), skipped);
+        var counts = analyzer.finish().coverage();
+        assertNotNull(counts);
+        assertEquals(Target.DIRECTORY, counts.target());
+        assertEquals(1, counts.examined());
+        assertEquals(Map.of(Reason.UNREADABLE, 1L), counts.reasons());
+        assertTrue(counts.partial());
+    }
+
+    @Test
+    void countsInMemoryFilesWithoutCountingTheirEmbeddedFields() throws IOException {
+        // A plugin can supply a complete file directly without a filesystem visit.
+        var analyzer = analyzerWithoutDetectors();
+        var file = FileContent.ofText("config", "value: YQ==");
+        analyzer.analyze(file);
+        analyzer.analyze(file.embedded(new byte[] {'a'}, FindingLocation.line(1)));
+
+        // Even with no findings, the outer file was examined once.
+        var counts = analyzer.finish().coverage();
+        assertNotNull(counts);
+        assertEquals(1, counts.examined());
+        assertFalse(counts.fails(true));
+    }
+
+    @Test
+    void missingExtractedFileIsFatalAndDoesNotExposeSpool(@Nonnull @TempDir Path root) {
+        // Image paths and temporary storage paths differ.
+        var coverage = new ScanCoverage(Target.IMAGE);
+        var analyzer = FileDetectors.forImage(new FileScanOptions(), coverage, nodes -> {});
+        var file = new ScanFile("etc/key", root.resolve("spool-123"));
+
+        // Keep the storage failure available to callers without printing its path.
+        var error = assertThrows(IOException.class, () -> analyzer.visit(file));
+        assertEquals("etc/key: cannot read the extracted file", error.getMessage());
+        assertInstanceOf(NoSuchFileException.class, error.getCause());
+        assertEquals(0, coverage.counts().skipped());
+    }
+
+    @Test
+    void detectorErrorsDoNotCountAsReadFailures(@Nonnull @TempDir Path root) throws Exception {
+        // The file can be read, but detection fails before the scan can count it.
+        var failure = new IOException("private data");
+        Detector<Detector.Findings> broken =
+                (file, context) -> {
+                    throw failure;
+                };
+        var coverage = new ScanCoverage(Target.DIRECTORY);
+        var analyzer =
+                new FileAnalyzer(
+                        new DetectorChain(List.of(broken)),
+                        DetectorChain.EMPTY,
+                        List.of(),
+                        ReadPolicy.DIRECTORY,
+                        coverage,
+                        nodes -> {});
+        var file = new ScanFile("bad\nname", Files.writeString(root.resolve("input"), "hello"));
+
+        // Fatal errors leave the coverage totals unchanged.
+        var error = assertThrows(IOException.class, () -> analyzer.visit(file));
+        assertEquals("bad\nname: detection failed", error.getMessage());
+        assertSame(failure, error.getCause());
+        var counts = coverage.counts();
+        assertEquals(0, counts.examined());
+        assertEquals(0, counts.skipped());
+    }
+
+    @Test
+    void postProcessingErrorsDoNotPrintTheirMessages() {
+        // Simulate a parser failure while resolving deferred findings.
+        var failure = new IllegalStateException("private data");
+        var analyzer =
+                analyzerWithoutDetectors(scan -> {
+                    throw failure;
+                });
+
+        // Callers can inspect the original error separately from the safe diagnostic.
+        var error = assertThrows(IOException.class, analyzer::finish);
+        assertEquals("Cannot resolve findings: detection failed", error.getMessage());
+        assertSame(failure, error.getCause());
+    }
+
+    @Test
+    void stackOverflowsKeepTheirCauseAndIdentifyTheFailingStage(@Nonnull @TempDir Path root)
+            throws IOException {
+        // During detection the current file is known.
+        var overflow = new StackOverflowError("private data");
+        var analyzer = analyzerThrowing(overflow);
+        var file = new ScanFile("crafted.der", Files.writeString(root.resolve("input"), "hello"));
+        var detection = assertThrows(IOException.class, () -> analyzer.visit(file));
+        assertEquals("crafted.der: detection failed", detection.getMessage());
+        assertSame(overflow, detection.getCause());
+
+        // A separate scan can fail during post-processing without a current file.
+        var processing = assertThrows(IOException.class, analyzerThrowing(overflow)::finish);
+        assertEquals("Cannot resolve findings: detection failed", processing.getMessage());
+        assertSame(overflow, processing.getCause());
+    }
+
+    @Test
+    void unrelatedErrorsPropagateUnchanged() {
+        // A failed assertion in a detector should retain its original type.
+        var assertion = new AssertionError("detector invariant");
+        var analyzer = analyzerThrowing(assertion);
+        var content = FileContent.ofText("input", "hello");
+        assertSame(assertion, assertThrows(AssertionError.class, () -> analyzer.analyze(content)));
+
+        // A missing dependency during post-processing must also reach the caller.
+        var missing = new NoClassDefFoundError("missing dependency");
+        assertSame(
+                missing,
+                assertThrows(NoClassDefFoundError.class, analyzerThrowing(missing)::finish));
+    }
+
+    @Nonnull
+    private static FileAnalyzer analyzerThrowing(@Nonnull Error failure) {
+        // Exercise the same failure through either entry point.
+        Detector<Detector.Findings> detector =
+                (file, context) -> {
+                    throw failure;
+                };
+        ScanPostProcessor processor =
+                scan -> {
+                    throw failure;
+                };
+        return new FileAnalyzer(
+                new DetectorChain(List.of(detector)),
+                DetectorChain.EMPTY,
+                List.of(processor),
+                ReadPolicy.DIRECTORY,
+                new ScanCoverage(Target.DIRECTORY),
+                nodes -> {});
+    }
+
+    @Test
+    void replacedFileIsNeverFollowed(@Nonnull @TempDir Path root) throws Exception {
+        // Visit a readable file and then a link pointing to the same file.
+        var skipped = new HashMap<String, String>();
+        var coverage = new ScanCoverage(Target.DIRECTORY, skipped::put);
+        var analyzer =
+                FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
+        var target = Files.writeString(root.resolve("target"), "text");
+        analyzer.visit(new ScanFile("good", target, Files.size(target), root));
+        var alias = Files.createSymbolicLink(root.resolve("alias"), target);
+        analyzer.visit(new ScanFile("alias", alias, 4, root));
+
+        // The target was examined once, and the alias counted as unreadable.
+        assertEquals(Map.of("alias", "replaced"), skipped);
+        var counts = coverage.counts();
+        assertEquals(1, counts.examined());
+        assertEquals(Map.of(Reason.UNREADABLE, 1L), counts.reasons());
+        assertTrue(counts.partial());
+    }
+
+    @Test
+    void secondSizeCheckHandlesGrowthAndTruncation(@Nonnull @TempDir Path root) throws Exception {
+        // The listing gave both files an eligible size.
+        var coverage = new ScanCoverage(Target.DIRECTORY);
+        var analyzer =
+                FileDetectors.forDirectory(new FileScanOptions(), root, coverage, nodes -> {});
+        analyzer.visit(new ScanFile("shrunk", Files.createFile(root.resolve("zero")), 1, root));
+        analyzer.visit(
+                new ScanFile(
+                        "grew", Files.write(root.resolve("large"), new byte[4194305]), 1, root));
+
+        // Classify skips using the bytes actually read.
+        var counts = coverage.counts();
+        assertEquals(0, counts.examined());
+        assertEquals(Map.of(Reason.EMPTY, 1L, Reason.LARGE, 1L), counts.reasons());
+        assertFalse(counts.partial());
+    }
+
+    @Nonnull
+    private static FileAnalyzer directoryAnalyzer(
+            @Nonnull Path root, @Nonnull Consumer<List<INode>> findings) {
+        return FileDetectors.forDirectory(
+                new FileScanOptions(), root, new ScanCoverage(Target.DIRECTORY), findings);
     }
 
     private record ReportingProcessor(String name) implements ScanPostProcessor {
         @Override
-        public void process(@NonNull ScanContext context) {
-            context.addMetadata(
-                    ScanMetadata.of(
-                            Map.of(name, "enabled", "last", name),
-                            List.of(new CBOMOptions.Tool(name, "Example", null))));
+        public void process(@Nonnull ScanContext context) {
+            context.addProperty(name, "enabled");
+            context.addProperty("last", name);
+            context.addTool(new CBOMOptions.Tool(name, "Example", null));
         }
     }
 
     @Test
     void runsAllPostProcessorsInOrderEvenForAnEmptyTree() throws Exception {
         // Two post-processors contribute their own properties and tools.
-        var batches = new ArrayList<List<INode>>();
         var analyzer =
-                new FileAnalyzer(
-                        DetectorChain.EMPTY,
-                        DetectorChain.EMPTY,
-                        List.of(new ReportingProcessor("first"), new ReportingProcessor("second")),
-                        batches::add);
+                analyzerWithoutDetectors(
+                        new ReportingProcessor("first"), new ReportingProcessor("second"));
 
         // Finishing preserves registration order and the last value of a shared property.
         var metadata = analyzer.finish();
-        assertTrue(batches.isEmpty());
         assertEquals(
                 List.of("first", "second"),
                 metadata.tools().stream().map(CBOMOptions.Tool::name).toList());
         assertEquals(
                 Map.of("first", "enabled", "second", "enabled", "last", "second"),
                 metadata.properties());
+
+        // A measured empty tree still has coverage.
+        assertNotNull(metadata.coverage());
+        assertEquals(0, metadata.coverage().examined());
     }
 
     @Test
@@ -98,7 +300,7 @@ class FileAnalyzerTest {
         // Visit the same configuration at two distinct paths.
         Path config = Files.writeString(root.resolve("openssl.cnf"), "MinProtocol = TLSv1.2\n");
         var batches = new ArrayList<List<INode>>();
-        var analyzer = newAnalyzer(root, batches::add);
+        var analyzer = directoryAnalyzer(root, batches::add);
 
         // Each visit publishes its own batch before the next file arrives.
         analyzer.visit(new ScanFile("a/openssl.cnf", config));
@@ -123,7 +325,7 @@ class FileAnalyzerTest {
 
         // The second file reuses the line number claimed by the credential in the first.
         var batches = new ArrayList<List<INode>>();
-        var analyzer = newAnalyzer(root, batches::add);
+        var analyzer = directoryAnalyzer(root, batches::add);
         analyzer.visit(new ScanFile("a/openssl.cnf", mixed));
         analyzer.visit(new ScanFile("b/openssl.cnf", clean));
         analyzer.finish();
@@ -155,7 +357,7 @@ class FileAnalyzerTest {
                         List.of(certificate, selection),
                         List.of(unrelated, certificate))) {
             var nodes = new ArrayList<INode>();
-            var analyzer = newAnalyzer(root, nodes::addAll);
+            var analyzer = directoryAnalyzer(root, nodes::addAll);
             for (var file : order) {
                 analyzer.visit(file);
             }
@@ -175,7 +377,9 @@ class FileAnalyzerTest {
     void debianTrustRequiresPemEvenForEnabledCrtFiles() throws Exception {
         // Both paths contain DER certificates despite their .crt extensions.
         var nodes = new ArrayList<INode>();
-        var analyzer = newAnalyzer(null, nodes::addAll);
+        var analyzer =
+                FileDetectors.forImage(
+                        new FileScanOptions(), new ScanCoverage(Target.IMAGE), nodes::addAll);
         analyzer.analyze(FileContent.ofText("etc/ca-certificates.conf", "packaged.crt\n"));
         analyzer.analyze(
                 FileContent.ofBytes(
@@ -202,11 +406,18 @@ class FileAnalyzerTest {
         "/usr/local/share, ca-certificates/team/ca.crt",
         "/usr/local/share/ca-certificates/team, ca.crt"
     })
-    void debianLocalTrustUsesTheScanRelativePath(Path root, String path) throws Exception {
+    void debianLocalTrustUsesTheScanRelativePath(@Nullable Path root, @Nonnull String path)
+            throws Exception {
         // Scan the same local CA in an image and from different directory roots.
         byte[] der = Pkcs7Bundles.certificate("local").getEncoded();
         var nodes = new ArrayList<INode>();
-        var analyzer = newAnalyzer(root, nodes::addAll);
+        var analyzer =
+                root == null
+                        ? FileDetectors.forImage(
+                                new FileScanOptions(),
+                                new ScanCoverage(Target.IMAGE),
+                                nodes::addAll)
+                        : directoryAnalyzer(root, nodes::addAll);
         var file = analyzer.analyze(FileContent.ofText(path, Pkcs7Bundles.pem("CERTIFICATE", der)));
 
         // The declaration must match the certificate's path even inside the store.
@@ -249,6 +460,8 @@ class FileAnalyzerTest {
                                 new CertificateIssuerResolver(),
                                 new TrustAnchorResolver(List.of(), null),
                                 checkCopies),
+                        ReadPolicy.IMAGE,
+                        new ScanCoverage(Target.IMAGE),
                         nodes::addAll);
 
         // The scan groups both copies, but each file still owns just its discovery.
@@ -287,7 +500,7 @@ class FileAnalyzerTest {
         for (var order : List.of(copies, copies.reversed())) {
             // Hold certificates until the complete set of issuers is known.
             var batches = new ArrayList<List<INode>>();
-            var analyzer = newAnalyzer(root, batches::add);
+            var analyzer = directoryAnalyzer(root, batches::add);
             for (ScanFile file : order) {
                 analyzer.visit(file);
             }

@@ -19,35 +19,27 @@ package org.pqca.scan;
 
 import com.ibm.output.cyclondx.CBOMOptions;
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.pqca.scan.file.ScanCoverage;
 
-/** Report properties and tools supplied by a scanner. */
-@FunctionalInterface
-public interface ScanMetadata {
-    @Nonnull ScanMetadata EMPTY = Map::of;
+/**
+ * @param properties report properties without credentials or scanned content
+ * @param tools additional tools in report order, excluding CBOMkit
+ * @param coverage file counts for the caller, or {@code null} if the scanner does not measure them
+ */
+public record ScanMetadata(
+        @Nonnull Map<String, String> properties,
+        @Nonnull List<CBOMOptions.Tool> tools,
+        @Nullable ScanCoverage.Counts coverage) {
+    @Nonnull public static final ScanMetadata EMPTY = new ScanMetadata(Map.of(), List.of(), null);
 
-    /** Omit unknown values and keep credentials and scanned content out of the report. */
-    @Nonnull
-    Map<String, String> properties();
-
-    /** Additional tools in report order. The CLI already identifies CBOMkit. */
-    @Nonnull
-    default List<CBOMOptions.Tool> tools() {
-        return List.of();
-    }
-
-    /** Capture the scanner's properties and tools in the order it supplied them. */
-    @Nonnull
-    static ScanMetadata of(
-            @Nonnull Map<String, String> properties, @Nonnull List<CBOMOptions.Tool> tools) {
-        record Metadata(
-                @Nonnull Map<String, String> properties, @Nonnull List<CBOMOptions.Tool> tools)
-                implements ScanMetadata {}
-
-        return new Metadata(
-                Collections.unmodifiableMap(new LinkedHashMap<>(properties)), List.copyOf(tools));
+    public ScanMetadata {
+        // Preserve the scanner's order even if it reuses its collections after returning.
+        properties = Collections.unmodifiableMap(new LinkedHashMap<>(properties));
+        tools = List.copyOf(tools);
     }
 }

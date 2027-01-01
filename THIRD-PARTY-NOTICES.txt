@@ -37,7 +37,7 @@ Betterleaks 2.0.2 - default detection rules (betterleaks/betterleaks.toml)
   https://github.com/betterleaks/betterleaks/blob/v2.0.2/config/betterleaks.toml
 
 doublestar 4.10.4 - match.go and validate.go ported to Java in
-org.pqca.files.Glob, using UTF-16 indices in place of UTF-8 byte indices.
+org.pqca.files.ignore.Glob, using UTF-16 indices in place of UTF-8 byte indices.
   Copyright (c) 2014 Bob Matcuk
   MIT: META-INF/licenses/doublestar-LICENSE
   https://github.com/bmatcuk/doublestar/tree/v4.10.4

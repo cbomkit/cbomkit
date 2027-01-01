@@ -21,10 +21,12 @@ import static org.pqca.CliLogger.LOG;
 
 import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -33,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.zip.ZipException;
 import land.oras.ContainerRef;
 import land.oras.Descriptor;
 import land.oras.Index;
@@ -46,12 +49,15 @@ import land.oras.Ref;
 import land.oras.Registry;
 import land.oras.exception.OrasException;
 import org.cyclonedx.model.LifecycleChoice.Phase;
+import org.pqca.files.ScanFile;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Target;
 import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.image.ImageReference.Layout;
 import org.pqca.scan.file.image.ImageReference.Remote;
@@ -116,7 +122,8 @@ public final class ImageScanner implements ScannerPlugin {
 
         LOG.info("Resolving image manifest...");
         try {
-            return scanRegistry(anonymous.build(), remote.ref(), request, findings);
+            return scanRegistry(
+                    anonymous.build(), remote.ref(), request, findings, !remote.insecure());
         } catch (OrasException error) {
             // Never retry with credentials over an insecure connection.
             if (remote.insecure() || !RETRY_WITH_CREDENTIALS.contains(error.getStatusCode())) {
@@ -127,7 +134,7 @@ public final class ImageScanner implements ScannerPlugin {
                     "Registry returned HTTP {}. Retrying with configured credentials...",
                     error.getStatusCode());
             return scanRegistry(
-                    Registry.builder().defaults().build(), remote.ref(), request, findings);
+                    Registry.builder().defaults().build(), remote.ref(), request, findings, false);
         }
     }
 
@@ -136,7 +143,8 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull Registry registry,
             @Nonnull ContainerRef ref,
             @Nonnull ScanRequest request,
-            @Nonnull Consumer<List<INode>> findings)
+            @Nonnull Consumer<List<INode>> findings,
+            boolean retryAllowed)
             throws IOException {
         // Pin the original response even when the registry omits Docker-Content-Digest.
         Descriptor root = registry.getDescriptor(ref);
@@ -152,7 +160,13 @@ public final class ImageScanner implements ScannerPlugin {
                         id -> registry.getIndex(ref.withDigest(id)));
         ContainerRef pinned = ref.withDigest(digest);
         return scanLayers(
-                registry, pinned, registry.getManifest(pinned), request, findings, analyzer -> {});
+                registry,
+                pinned,
+                registry.getManifest(pinned),
+                request,
+                findings,
+                retryAllowed,
+                analyzer -> {});
     }
 
     @Nonnull
@@ -192,6 +206,7 @@ public final class ImageScanner implements ScannerPlugin {
                 Manifest.fromJson(blob(layout, base, digest)),
                 request,
                 findings,
+                false,
                 analyzer -> signatures(folder, selected, analyzer));
     }
 
@@ -213,7 +228,10 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull Path folder, @Nonnull Set<String> selected, @Nonnull FileAnalyzer analyzer) {
         try {
             OciLayoutSignatures.scan(
-                    relative -> Optional.of(folder.resolve(relative)).filter(Files::isRegularFile),
+                    relative ->
+                            Optional.of(folder.resolve(relative))
+                                    .filter(Files::isRegularFile)
+                                    .map(file -> new ScanFile(relative, file)),
                     "",
                     analyzer,
                     selected);
@@ -242,31 +260,61 @@ public final class ImageScanner implements ScannerPlugin {
     }
 
     @Nonnull
+    static String layerCause(@Nonnull Exception error) {
+        // Prefer the registry's HTTP status when available.
+        if (error instanceof OrasException remote && remote.getStatusCode() >= 400) {
+            return " (HTTP " + remote.getStatusCode() + ")";
+        }
+
+        // ORAS can wrap errors from reading or unpacking a layer.
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ZipException || cause instanceof EOFException) {
+                return " (corrupt or truncated data)";
+            }
+            if (cause instanceof AccessDeniedException) return " (permission denied)";
+        }
+        return error instanceof OrasException ? " (download or digest check failed)" : "";
+    }
+
+    @Nonnull
     private <T extends Ref<T>> ScanMetadata scanLayers(
             @Nonnull OCI<T> store,
             @Nonnull T ref,
             @Nonnull Manifest manifest,
             @Nonnull ScanRequest request,
             @Nonnull Consumer<List<INode>> findings,
+            boolean retryAllowed,
             @Nonnull Consumer<FileAnalyzer> attached)
             throws IOException {
+        // Share coverage between the merged filesystem and the analyzer.
+        var coverage = new ScanCoverage(Target.IMAGE, request.onSkip());
+
         // Apply layers in order, keeping archive paths inside the logical overlay.
-        try (LayerFilesystem filesystem = new LayerFilesystem()) {
+        try (var filesystem = new LayerFilesystem(request.ignorePatterns(), coverage)) {
             int layers = manifest.getLayers().size();
             LOG.info("Reading {} image layer{}...", layers, layers == 1 ? "" : "s");
             for (Layer layer : manifest.getLayers()) {
                 T source = ref.withDigest(ManifestSelector.digest(layer.getDigest()));
                 try (InputStream blob = openLayer(store, source, filesystem.archive())) {
                     filesystem.apply(layer.getMediaType(), blob);
+                } catch (LayerFilesystem.InvalidLayer error) {
+                    throw new IOException(layer.getDigest() + ": " + error.getMessage());
+                } catch (IOException | RuntimeException error) {
+                    // Preserve registry authentication retries before reporting a fatal layer
+                    // failure.
+                    if (retryAllowed
+                            && error instanceof OrasException remote
+                            && RETRY_WITH_CREDENTIALS.contains(remote.getStatusCode()))
+                        throw remote;
+                    throw new IOException(
+                            layer.getDigest() + ": cannot read image layer" + layerCause(error));
                 }
             }
 
-            // Image paths have no corresponding directory on the host.
-            var analyzer = FileDetectors.create(files, null, findings);
-
             // Apply exclusions to the surviving paths after merging all layers.
+            var analyzer = FileDetectors.forImage(files, coverage, findings);
             LOG.info("Scanning files in the final image filesystem...");
-            request.ignorePatterns().appliedTo(filesystem).forEach(analyzer);
+            filesystem.forEach(analyzer);
             attached.accept(analyzer);
             return analyzer.finish();
         }

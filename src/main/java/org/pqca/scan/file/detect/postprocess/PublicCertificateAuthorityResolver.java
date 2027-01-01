@@ -23,11 +23,8 @@ import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
 import javax.security.auth.x500.X500Principal;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
-import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.file.detect.ScanContext;
 import org.pqca.scan.file.detect.ScanPostProcessor;
 import org.pqca.scan.file.material.KeyMapper;
@@ -54,8 +51,7 @@ public record PublicCertificateAuthorityResolver(@Nullable Path ccadb)
         }
 
         // Report the snapshot date even when an explicit snapshot was only validated.
-        context.addMetadata(
-                ScanMetadata.of(Map.of("cbomkit:ccadbDate", index.date().toString()), List.of()));
+        context.addProperty("cbomkit:ccadbDate", index.date().toString());
     }
 
     private static void resolveMissingIssuer(

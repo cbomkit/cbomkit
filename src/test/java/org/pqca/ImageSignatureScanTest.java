@@ -100,7 +100,7 @@ class ImageSignatureScanTest {
                     "ECDSA-secp256r1-SHA-256", algorithm(components, jws).path("name").asText());
             assertEquals("CN=notation-ec", signerOf(report, jws));
             var cose = byContext(signatures, "Notation COSE image signature");
-            assertEquals("RSA-PSS-2048", algorithm(components, cose).path("name").asText());
+            assertEquals("RSA-PSS-SHA-384-2048", algorithm(components, cose).path("name").asText());
             var coseDigest = only(dependencies(report, cose, MATERIAL));
             assertEquals("SHA-384", algorithm(components, coseDigest).path("name").asText());
             assertEquals("CN=notation-rsa", signerOf(report, cose));

@@ -22,11 +22,14 @@ import static org.pqca.ScanReports.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Nonnull;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -34,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.cyclonedx.Version;
 import org.junit.jupiter.api.Test;
@@ -58,7 +62,7 @@ class JsonWebKeyScanTest {
         var edKey = JsonWebKeys.jwk(ed, false);
         edKey.put("kid", "ed-1");
         byte[] hmac = new byte[32];
-        new java.security.SecureRandom().nextBytes(hmac);
+        new SecureRandom().nextBytes(hmac);
         var secret = JsonWebKeys.secret(hmac);
         secret.put("alg", "HS256");
         secret.put("kid", "shared");
@@ -141,6 +145,168 @@ class JsonWebKeyScanTest {
                     "key-agree",
                     ecdh.at("/cryptoProperties/algorithmProperties/primitive").asText());
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "VERSION_16, 128", "VERSION_16, 192", "VERSION_16, 256",
+        "VERSION_17, 128", "VERSION_17, 192", "VERSION_17, 256",
+    })
+    void gcmEncryptionAndWrappingKeepSeparateReferences(Version version, int bits)
+            throws Exception {
+        // Identify each secret by its source file, since its value must never reach the report.
+        String gcm = "A" + bits + "GCM";
+        String wrapping = gcm + "KW";
+        var operations = List.of("wrapKey", "unwrapKey");
+        var hints = new LinkedHashMap<String, Map<String, Object>>();
+        hints.put(gcm + ".jwk", Map.of("alg", gcm));
+        hints.put(wrapping + ".jwk", Map.of("alg", wrapping, "use", "enc", "key_ops", operations));
+        hints.put("empty-operations.jwk", Map.of("alg", wrapping, "key_ops", List.of()));
+        hints.put("dir.jwk", Map.of("alg", "dir"));
+
+        // Give each declaration a fresh key so we can check redaction across both scans.
+        var files = new LinkedHashMap<String, byte[]>();
+        var secrets = new ArrayList<String>();
+        var random = new SecureRandom();
+        for (var file : hints.entrySet()) {
+            byte[] value = new byte[bits / Byte.SIZE];
+            random.nextBytes(value);
+            var jwk = JsonWebKeys.secret(value);
+            jwk.putAll(file.getValue());
+            secrets.add((String) jwk.get("k"));
+            files.put(file.getKey(), JSON.writeValueAsBytes(jwk));
+        }
+
+        // Check the same files in both scan modes, including their diagnostics.
+        var log = new StringWriter();
+        var report =
+                CliLogger.LOG.withWriter(
+                        new PrintWriter(log), () -> directoryAndImage(temp, version, files));
+        String output = report.toString() + log;
+        assertFalse(output.contains("credential@"));
+        for (String secret : secrets) {
+            assertFalse(output.contains(secret));
+        }
+
+        // Every key retains its original length, format and location.
+        var keys =
+                materials(report, "secret-key").stream()
+                        .collect(Collectors.toMap(ScanReports::location, key -> key));
+        assertEquals(files.keySet(), keys.keySet());
+        for (var key : keys.values()) {
+            var material = key.at(MATERIAL);
+            assertEquals("JWK", material.path("format").asText());
+            assertEquals(bits, material.path("size").asInt());
+            assertFalse(material.has("value"));
+            assertEquals(1, key.at("/evidence/occurrences/0/line").asInt());
+        }
+
+        // Neither direct use nor an empty list of operations identifies a usable algorithm.
+        for (String file : List.of("dir.jwk", "empty-operations.jwk")) {
+            var key = keys.get(file);
+            assertFalse(key.at(MATERIAL).has("algorithmRef"), file);
+            assertTrue(links(key).isEmpty(), file);
+            assertTrue(dependsOn(report, key).isEmpty(), file);
+        }
+
+        // Both algorithms have the same name. Follow each key's links to its own primitive.
+        var components = byReference(report);
+        String wrapPrimitive = version == Version.VERSION_17 ? "key-wrap" : "other";
+        var primitives = Map.of(gcm + ".jwk", "block-cipher", wrapping + ".jwk", wrapPrimitive);
+        assertNotEquals(
+                keys.get(gcm + ".jwk").at(MATERIAL + "/algorithmRef"),
+                keys.get(wrapping + ".jwk").at(MATERIAL + "/algorithmRef"));
+        for (var entry : primitives.entrySet()) {
+            var key = keys.get(entry.getKey());
+            var algorithm = algorithmOf(components, key);
+            assertNotNull(algorithm, entry.getKey());
+            assertEquals("AES-" + bits + "-GCM", algorithm.path("name").asText());
+            assertEquals(
+                    entry.getValue(),
+                    algorithm.at("/cryptoProperties/algorithmProperties/primitive").asText());
+            assertEquals(location(key), location(algorithm));
+            assertEquals(List.of(ref(algorithm)), dependsOn(report, key));
+            if (version == Version.VERSION_17) {
+                assertEquals(Map.of("algorithm", ref(algorithm)), links(key));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Version.class,
+            names = {"VERSION_16", "VERSION_17"})
+    void rsaOaepKeysKeepTheirOwnDigestAndMaskInOneSet(Version version) throws Exception {
+        // Match the reported public keys to their declared variants independently of scan order.
+        var variants =
+                Map.of(
+                        "RSA-OAEP", "SHA-1",
+                        "RSA-OAEP-256", "SHA-256",
+                        "RSA-OAEP-384", "SHA-384",
+                        "RSA-OAEP-512", "SHA-512");
+        var jwks = new ArrayList<Map<String, Object>>();
+        var digestByKey = new LinkedHashMap<String, String>();
+        for (var variant : variants.entrySet()) {
+            var pair = JsonWebKeys.pair("RSA");
+            var jwk = JsonWebKeys.jwk(pair, false);
+            jwk.put("alg", variant.getKey());
+            jwks.add(jwk);
+            String value = Base64.getEncoder().encodeToString(pair.getPublic().getEncoded());
+            digestByKey.put(value, variant.getValue());
+        }
+
+        // Scan all four variants together so merging their dependencies would be visible.
+        byte[] set = JSON.writeValueAsBytes(Map.of("keys", jwks));
+        var report = directoryAndImage(temp, version, Map.of("jwks.json", set));
+        var components = byReference(report);
+        var publicKeys = materials(report, "public-key");
+        assertEquals(variants.size(), publicKeys.size());
+        for (var key : publicKeys) {
+            // The key's algorithmRef and dependency must identify the same OAEP variant.
+            String digest = digestByKey.remove(key.at(MATERIAL + "/value").asText());
+            assertNotNull(digest);
+            var oaep = algorithmOf(components, key);
+            assertEquals("RSA-OAEP-" + digest + "-MGF1-2048", oaep.path("name").asText());
+            assertEquals(List.of(ref(oaep)), dependsOn(report, key));
+
+            // Each MGF1 component must point back to just this variant's digest.
+            var parameters =
+                    dependsOn(report, oaep).stream()
+                            .map(components::get)
+                            .collect(Collectors.toMap(c -> c.required("name").asText(), c -> c));
+            assertEquals(Set.of(digest, "MGF1"), parameters.keySet());
+            assertEquals(
+                    List.of(ref(parameters.get(digest))),
+                    dependsOn(report, parameters.get("MGF1")));
+        }
+    }
+
+    @Test
+    void mixedP256AndMlDsaKeysMatchInDirectoryAndImageWithoutTheSeed() throws Exception {
+        KeyPair mlDsa = JsonWebKeys.pair("ML-DSA-65");
+        var privateJwk = JsonWebKeys.jwk(mlDsa, true);
+        var set =
+                List.of(
+                        JsonWebKeys.jwk(JsonWebKeys.pair("secp256r1"), false),
+                        JsonWebKeys.jwk(mlDsa, false),
+                        privateJwk);
+        var files = Map.of("jwks.json", JSON.writeValueAsBytes(Map.of("keys", set)));
+        var report = directoryAndImage(temp, Version.VERSION_17, files);
+        assertFalse(report.toString().contains((String) privateJwk.get("priv")));
+
+        var components = byReference(report);
+        var keys = keys(components);
+        assertEquals(Set.of("public-key", "private-key"), keys.keySet());
+        assertEquals(
+                List.of("EC-secp256r1", "ML-DSA-65"),
+                keys.get("public-key").stream()
+                        .map(key -> algorithmOf(components, key).path("name").asText())
+                        .sorted()
+                        .toList());
+        var privateKey = only(keys.get("private-key"));
+        assertEquals("ML-DSA-65", algorithmOf(components, privateKey).path("name").asText());
+        assertEquals("JWK", privateKey.at(MATERIAL + "/format").asText());
+        assertFalse(privateKey.at(MATERIAL).has("value"));
     }
 
     @Test

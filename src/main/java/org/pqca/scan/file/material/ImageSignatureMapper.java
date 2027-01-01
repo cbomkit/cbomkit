@@ -60,7 +60,7 @@ public final class ImageSignatureMapper {
             @Nullable String unknownScheme,
             @Nullable String hash) {
         String identity = Sha256Fingerprint.of(signatureBytes).hex();
-        var location = KeyMapper.withRole(source, format + " image signature");
+        var location = source.withAdditionalContext(format + " image signature");
         var builder = SignatureMaterial.builder(location).identity(identity).format(format);
 
         // A scheme and its hash share the signature's evidence.
@@ -80,7 +80,7 @@ public final class ImageSignatureMapper {
 
         // Report a hash only when the envelope declares it.
         if (hash != null) {
-            var digestLocation = KeyMapper.withRole(source, format + " signature digest");
+            var digestLocation = source.withAdditionalContext(format + " signature digest");
             signature.addDigest(
                     DigestMaterial.builder(digestLocation)
                             .identity(identity)

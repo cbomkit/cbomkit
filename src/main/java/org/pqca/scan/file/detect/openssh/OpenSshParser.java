@@ -175,12 +175,10 @@ final class OpenSshParser {
             return List.of(
                     KeyMapper.publicKey(
                             subjectInfo(certificate.getCertPubKey()),
-                            source,
-                            "OpenSSH certified key"),
+                            source.withAdditionalContext("OpenSSH certified key")),
                     KeyMapper.publicKey(
                             subjectInfo(certificate.getCaPubKey()),
-                            source,
-                            "OpenSSH signing CA key"));
+                            source.withAdditionalContext("OpenSSH signing CA key")));
         }
 
         return List.of(KeyMapper.publicKey(subjectInfo(key), source));

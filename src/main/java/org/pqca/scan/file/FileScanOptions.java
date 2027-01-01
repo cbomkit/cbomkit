@@ -64,7 +64,25 @@ public final class FileScanOptions {
                                     + "Repeat to add paths.")
                     .build();
 
+    @Nonnull
+    private final OptionSpec showSkipped =
+            OptionSpec.builder("--show-skipped")
+                    .type(boolean.class)
+                    .description(
+                            "List skipped paths and causes on stderr. Exposes file and directory names.")
+                    .build();
+
+    @Nonnull
+    private final OptionSpec failOnPartial =
+            OptionSpec.builder("--fail-on-partial")
+                    .type(boolean.class)
+                    .description(
+                            "Fail on unreadable included paths in directory scans. Routine skips, including files over 4 MiB, do not trigger this flag. Image errors are always fatal.")
+                    .build();
+
     public void configure(@Nonnull ScanOptions options) {
+        options.addOption(showSkipped);
+        options.addOption(failOnPartial);
         options.addOption(confidence);
         options.addOption(ccadb);
         options.addOption(trustStores);

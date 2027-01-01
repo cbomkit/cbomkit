@@ -150,7 +150,7 @@ public final class CodeScanner implements ScannerPlugin {
         }
 
         // All language analyzers belong to the same Sonar Cryptography distribution.
-        return ScanMetadata.of(git, List.of(SONAR));
+        return new ScanMetadata(git, List.of(SONAR), null);
     }
 
     /**

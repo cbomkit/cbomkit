@@ -20,7 +20,6 @@ package org.pqca.scan.file.directory;
 import com.ibm.mapper.model.INode;
 import jakarta.annotation.Nonnull;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,13 +27,15 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.pqca.files.DirectoryTree;
-import org.pqca.files.PathFilter;
+import org.pqca.files.ScanFile;
 import org.pqca.scan.ScanMetadata;
 import org.pqca.scan.ScanOptions;
 import org.pqca.scan.ScanRequest;
 import org.pqca.scan.ScannerPlugin;
 import org.pqca.scan.file.FileDetectors;
 import org.pqca.scan.file.FileScanOptions;
+import org.pqca.scan.file.ScanCoverage;
+import org.pqca.scan.file.ScanCoverage.Target;
 import org.pqca.scan.file.detect.FileAnalyzer;
 import org.pqca.scan.file.oci.OciLayoutSignatures;
 
@@ -72,15 +73,18 @@ public final class DirectoryScanner implements ScannerPlugin {
     @Nonnull
     public ScanMetadata scan(@Nonnull ScanRequest request, @Nonnull Consumer<List<INode>> findings)
             throws IOException {
-        // Configure the detectors against the same root used for traversal.
-        final DirectoryTree directory = request.targetDirectory(PathFilter.ALL);
-        var analyzer = FileDetectors.create(files, directory.root(), findings);
+        // Use the same root and coverage counts for traversal and file analysis.
+        var target = request.resolveLocalDirectory();
+        var coverage = new ScanCoverage(Target.DIRECTORY, request.onSkip());
+        var policy = new DirectoryScanPolicy(target, coverage);
+        var directory = new DirectoryTree(target.root(), policy);
+        var analyzer = FileDetectors.forDirectory(files, target.root(), coverage, findings);
 
         // Note the files of any OCI layout, so its signatures can be read as a whole.
-        var layoutFiles = new LinkedHashMap<String, Path>();
+        var layoutFiles = new LinkedHashMap<String, ScanFile>();
         directory.forEach(file -> {
             if (LAYOUT_FILE.matcher(file.path()).find()) {
-                layoutFiles.put(file.path(), file.contents());
+                layoutFiles.put(file.path(), file);
             }
             analyzer.visit(file);
         });
@@ -92,7 +96,7 @@ public final class DirectoryScanner implements ScannerPlugin {
 
     /** A directory holds a layout when it has both marker files, at the root or below it. */
     private static void scanSignatures(
-            @Nonnull Map<String, Path> layoutFiles, @Nonnull FileAnalyzer analyzer)
+            @Nonnull Map<String, ScanFile> layoutFiles, @Nonnull FileAnalyzer analyzer)
             throws IOException {
         for (String path : layoutFiles.keySet()) {
             if (!path.equals("oci-layout") && !path.endsWith("/oci-layout")) {
