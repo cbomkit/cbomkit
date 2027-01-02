@@ -25,11 +25,15 @@ import com.ibm.mapper.model.INode;
 import com.ibm.mapper.utils.DetectionLocation;
 import jakarta.annotation.Nonnull;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 /** Builds a configuration and its configured assets from the settings approved by FileContext. */
 public final class ConfigurationMapper {
     @Nonnull public static final String OPENSSL_FORMAT = "openssl";
+    @Nonnull public static final String SHELL_FORMAT = "shell";
+    @Nonnull public static final String CERT_MANAGER_FORMAT = "cert-manager";
+    @Nonnull public static final String TERRAFORM_FORMAT = "terraform";
 
     @Nonnull private static final OpenSslTlsMapper TLS = new OpenSslTlsMapper();
 
@@ -47,6 +51,20 @@ public final class ConfigurationMapper {
             for (Setting setting : settings) {
                 assets.addAll(openSslAssets(setting, setting.locationIn(path)));
             }
+        } else {
+            // One key is described by several settings. A script can run the same command twice,
+            // so the line tells its commands apart.
+            var keys = new LinkedHashMap<List<Object>, List<Setting>>();
+            for (Setting setting : settings) {
+                List<Object> owner =
+                        SHELL_FORMAT.equals(format)
+                                ? List.of(setting.scope(), String.valueOf(setting.line()))
+                                : List.of(setting.scope());
+                keys.computeIfAbsent(owner, ignored -> new ArrayList<>()).add(setting);
+            }
+            keys.values()
+                    .forEach(key ->
+                            ConfiguredKeyMapper.map(format, path, key).ifPresent(assets::add));
         }
 
         // Preserve settings even when a value cannot be resolved to a specific asset.
@@ -70,6 +88,8 @@ public final class ConfigurationMapper {
             case "Groups", "Curves" -> List.copyOf(TLS.groups(value, location));
             case "default_md" ->
                     DIGESTS.parse(value, location).<INode>map(d -> d).stream().toList();
+            case "default_bits" ->
+                    ConfiguredKeyMapper.opensslDefaultBits(setting, location).stream().toList();
             default -> List.of();
         };
     }

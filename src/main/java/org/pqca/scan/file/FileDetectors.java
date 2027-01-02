@@ -34,6 +34,9 @@ import org.pqca.scan.file.detect.debian.DebianTrustDetector;
 import org.pqca.scan.file.detect.der.DerDetector;
 import org.pqca.scan.file.detect.jar.JarSignatureDetector;
 import org.pqca.scan.file.detect.jwk.JsonWebKeyDetector;
+import org.pqca.scan.file.detect.keygen.CertManagerDetector;
+import org.pqca.scan.file.detect.keygen.ShellKeyCommandDetector;
+import org.pqca.scan.file.detect.keygen.TerraformKeyDetector;
 import org.pqca.scan.file.detect.keystore.KeyStoreDetector;
 import org.pqca.scan.file.detect.kubernetes.KubernetesDetector;
 import org.pqca.scan.file.detect.openpgp.OpenPgpDetector;
@@ -102,6 +105,9 @@ public final class FileDetectors {
         detectors.add(new DebianTrustDetector(directoryRoot));
         detectors.add(new CredentialDetector(options.confidence()));
         detectors.add(new OpenSslConfigDetector());
+        detectors.add(new ShellKeyCommandDetector());
+        detectors.add(new CertManagerDetector());
+        detectors.add(new TerraformKeyDetector());
 
         // Verify local issuers before consulting the public CA snapshot for missing ones.
         return new FileAnalyzer(

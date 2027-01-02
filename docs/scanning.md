@@ -79,6 +79,10 @@ The first pull is anonymous. On HTTP `401`, `403`, `404` or `429`, the scanner r
 
 The scanner uses temporary disk space to apply plain, gzip or zstd tar layers in order. It handles replacements, whiteouts, opaque directories and regular-file hard links. Only the [final filesystem](https://github.com/opencontainers/image-spec/blob/main/layer.md) is scanned. No Docker daemon is required.
 
+### Configured keys
+
+Directory and image scans also report the keys that OpenSSL configuration, shell scripts, cert-manager certificates and Terraform `tls_private_key` resources would create. "Configured" means the key need not exist: the file only asks for it. See [configured keys](reference/detection.md#configured-keys) for the formats, limits and a policy.
+
 ## Ignoring files and directories
 
 Quote each pattern and repeat `--ignore` to combine exclusions:
