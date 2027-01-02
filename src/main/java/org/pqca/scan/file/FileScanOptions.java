@@ -44,6 +44,18 @@ public final class FileScanOptions {
                     .build();
 
     @Nonnull
+    private final OptionSpec maxFileSize =
+            OptionSpec.builder("--max-file-size")
+                    .type(FileSizeLimit.class)
+                    .converters(FileScanOptions::parseSize)
+                    .defaultValue("4MiB")
+                    .paramLabel("SIZE")
+                    .description(
+                            "Read files of at most SIZE: bytes, or a number followed by B, KiB or "
+                                    + "MiB, up to 256MiB (default: ${DEFAULT-VALUE}).")
+                    .build();
+
+    @Nonnull
     private final OptionSpec ccadb =
             OptionSpec.builder("--ccadb")
                     .type(Path.class)
@@ -77,13 +89,14 @@ public final class FileScanOptions {
             OptionSpec.builder("--fail-on-partial")
                     .type(boolean.class)
                     .description(
-                            "Fail on unreadable included paths in directory scans. Routine skips, including files over 4 MiB, do not trigger this flag. Image errors are always fatal.")
+                            "Fail on unreadable included paths in directory scans. Routine skips, including files over the size limit, do not trigger this flag. Image errors are always fatal.")
                     .build();
 
     public void configure(@Nonnull ScanOptions options) {
         options.addOption(showSkipped);
         options.addOption(failOnPartial);
         options.addOption(confidence);
+        options.addOption(maxFileSize);
         options.addOption(ccadb);
         options.addOption(trustStores);
     }
@@ -92,6 +105,11 @@ public final class FileScanOptions {
     public Confidence confidence() {
         // Scanners can also be called directly, without a command-line parse.
         return Objects.requireNonNullElse(confidence.getValue(), Confidence.DEFAULT);
+    }
+
+    @Nonnull
+    public FileSizeLimit maxFileSize() {
+        return Objects.requireNonNullElse(maxFileSize.getValue(), FileSizeLimit.DEFAULT);
     }
 
     @Nullable public Path ccadb() {
@@ -107,6 +125,15 @@ public final class FileScanOptions {
     private static Confidence parseConfidence(@Nonnull String value) {
         return Confidence.parse(value)
                 .orElseThrow(() -> new TypeConversionException("Expected low, medium or high"));
+    }
+
+    @Nonnull
+    private static FileSizeLimit parseSize(@Nonnull String value) {
+        try {
+            return FileSizeLimit.parse(value);
+        } catch (IllegalArgumentException invalid) {
+            throw new TypeConversionException(invalid.getMessage());
+        }
     }
 
     @Nonnull

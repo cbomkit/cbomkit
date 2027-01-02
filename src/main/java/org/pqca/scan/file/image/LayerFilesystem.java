@@ -40,7 +40,6 @@ import org.pqca.files.ScanFile;
 import org.pqca.files.ignore.IgnorePatterns;
 import org.pqca.scan.file.ScanCoverage;
 import org.pqca.scan.file.ScanCoverage.Reason;
-import org.pqca.scan.file.detect.FileContent;
 
 final class LayerFilesystem implements FileTree, AutoCloseable {
     static final class InvalidLayer extends IOException {
@@ -182,7 +181,7 @@ final class LayerFilesystem implements FileTree, AutoCloseable {
         }
 
         // A skipped file still hides lower entries and can be the target of a hard link.
-        if (!FileContent.isScannableSize(header.getRealSize())) {
+        if (!coverage.sizeLimit().accepts(header.getRealSize())) {
             return new Entry(path, header.getRealSize() == 0 ? Kind.EMPTY : Kind.LARGE, null, null);
         }
 

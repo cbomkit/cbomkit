@@ -103,7 +103,7 @@ class ScanCoverageTest {
     @Test
     void zeroUnreadableCountsDoNotMakeAScanPartial() {
         var reasons = Map.of(Reason.UNREADABLE, 0L, Reason.UNREADABLE_DIRECTORY, 0L);
-        var counts = new Counts(Target.DIRECTORY, 1, 0, 0, reasons, false);
+        var counts = new Counts(Target.DIRECTORY, 1, 0, 0, reasons, false, FileSizeLimit.DEFAULT);
 
         // A plugin can supply zeroes instead of omitting unused reasons.
         assertEquals(0, counts.skipped());

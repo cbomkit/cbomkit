@@ -25,6 +25,7 @@ import java.util.function.Consumer;
 import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
 import org.pqca.scan.ScanMetadata;
+import org.pqca.scan.file.FileSizeLimit;
 import org.pqca.scan.file.ScanCoverage;
 
 /**
@@ -62,6 +63,12 @@ public final class FileAnalyzer implements FileTree.Visitor {
         this.scan = new ScanContext(output);
     }
 
+    /** The limit for files that are read outside the file walk. */
+    @Nonnull
+    public FileSizeLimit sizeLimit() {
+        return coverage.sizeLimit();
+    }
+
     @Override
     public void visit(@Nonnull ScanFile file) throws IOException {
         // Skipped files have already been counted by the reader.
@@ -91,6 +98,16 @@ public final class FileAnalyzer implements FileTree.Visitor {
             // Deeply nested input can exhaust the stack. Keep parser details out of the message.
             throw new IOException(file.path() + ": detection failed", failure);
         }
+    }
+
+    /**
+     * Pass the findings of one known format to the scan, without running the file detectors. The
+     * parser receives the context that collects them.
+     */
+    public void analyze(@Nonnull FileContent file, @Nonnull Consumer<FileContext> parser) {
+        var context = new FileContext(file);
+        parser.accept(context);
+        scan.accept(context);
     }
 
     /** Run all post-processors before publishing deferred findings. */

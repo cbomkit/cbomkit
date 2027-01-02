@@ -90,7 +90,7 @@ Each signature uses the [CMS signer and certificate matching rules](#cms-signatu
 
 The scanner recognizes both the standard and Microsoft (`1.3.6.1.4.1.311.3.3.1`) RFC 3161 time-stamp attributes. It skips legacy PKCS#9 countersignatures. It does not recompute the PE file digest or verify signatures or time stamps. The report omits the signed content, digest values and signature bytes.
 
-The [4 MiB file limit](../scanning.md#directories-and-images) applies to the entire PE file. The scanner examines up to 256 `WIN_CERTIFICATE` entries and 256 nested signature values. The CMS limits above apply across all entries and nested signatures in one file. Malformed entries count toward these limits. If a broken length prevents locating the next entry, the scanner stops reading the table and keeps earlier findings.
+The [file size limit](../scanning.md#file-size-limit) applies to the entire PE file. The scanner examines up to 256 `WIN_CERTIFICATE` entries and 256 nested signature values. The CMS limits above apply across all entries and nested signatures in one file. Malformed entries count toward these limits. If a broken length prevents locating the next entry, the scanner stops reading the table and keeps earlier findings.
 
 ## JAR signatures
 
@@ -120,9 +120,29 @@ Both formats use the [OpenPGP signer matching rules](#openpgp-signatures). The s
 
 **RPM packages.** The scanner recognizes the RPM lead regardless of file name. It reads binary signatures in the [v4 `RSA` and `DSA` tags](https://rpm.org/docs/latest/manual/format_v4.html#signature) and the base64 signature array in the [v6 `OPENPGP` tag](https://rpm.org/docs/latest/manual/format_v6.html#signature). For example, a `DSA` tag can contain an ECDSA signature. Evidence points to the package and identifies the `RPM header signature` and `RPM header digest`. A compatibility copy of the same packet adds no extra occurrence.
 
-The [4 MiB file limit](../scanning.md#directories-and-images) applies to the entire package. The scanner accepts up to 32 index entries in the signature header and examines up to 256 signature values across all supported tags, counting malformed values and copies. Each value must contain one binary signature packet with a body of at most 256 KiB. The scanner skips unreadable entries when it can locate the next value. It ignores standalone checksums, legacy signatures over the header and payload, and per-file IMA and fsverity signatures. It does not open the payload.
+The [file size limit](../scanning.md#file-size-limit) applies to the entire package. The scanner accepts up to 32 index entries in the signature header and examines up to 256 signature values across all supported tags, counting malformed values and copies. Each value must contain one binary signature packet with a body of at most 256 KiB. The scanner skips unreadable entries when it can locate the next value. It ignores standalone checksums, legacy signatures over the header and payload, and per-file IMA and fsverity signatures. It does not open the payload.
 
 **Debian repositories.** `InRelease` contains clear-signed release metadata. `Release.gpg` contains detached signatures and can be scanned without `Release`. Evidence points to the signature block in armored files or to the whole file for binary signatures. The reported digest algorithm comes from the signature packet, independently of the package index checksums listed in the release metadata.
+
+## Container image signatures
+
+A signature over a container image is stored beside the image in its [OCI layout](https://github.com/opencontainers/image-spec/blob/main/image-layout.md), outside the image filesystem. A layout is a directory with `oci-layout` and `index.json` files. The scanner reads these local formats:
+
+| Format | How it is found | Declared algorithms |
+| --- | --- | --- |
+| Notation, JWS envelope | Referrer with artifact type `application/vnd.cncf.notary.signature` | `PS256`, `PS384`, `PS512`, `ES256`, `ES384` or `ES512` |
+| Notation, COSE envelope | The same referrer, with an `application/cose` layer | The corresponding COSE algorithm IDs |
+| cosign signature manifest | Layers of type `application/vnd.dev.cosign.simplesigning.v1+json` | None |
+| Sigstore bundle with a message signature | Referrer with an `application/vnd.dev.sigstore.bundle` artifact type | The message digest algorithm only |
+| Sigstore bundle with a DSSE envelope | The same referrer, with predicate `https://sigstore.dev/cosign/sign/v1` | None |
+
+**What the report contains.** Each signature links to the certificate the envelope carries for its signer, which is reported with its chain and separately from the certificate's own signature. Evidence points to the file in the layout that holds the signature: the envelope or bundle, or for cosign the signature manifest. `additionalContext` names the format. A Sigstore bundle's key ID and public key hint appear as `cbomkit:signerKeyId` and `cbomkit:signerPublicKeyHint`.
+
+The algorithm and hash are reported only when the envelope declares them. A `sha256:` descriptor identifies an OCI object and says nothing about the signature hash. The scanner does not verify signatures, certificate chains, time stamps or transparency log entries, so a reported signature may be invalid or may not cover the image it is attached to. Signed payloads, digest values and signature bytes are omitted.
+
+**Which image a signature belongs to.** A referrer names it in `subject`. A cosign manifest without `subject` names it in its `sha256-….sig` tag, or in the signed payload for layouts written by `cosign save`. Signature artifacts are ignored when `scan image` chooses an image.
+
+**Limits.** Only content reachable from `index.json` is read, and each blob must match its digest. Blobs over the [file size limit](../scanning.md#file-size-limit) are skipped. The scanner examines up to 4,096 descriptors and eight levels of nested indexes per layout, 64 signatures per cosign manifest or DSSE envelope, and 16 certificates per signature. An unreadable signature is skipped with a warning and the others are kept. Other attestations, Notation time stamps and remote registry signatures are not read.
 
 ## Encrypted keys
 

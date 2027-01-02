@@ -27,17 +27,9 @@ import org.apache.commons.compress.utils.SeekableInMemoryByteChannel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.pqca.scan.file.FileSizeLimit;
 
 class FileContentTest {
-    @Test
-    void scannableSizesRangeFromOneByteThroughFourMiB() {
-        long limit = 4L * 1024 * 1024;
-        assertFalse(FileContent.isScannableSize(0));
-        assertTrue(FileContent.isScannableSize(1));
-        assertTrue(FileContent.isScannableSize(limit));
-        assertFalse(FileContent.isScannableSize(limit + 1));
-    }
-
     @ParameterizedTest
     @CsvSource({"1, 3, 3", "4194304, 4194306, 4194305"})
     void readsPastTheInitialSizeUpToOneByteOverTheLimit(int initial, int actual, int expected)
@@ -53,7 +45,7 @@ class FileContentTest {
 
         // Read all eligible bytes, but stop as soon as an oversized file is identified.
         try (var input = Channels.newInputStream(channel)) {
-            assertEquals(expected, FileContent.readBounded(input).length);
+            assertEquals(expected, FileContent.readBounded(input, FileSizeLimit.DEFAULT).length);
             assertEquals(expected, channel.position());
         }
     }

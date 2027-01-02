@@ -47,7 +47,15 @@ class CoverageReporterTest {
 
     @Test
     void zeroSkipCountsDoNotSuggestListingPaths() {
-        var counts = new Counts(Target.DIRECTORY, 0, 0, 0, Map.of(Reason.UNREADABLE, 0L), false);
+        var counts =
+                new Counts(
+                        Target.DIRECTORY,
+                        0,
+                        0,
+                        0,
+                        Map.of(Reason.UNREADABLE, 0L),
+                        false,
+                        FileSizeLimit.DEFAULT);
         var error = assertThrows(IOException.class, () -> reporter.report(counts, true));
         assertEquals("No files examined: the directory has no files.", error.getMessage());
     }

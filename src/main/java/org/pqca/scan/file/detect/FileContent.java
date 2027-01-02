@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Optional;
 import org.apache.commons.io.input.BoundedInputStream;
 import org.pqca.files.ScanFile;
+import org.pqca.scan.file.FileSizeLimit;
 import org.pqca.scan.file.ScanCoverage;
 
 /**
@@ -43,9 +44,6 @@ import org.pqca.scan.file.ScanCoverage;
  * of its enclosing field, even when it contains several independent objects.
  */
 public final class FileContent {
-    // Larger files are rarely configuration or key material and would dominate scan time.
-    private static final long MAX_SIZE = 4L * 1024 * 1024;
-
     // A NUL byte this early marks a binary file. Text detectors never see such a file.
     private static final int BINARY_PROBE = 8192;
 
@@ -67,14 +65,11 @@ public final class FileContent {
         this.origin = origin;
     }
 
-    /** Check the uncompressed size before reading a file or spooling an image entry. */
-    public static boolean isScannableSize(long size) {
-        return size > 0 && size <= MAX_SIZE;
-    }
-
     @Nonnull
     static Optional<FileContent> read(@Nonnull ScanFile file, @Nonnull ScanCoverage coverage)
             throws IOException {
+        FileSizeLimit limit = coverage.sizeLimit();
+
         // Avoid opening files already known to be empty or oversized.
         long size =
                 file.size() >= 0
@@ -86,10 +81,10 @@ public final class FileContent {
                                 .size();
 
         // The file may have grown or shrunk since the walk read its attributes.
-        if (isScannableSize(size)) {
+        if (limit.accepts(size)) {
             try (InputStream input = file.open()) {
-                byte[] bytes = readBounded(input);
-                if (isScannableSize(bytes.length))
+                byte[] bytes = readBounded(input, limit);
+                if (limit.accepts(bytes.length))
                     return Optional.of(new FileContent(file.path(), bytes, decode(bytes), null));
                 size = bytes.length;
             }
@@ -101,13 +96,29 @@ public final class FileContent {
         return Optional.empty();
     }
 
+    /**
+     * Read a file that the scan has already counted, or that lies outside the scanned filesystem.
+     * Returns nothing if it is empty or too large.
+     */
     @Nonnull
-    static byte[] readBounded(@Nonnull InputStream input) throws IOException {
+    public static Optional<FileContent> readUncounted(
+            @Nonnull ScanFile file, @Nonnull FileSizeLimit limit) throws IOException {
+        try (InputStream input = file.open()) {
+            byte[] bytes = readBounded(input, limit);
+            return limit.accepts(bytes.length)
+                    ? Optional.of(new FileContent(file.path(), bytes, decode(bytes), null))
+                    : Optional.empty();
+        }
+    }
+
+    @Nonnull
+    static byte[] readBounded(@Nonnull InputStream input, @Nonnull FileSizeLimit limit)
+            throws IOException {
         // Java 21's channel readNBytes(int) can stop at a stale size. Read to EOF,
         // limiting the stream to one byte beyond the largest eligible file.
         return BoundedInputStream.builder()
                 .setInputStream(input)
-                .setMaxCount(MAX_SIZE + 1)
+                .setMaxCount(limit.bytes() + 1)
                 .get()
                 .readAllBytes();
     }

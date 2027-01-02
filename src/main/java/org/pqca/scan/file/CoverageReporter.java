@@ -106,7 +106,7 @@ public record CoverageReporter(boolean showSkipped) {
         for (Reason reason : Reason.values()) {
             long count = counts.reasons().getOrDefault(reason, 0L);
             if (count > 0) {
-                details.add(quantity(count, reason.label, plural(reason)));
+                details.add(quantity(count, counts.label(reason), plural(counts, reason)));
             }
         }
         return details.toString();
@@ -118,11 +118,11 @@ public record CoverageReporter(boolean showSkipped) {
     }
 
     @Nonnull
-    private static String plural(@Nonnull Reason reason) {
+    private static String plural(@Nonnull Counts counts, @Nonnull Reason reason) {
         return switch (reason) {
-            case SYMLINK, SPECIAL -> reason.label + "s";
+            case SYMLINK, SPECIAL -> counts.label(reason) + "s";
             case UNREADABLE_DIRECTORY -> "unreadable directories";
-            default -> reason.label;
+            default -> counts.label(reason);
         };
     }
 }
