@@ -198,10 +198,17 @@ public final class FileContent {
     @Nonnull
     public DetectionLocation location(@Nonnull FindingLocation location) {
         return switch (origin == null ? location : origin) {
-            case FindingLocation.WholeFile ignored -> new DetectionLocation(path);
+            case FindingLocation.WholeFile ignored -> evidence(null, null);
             case FindingLocation.LineRanges lines ->
-                    new DetectionLocation(path, lines.primary().first(), lines.column());
+                    evidence(lines.primary().first(), lines.column());
         };
+    }
+
+    @Nonnull
+    private DetectionLocation evidence(@Nullable Integer line, @Nullable Integer column) {
+        // The shorter constructors normalize the path, which would remove the "./" of an escaped
+        // file name.
+        return new DetectionLocation(path, line, column, List.of(), null);
     }
 
     /** The lines of the text, without their terminators. */

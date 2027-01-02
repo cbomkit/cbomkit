@@ -43,6 +43,12 @@ Both scans read [OpenPGP signatures](reference/detection.md#openpgp-signatures) 
 
 Both scans also read [RPM header signatures and Debian repository signatures](reference/detection.md#rpm-and-debian-repository-signatures). The 4 MiB limit applies to the whole RPM package. The scanner reads the signature header without opening the payload. For Debian repositories, it reads clear-signed `InRelease` files and detached `Release.gpg` signatures.
 
+#### File names that are not UTF-8
+
+Linux file names can contain bytes that are not valid UTF-8. `scan dir` writes the path of such a file with a leading `./`, each undecodable byte as `%XX` and each `%` as `%25`. A file named with the byte `0xE8` followed by `-legacy.crt` appears as `./%E8-legacy.crt`. All other paths are reported unchanged and never start with `./`, so the two forms cannot collide.
+
+`--ignore`, `.cbomkitignore` and `--trust-store` match the path without the leading `./`, so `%E8-legacy.crt` selects that file. It also selects a file literally named `%E8-legacy.crt`. The same escaped paths appear in `--show-skipped` output.
+
 The scanner does not verify document, package or repository signatures, time stamps, PE file digests or manifest digests.
 
 On Linux, the launcher uses `C.UTF-8` for file names when the locale is `C`, `POSIX`, unset, or unavailable. Minimal containers without the `locale` command also need `C.UTF-8`. If your system lacks `C.UTF-8`, use `locale -a` to find an installed UTF-8 locale and set `LC_ALL` to it before running `cbomkit`.
