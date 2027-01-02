@@ -20,6 +20,7 @@ package org.pqca.scan.file.detect.debian;
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import java.nio.file.Path;
+import org.pqca.files.EvidencePaths;
 import org.pqca.scan.file.detect.Detector;
 import org.pqca.scan.file.detect.FileContent;
 import org.pqca.scan.file.detect.FindingLocation;
@@ -51,9 +52,10 @@ public final class DebianTrustDetector implements Detector<TrustAnchorContext> {
 
     private boolean inLocalDirectory(@Nonnull String path) {
         // A directory scan can start inside the local store or above it.
-        return path.startsWith(LOCAL_DIRECTORY)
+        String name = EvidencePaths.unmarked(path);
+        return name.startsWith(LOCAL_DIRECTORY)
                 || (directoryRoot != null
-                        && directoryRoot.resolve(path).startsWith("/" + LOCAL_DIRECTORY));
+                        && directoryRoot.resolve(name).startsWith("/" + LOCAL_DIRECTORY));
     }
 
     private static void detectEnabledCertificates(

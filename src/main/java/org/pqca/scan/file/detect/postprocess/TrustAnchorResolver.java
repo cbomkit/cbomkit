@@ -23,6 +23,7 @@ import jakarta.annotation.Nullable;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import org.pqca.files.EvidencePaths;
 import org.pqca.scan.file.detect.ScanContext;
 import org.pqca.scan.file.detect.ScanPostProcessor;
 import org.pqca.scan.file.material.ObservedCertificate;
@@ -96,8 +97,9 @@ public final class TrustAnchorResolver implements ScanPostProcessor {
 
         // Explicit stores can name either a single file or a directory tree.
         String path = source.filePath();
+        String name = EvidencePaths.unmarked(path);
         for (String store : custom) {
-            if (path.equals(store) || path.startsWith(store + "/")) {
+            if (name.equals(store) || name.startsWith(store + "/")) {
                 return true;
             }
         }
@@ -109,8 +111,8 @@ public final class TrustAnchorResolver implements ScanPostProcessor {
         }
 
         // Directory scans can start at the system store itself or above it.
-        return systemStore("/" + path)
-                || (directoryRoot != null && systemStore(directoryRoot.resolve(path).toString()));
+        return systemStore("/" + name)
+                || (directoryRoot != null && systemStore(directoryRoot.resolve(name).toString()));
     }
 
     private static boolean systemStore(@Nonnull String path) {

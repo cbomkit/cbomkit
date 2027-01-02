@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import org.pqca.files.DirectoryTree;
+import org.pqca.files.EvidencePaths;
 import org.pqca.files.FileErrors;
 import org.pqca.files.PathFilter;
 import org.pqca.files.ignore.IgnoreFile;
@@ -94,8 +95,7 @@ public final class ScanRequest {
             // Match exact names, including report names that contain glob characters.
             for (Path file : excludedFiles) {
                 if (!file.startsWith(root)) continue;
-                String path = root.relativize(file).toString();
-                filter = filter.withoutFile(path.replace(root.getFileSystem().getSeparator(), "/"));
+                filter = filter.withoutFile(EvidencePaths.relative(root, file));
             }
             return filter;
         }

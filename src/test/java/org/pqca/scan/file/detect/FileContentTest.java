@@ -59,6 +59,13 @@ class FileContentTest {
     }
 
     @Test
+    void locationsKeepTheMarkerOfAnEscapedFileName() {
+        var file = FileContent.ofText("./%E8.crt", "x\n");
+        assertEquals("./%E8.crt", file.location().filePath());
+        assertEquals("./%E8.crt", file.location(1).filePath());
+    }
+
+    @Test
     void textLocationsCarryALineAndBinaryLocationsOnlyAPath() {
         FileContent text = FileContent.ofText("etc/a.pem", "x\n");
         assertEquals(3, text.location(3).lineNumber());

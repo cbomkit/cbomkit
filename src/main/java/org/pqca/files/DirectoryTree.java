@@ -127,6 +127,6 @@ public final class DirectoryTree implements FileTree {
 
     @Nonnull
     private String relative(@Nonnull Path path) {
-        return root.relativize(path).toString().replace(path.getFileSystem().getSeparator(), "/");
+        return EvidencePaths.relative(root, path);
     }
 }
