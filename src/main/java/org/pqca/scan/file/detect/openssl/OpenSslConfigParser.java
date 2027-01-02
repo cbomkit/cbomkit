@@ -31,7 +31,7 @@ import org.pqca.scan.file.detect.LineRange;
 import org.pqca.scan.file.material.ConfigurationMapper;
 
 /**
- * Reads the TLS and digest settings described by <a
+ * Reads the TLS, digest and key size settings described by <a
  * href="https://docs.openssl.org/3.5/man5/config/">OpenSSL config(5)</a>. Settings before the first
  * section header have no scope. Scanning never follows includes or expands variables.
  */
@@ -96,7 +96,7 @@ final class OpenSslConfigParser {
             if (!directive.lookingAt()) {
                 continue;
             }
-            @Nullable String key = directiveName(directive.group(1));
+            @Nullable String key = directiveName(directive.group(1), scope);
             if (key == null) {
                 continue;
             }
@@ -120,7 +120,12 @@ final class OpenSslConfigParser {
         return line.endsWith("\\") && !line.endsWith("\\\\");
     }
 
-    @Nullable private static String directiveName(@Nonnull String name) {
+    @Nullable private static String directiveName(@Nonnull String name, @Nonnull List<String> scope) {
+        // Only the req command reads default_bits, from its own section.
+        if (name.equals("default_bits")) {
+            return scope.equals(List.of("req")) ? name : null;
+        }
+
         // The digest setting is outside OpenSSL's SSL configuration module.
         if (name.equalsIgnoreCase("default_md")) {
             return "default_md";

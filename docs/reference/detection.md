@@ -239,8 +239,44 @@ The scanner applies [Betterleaks rules](https://github.com/betterleaks/betterlea
 
 ## OpenSSL configuration
 
-The scanner reads `openssl.cnf`, `openssl.cnf.dist` and files ending in `.openssl.cnf`. It groups TLS and digest settings by section. It omits a setting if its section header or any line of the directive contains a detected credential or decoded key material.
+The scanner reads `openssl.cnf`, `openssl.cnf.dist` and files ending in `.openssl.cnf`. It groups TLS and digest settings by section, and reads `default_bits` in `[req]` as a [configured key](#configured-keys). It omits a setting if its section header or any line of the directive contains a detected credential or decoded key material.
 
 Following [OpenSSL's SSL configuration rules](https://docs.openssl.org/3.5/man5/config/#ssl-configuration), the scanner reports `1.MinProtocol` and `2.MinProtocol` as separate `MinProtocol` settings. It joins continued lines, removes quotes and preserves backslash escapes in values. It skips `.include` directives and leaves variable references such as `$ENV::HOME` untouched.
 
 `Groups = X25519MLKEM768` links both algorithms. `CipherString = DEFAULT` stays literal because the scanner does not expand host OpenSSL defaults.
+
+## Configured keys
+
+A *configured* key is one that a command or configuration would create. It is not a key the scan found. The report lists its settings in a `data` component, named by the file, whose `dependencies` point to the algorithm. It adds no `related-crypto-material` component, which is how CycloneDX 1.6 and 1.7 reports tell the two apart.
+
+| Format (`data[].name`) | Files | Settings read |
+| --- | --- | --- |
+| `openssl` | [OpenSSL configuration](#openssl-configuration) | `[req] default_bits`, as an RSA size |
+| `shell` | `.sh`, `.bash`, `.ksh`, `.zsh` and files with a `sh`, `bash`, `dash`, `ksh` or `zsh` shebang | `openssl req -newkey`, `openssl genpkey -algorithm`, `openssl ecparam -name -genkey`, `-pkeyopt`, `keytool -genkeypair -keyalg -keysize -groupname`, `ssh-keygen -t -b` |
+| `cert-manager` | YAML with a `cert-manager.io` `Certificate` | `spec.privateKey.algorithm` and `size`, and `spec.isCA` |
+| `terraform` | `.tf` | `algorithm`, `rsa_bits` and `ecdsa_curve` of `tls_private_key` |
+
+Each algorithm's occurrence gives the file and line. For a command that spans several lines, that is its first line. A certificate authority's role is the `spec.isCA` setting, `true`.
+
+The scanner does not apply tool defaults, since it does not know the tool's version. A setting with no stated algorithm, or one it cannot resolve, such as a variable, is listed without a dependency. For cert-manager ECDSA, `size` 256, 384 or 521 names the NIST curve. A stated algorithm without a size or curve is reported as plain `RSA` or `EC`.
+
+Limits:
+
+- Shell comments and here-document bodies are skipped, and continued lines are joined. Variables and aliases are not expanded. Commands inside quoted strings, including `"$(...)"`, are not read.
+- Commands in Dockerfiles, Makefiles and CI workflows are not read.
+- Templated YAML, such as Helm templates, is read only up to the first syntax error.
+- Terraform JSON (`.tf.json`) is not read.
+- As with other settings, a key is omitted if its lines contain a detected credential, such as a literal `-storepass` that the credential rules match.
+
+A policy selects configured keys through these components. This one fails RSA below 3072 bits and P-256:
+
+```yaml
+name: configured-keys@1
+rule:
+  aggregate:
+    - condition: >-
+        component.?data.orValue([]).size() > 0
+        && dependsOn.exists(r, byRef[r].name.matches('^(RSA-(1024|2048)|EC-secp256r1)$'))
+      output: >-
+        {'rule': 'configured-key', 'message': component.name + ' would create a weak key.'}
+```
