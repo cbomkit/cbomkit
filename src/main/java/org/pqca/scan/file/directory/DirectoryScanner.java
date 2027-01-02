@@ -75,7 +75,7 @@ public final class DirectoryScanner implements ScannerPlugin {
             throws IOException {
         // Use the same root and coverage counts for traversal and file analysis.
         var target = request.resolveLocalDirectory();
-        var coverage = new ScanCoverage(Target.DIRECTORY, request.onSkip());
+        var coverage = new ScanCoverage(Target.DIRECTORY, request.onSkip(), files.maxFileSize());
         var policy = new DirectoryScanPolicy(target, coverage);
         var directory = new DirectoryTree(target.root(), policy);
         var analyzer = FileDetectors.forDirectory(files, target.root(), coverage, findings);

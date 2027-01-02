@@ -240,7 +240,8 @@ public final class OciLayoutSignatures {
                                 prefix + relative,
                                 file.get().contents(),
                                 file.get().size(),
-                                file.get().root()));
+                                file.get().root()),
+                        analyzer.sizeLimit());
     }
 
     /**

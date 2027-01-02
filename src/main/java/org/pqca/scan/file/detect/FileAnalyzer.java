@@ -25,6 +25,7 @@ import java.util.function.Consumer;
 import org.pqca.files.FileTree;
 import org.pqca.files.ScanFile;
 import org.pqca.scan.ScanMetadata;
+import org.pqca.scan.file.FileSizeLimit;
 import org.pqca.scan.file.ScanCoverage;
 
 /**
@@ -60,6 +61,12 @@ public final class FileAnalyzer implements FileTree.Visitor {
         this.readPolicy = readPolicy;
         this.coverage = coverage;
         this.scan = new ScanContext(output);
+    }
+
+    /** The limit for files that are read outside the file walk. */
+    @Nonnull
+    public FileSizeLimit sizeLimit() {
+        return coverage.sizeLimit();
     }
 
     @Override

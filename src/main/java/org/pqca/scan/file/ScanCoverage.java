@@ -36,7 +36,7 @@ public final class ScanCoverage {
         SYMLINK("symlink"),
         SPECIAL("special file"),
         EMPTY("empty"),
-        LARGE("over 4 MiB"),
+        LARGE("over the size limit"),
         UNREADABLE("unreadable"),
         UNREADABLE_DIRECTORY("unreadable directory");
 
@@ -53,9 +53,16 @@ public final class ScanCoverage {
             long ignored,
             long pruned,
             @Nonnull Map<Reason, Long> reasons,
-            boolean matchedIgnorePattern) {
+            boolean matchedIgnorePattern,
+            @Nonnull FileSizeLimit sizeLimit) {
         public Counts {
             reasons = Map.copyOf(reasons);
+        }
+
+        /** The cause shown for a skip, naming the limit that applied. */
+        @Nonnull
+        String label(@Nonnull Reason reason) {
+            return reason == Reason.LARGE ? "over " + sizeLimit.label() : reason.label;
         }
 
         public long skipped() {
@@ -79,14 +86,29 @@ public final class ScanCoverage {
     private long ignored;
     private long pruned;
     private boolean matchedIgnorePattern;
+    @Nonnull private final FileSizeLimit sizeLimit;
 
     public ScanCoverage(@Nonnull Target target) {
-        this(target, (path, cause) -> {});
+        this(target, (path, cause) -> {}, FileSizeLimit.DEFAULT);
     }
 
     public ScanCoverage(@Nonnull Target target, @Nonnull BiConsumer<String, String> onSkip) {
+        this(target, onSkip, FileSizeLimit.DEFAULT);
+    }
+
+    public ScanCoverage(
+            @Nonnull Target target,
+            @Nonnull BiConsumer<String, String> onSkip,
+            @Nonnull FileSizeLimit sizeLimit) {
         this.target = target;
         this.onSkip = onSkip;
+        this.sizeLimit = sizeLimit;
+    }
+
+    /** The limit that applies to every file of this scan. */
+    @Nonnull
+    public FileSizeLimit sizeLimit() {
+        return sizeLimit;
     }
 
     public void examined() {
@@ -108,7 +130,7 @@ public final class ScanCoverage {
     }
 
     public void skip(@Nonnull String path, @Nonnull Reason reason) {
-        skip(path, reason, reason.label);
+        skip(path, reason, counts().label(reason));
     }
 
     public void unreadableDirectory(@Nonnull String path, @Nonnull IOException error) {
@@ -130,6 +152,7 @@ public final class ScanCoverage {
 
     @Nonnull
     public Counts counts() {
-        return new Counts(target, examined, ignored, pruned, reasons, matchedIgnorePattern);
+        return new Counts(
+                target, examined, ignored, pruned, reasons, matchedIgnorePattern, sizeLimit);
     }
 }

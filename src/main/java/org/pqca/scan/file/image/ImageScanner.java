@@ -287,7 +287,7 @@ public final class ImageScanner implements ScannerPlugin {
             @Nonnull Consumer<FileAnalyzer> attached)
             throws IOException {
         // Share coverage between the merged filesystem and the analyzer.
-        var coverage = new ScanCoverage(Target.IMAGE, request.onSkip());
+        var coverage = new ScanCoverage(Target.IMAGE, request.onSkip(), files.maxFileSize());
 
         // Apply layers in order, keeping archive paths inside the logical overlay.
         try (var filesystem = new LayerFilesystem(request.ignorePatterns(), coverage)) {
